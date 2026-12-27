@@ -2,7 +2,7 @@
 
 Weave is a cooperative task runtime for Odin. Start work with `async` and collect a typed result with `->await()`. When a socket read has to wait, Weave parks the task with its call stack intact. The worker can run another task until the data arrives.
 
-[Quick start](#quick-start) · [API reference](docs/API.md) · [Recipes](docs/RECIPES.md) · [Runtime](docs/DESIGN.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](#performance) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [API reference](docs/API.md) · [Recipes](docs/RECIPES.md) · [Runtime](docs/DESIGN.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/schedule@2x.png">
@@ -160,18 +160,6 @@ The pipeline deliberately stalls its second run. The number of items delivered b
 - **Bound the work.** A concurrency limit controls how many children start. Pending children still occupy task slots. Handle `.Capacity` and size the pools for your workload. [Runtime options](docs/API.md#runtime-options)
 - **Keep workers available.** Long loops should yield for fairness and check cancellation to stop promptly. Use `w.blocking` for synchronous libraries and `w.cpu` for compute-heavy jobs. [Pool behavior](docs/API.md#pools)
 - **Plan for shutdown.** Cancellation is cooperative. Keep buffers and handles alive through the final join. A host can request shutdown, bound its wait, and inspect what remains with `runtime_snapshot`. [Shutdown](docs/API.md#shutdown-from-a-host-thread)
-
-## Performance
-
-The following Linux amd64 measurements use a warm 4 KiB file. Keeping the file open avoids repeated open and close work. The future case launches and joins one read at a time, so it measures the cost of a single call.
-
-![Median time per warm read across 51 processes. An open-handle read took 1.13 microseconds, a whole-file read 5.11 and a whole-file future 5.01.](docs/assets/reads.svg)
-
-The second benchmark measures the whole group, including launch and the final join. A single worker lets the parent cancel the children before any of them starts. Running jobs can take longer to drain.
-
-![Median admission, cancellation and join time for groups of 64, 512 and 2048 children was 16.37, 126.31 and 504.26 microseconds respectively.](docs/assets/drain.svg)
-
-These samples came from a shared Intel Core Ultra 9 386H host. The medians do not measure tail latency. [Run the benchmarks and inspect the raw samples](benchmarks/sample/README.md) · [Other measurements](docs/BENCHMARKS.md)
 
 ## Platform support
 
