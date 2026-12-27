@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 264" role="img" aria-labelledby="title desc">
+  <title id="title">Two tasks sharing one worker</title>
+  <desc id="desc">Task A asks for a socket read. While A waits for data, task B runs. At B's yield the worker resumes A on its original stack.</desc>
+  <style>
+    :root {
+      --bg: #111e30;
+      --mask: #111e30;
+      --text: #f1f5fa;
+      --text-muted: #adc0d4;
+      --bg-grid: #37495f;
+      --arrow: #617890;
+      --color-primary-stroke: #62dfc2;
+      --color-secondary-stroke: #9debd9;
+      --color-accent-stroke: #ffb778;
+      --color-connector-stroke: #ffca9d;
+      --color-primary-fill: #163838;
+      --color-accent-fill: #352b2b;
+      --color-neutral-fill: #1d3047;
+    }
+    text { font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', 'Noto Sans Mono', 'DejaVu Sans Mono', monospace; }
+  </style>
+  <rect width="1080" height="264" rx="18" fill="var(--bg)"/>
+  <g font-size="20" fill="var(--text)">
+    <g transform="translate(38 28)" fill="none" stroke-width="6" stroke-linecap="round">
+      <path stroke="var(--color-primary-stroke)" d="M0 1c18 0 18 26 36 26S54 1 72 1"/>
+      <path stroke="var(--color-accent-stroke)" d="M0 27C18 27 18 1 36 1s18 26 36 26"/>
+      <path stroke="var(--bg)" stroke-width="12" d="M46 24c7-5 9-13 15-18"/>
+      <path stroke="var(--color-primary-stroke)" d="M42 26C54 22 56 1 72 1"/>
+    </g>
+    <text x="134" y="51" font-size="29" font-weight="bold">One worker, two tasks</text>
+    <text x="964" y="49" font-size="19" fill="var(--text-muted)" text-anchor="end">time</text>
+    <path d="M978 43h62m-7-7 7 7-7 7" fill="none" stroke="var(--text-muted)" stroke-width="2"/>
+    <g stroke="var(--bg-grid)" stroke-width="1.5" stroke-dasharray="4 6"><path d="M344 81v152M755 81v152"/></g>
+    <g fill="none" stroke-width="12" stroke-linecap="round">
+      <path d="M162 122H300C385 122 328 205 430 205H676C766 205 715 122 811 122H1038" stroke="var(--color-accent-stroke)"/>
+      <path d="M162 205H300C385 205 328 122 430 122H677C766 122 715 205 811 205H1038" stroke="var(--bg)" stroke-width="26"/>
+      <path d="M162 205H300C385 205 328 122 430 122H677C766 122 715 205 811 205H1038" stroke="var(--color-primary-stroke)"/>
+      <path d="M717 195C741 179 741 147 766 132" stroke="var(--bg)" stroke-width="26"/>
+      <path d="M676 205C766 205 715 122 811 122" stroke="var(--color-accent-stroke)"/>
+    </g>
+    <text x="36" y="129" fill="var(--text)" font-weight="bold">Running</text><text x="36" y="212" fill="var(--text-muted)">Off CPU</text>
+    <g font-size="23" text-anchor="middle">
+      <text x="238" y="101" fill="var(--color-connector-stroke)">A calls recv</text>
+      <text x="554" y="101" fill="var(--color-secondary-stroke)">B runs and yields</text>
+      <text x="921" y="101" fill="var(--color-connector-stroke)">A resumes</text>
+      <text x="231" y="239" fill="var(--color-secondary-stroke)">B ready</text>
+      <text x="554" y="239" fill="var(--color-connector-stroke)">A waits for data</text>
+      <text x="921" y="239" fill="var(--color-secondary-stroke)">B ready</text>
+    </g>
+  </g>
+</svg>

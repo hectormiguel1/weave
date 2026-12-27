@@ -1,0 +1,14 @@
+# Project-private tools (NASM from scripts/with-nasm.sh --install) and check.sh temp files.
+/.tools/
+
+# Build outputs. scripts/check.sh writes to a temporary directory and removes it.
+/build/
+/out/
+*.o
+*.obj
+*.exe
+*.bin
+*.test
+
+# Source fixture read by the Windows IOCP roundtrip (ports/windows/roundtrip.odin), not a build output.
+!/ports/windows/roundtrip/payload.bin

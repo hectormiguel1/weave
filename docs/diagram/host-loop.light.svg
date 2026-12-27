@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" role="img" aria-labelledby="title desc">
+  <title id="title">A UI request and its completion</title>
+  <desc id="desc">The UI sends work through a channel. A Weave task joins its child through then_on and queues a completion. The UI pumps this queue and runs the callback on its own thread.</desc>
+  <style>
+    :root {
+    --bg: #f8fafc;
+    --mask: #f8fafc;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --bg-grid: #e2e8f0;
+    --arrow: #64748b;
+    --color-primary-stroke: #007765;
+    --color-secondary-stroke: #006652;
+    --color-accent-stroke: #bb561c;
+    --color-connector-stroke: #974113;
+    --color-primary-fill: #def6f1;
+    --color-accent-fill: #ffeddc;
+    --color-neutral-fill: #e6edf6;
+}
+    text { font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', 'Noto Sans Mono', 'DejaVu Sans Mono', monospace; }
+  </style>
+  <defs>
+    <marker id="send" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="var(--color-primary-stroke)"/></marker>
+    <marker id="back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="var(--color-accent-stroke)"/></marker>
+  </defs>
+  <rect width="720" height="470" rx="14" fill="var(--bg)"/>
+  <text x="30" y="41" fill="var(--text)" font-size="21" font-weight="bold">One trip through the host loop</text>
+  <path d="M115 113V440M360 113V440M605 113V440" fill="none" stroke="var(--arrow)" stroke-width="1.5" stroke-dasharray="5 6"/>
+  <g fill="var(--color-primary-stroke)">
+    <rect x="110" y="149" width="10" height="21" rx="3"/>
+    <rect x="355" y="160" width="10" height="115" rx="3"/>
+    <rect x="110" y="312" width="10" height="123" rx="3"/>
+  </g>
+  <rect x="600" y="274" width="10" height="100" rx="3" fill="var(--color-accent-stroke)"/>
+  <g fill="none" stroke-width="2" stroke-linejoin="round">
+    <g stroke="var(--color-primary-stroke)" marker-end="url(#send)">
+      <path d="M120 160H354"/>
+      <path d="M365 191h58v28h-58"/>
+      <path d="M365 274H599"/>
+      <path d="M120 322H599"/>
+      <path d="M120 400h56v28h-56"/>
+    </g>
+    <path d="M600 374H121" stroke="var(--color-accent-stroke)" stroke-dasharray="6 4" marker-end="url(#back)"/>
+  </g>
+  <g fill="var(--mask)">
+    <rect x="30" y="64" width="170" height="52" rx="7"/>
+    <rect x="275" y="64" width="170" height="52" rx="7"/>
+    <rect x="520" y="64" width="170" height="52" rx="7"/>
+    <rect x="268" y="298" width="184" height="20"/>
+    <rect x="263" y="350" width="194" height="20"/>
+  </g>
+  <g stroke-width="1.4">
+    <rect x="30" y="64" width="170" height="52" rx="7" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)"/>
+    <rect x="275" y="64" width="170" height="52" rx="7" fill="var(--color-neutral-fill)" stroke="var(--arrow)"/>
+    <rect x="520" y="64" width="170" height="52" rx="7" fill="var(--color-accent-fill)" stroke="var(--color-accent-stroke)"/>
+  </g>
+  <g fill="var(--text)" text-anchor="middle" font-size="16">
+    <g font-weight="bold">
+      <text x="115" y="96">UI thread</text>
+      <text x="360" y="96">Weave task</text>
+      <text x="605" y="96">Dispatcher</text>
+    </g>
+    <text x="237" y="149">chan_try_send</text>
+    <text x="440" y="211" text-anchor="start">async(work)</text>
+    <text x="482" y="261">then_on posts result</text>
+    <text x="360" y="312">dispatcher_pump</text>
+    <text x="360" y="363" fill="var(--color-connector-stroke)">dequeue completion</text>
+    <text x="193" y="420" text-anchor="start">on_complete</text>
+  </g>
+  <g font-size="14" fill="var(--text-muted)">
+    <text x="137" y="208">UI keeps</text>
+    <text x="137" y="228">processing events</text>
+  </g>
+</svg>

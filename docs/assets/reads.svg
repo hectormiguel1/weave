@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 270" width="1080" height="270" role="img" aria-labelledby="title desc">
+  <title id="title">Warm reads · 4 KiB</title>
+  <desc id="desc">Median of 51 process means. Median elapsed time in microseconds.</desc>
+  <rect width="1080" height="270" rx="18" fill="#111e30"/>
+  <g font-family="DejaVu Sans,Arial,sans-serif" fill="#f1f5fa">
+    <text x="36" y="49" font-weight="bold" font-size="26">Warm reads · 4 KiB</text>
+    <text x="1044" y="48" text-anchor="end" font-size="18" fill="#adc0d4">Median of 51 process means</text>
+    <text x="36" y="107" font-size="21">Open handle</text>
+    <rect x="331" y="90" width="544" height="20" rx="5" fill="#293a50"/>
+    <rect x="331" y="90" width="102.3" height="20" rx="5" fill="#62dfc2"/>
+    <text x="1044" y="108" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">1.13 µs</text>
+    <text x="36" y="166" font-size="21">Whole file</text>
+    <rect x="331" y="149" width="544" height="20" rx="5" fill="#293a50"/>
+    <rect x="331" y="149" width="463.1" height="20" rx="5" fill="#62dfc2"/>
+    <text x="1044" y="167" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">5.11 µs</text>
+    <text x="36" y="225" font-size="21">Whole file via future</text>
+    <rect x="331" y="208" width="544" height="20" rx="5" fill="#293a50"/>
+    <rect x="331" y="208" width="454.0" height="20" rx="5" fill="#62dfc2"/>
+    <text x="1044" y="226" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">5.01 µs</text>
+  </g>
+</svg>
