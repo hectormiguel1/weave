@@ -2,7 +2,7 @@
 
 Weave is a cooperative task runtime for Odin. Start work with `async` and collect a typed result with `->await()`. When a socket read has to wait, Weave parks the task with its call stack intact. The worker can run another task until the data arrives.
 
-[Quick start](#quick-start) · [API reference](docs/API.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](#performance) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [API reference](docs/API.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](#performance) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/schedule@2x.png">
@@ -193,6 +193,12 @@ STRESS_RUNS=3 scripts/stress.sh
 ```
 
 Read the [runtime design](docs/DESIGN.md), [known limitations](docs/API.md#open-items), and [stack notes](docs/STACKS.md) before changing scheduler or platform code.
+
+## Development and contributions
+
+[Hector R.](https://github.com/hectormiguel1) designed Weave’s architecture, made the engineering decisions and guided development through review and feedback. Large language models generated the code under his direction.
+
+We welcome human-written, AI-assisted and AI-generated contributions, including bug reports, tests, documentation and code. The [contribution guide](CONTRIBUTING.md) explains how to report a problem, run checks and submit a change.
 
 ## License
 
