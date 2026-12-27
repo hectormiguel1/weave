@@ -1,6 +1,6 @@
 # Windows amd64 preview
 
-The root package has a Windows amd64 preview backend. It is compiled only for `windows_amd64`. No native Windows run is recorded in this repository, so behavior on a real Windows machine is unverified. Runs under Wine are listed in [Verification under Wine](#verification-under-wine). The standalone primitives in `ports/windows` are a separate prototype, and the runtime does not use them.
+Windows amd64 uses native fibers and Winsock. The [Wine checks](#verification-under-wine) run Windows executables on Linux. Native Windows behavior remains unverified.
 
 ## Files
 

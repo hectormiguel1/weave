@@ -1,16 +1,8 @@
-# Darwin integration preview
+# Weave on macOS
 
-The root package contains integrated Darwin backends for `darwin_arm64` and
-`darwin_amd64`, including fiber switching, guarded stacks, file operations and
-TCP and UDP sockets. The socket reactor uses kqueue. Both targets have been
-checked and object-built on Linux with the pinned Odin compiler. No native
-macOS build or execution has been recorded, so kernel behavior and operation on
-Apple hardware remain unverified. Treat both targets as an integrated preview
-pending native validation.
-
-The separate `ports/darwin` implementation described below is an earlier
-standalone kqueue and arm64 fiber proof. It is historical and is not the
-implementation selected by the root package.
+Weave targets Intel and Apple Silicon Macs through `darwin_amd64` and
+`darwin_arm64`. Both targets cross-compile and link on Linux. Native macOS
+execution, including the kqueue reactor and stack guards, remains unverified.
 
 ## Full-package validation with scripts/check-darwin.sh
 

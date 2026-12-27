@@ -8,21 +8,7 @@ scripts/with-nasm.sh "$WEAVE_ODIN" build benchmarks/views -o:speed -out:build/vi
 for i in 1 2 3 4 5; do ./build/views; done
 ```
 
-## Linux amd64 sample
-
-Each process warms each variant once and reports its median of seven timed passes. The table gives the median and range of those five process medians in ns per request. Odin was `dev-2026-12-nightly:709b1cf`. The host was shared, without CPU pinning.
-
-| Operation | Median | Range |
-| --- | ---: | ---: |
-| External SDK held Blob slice | 1.15 | 1.14–2.19 |
-| Weave held View slice | 1.04 | 1.00–1.76 |
-| External SDK generic asset.view and destroy | 47.00 | 43.63–82.99 |
-| Weave mapped try_view and release | 17.22 | 16.60–26.49 |
-| Weave cached zlib try_view and release | 26.52 | 25.97–43.25 |
-| External SDK queued vfs.Slice | 721.51 | 666.36–727.46 |
-| Weave queued View_Ring | 144.32 | 143.64–156.38 |
-
-The fixture contains a 1 MiB payload followed by a zlib copy. Both libraries map the same file. Each pass requests the same 100,000 seeded random 4 KiB ranges, checking the first and last byte of each. All variants produced checksum 25483992. Direct acquisitions also assert pointer identity. Mount, warm-up, first inflation and runtime startup are outside timing. This measures access overhead with hot pages. It does not measure full 4 KiB transfers, cold I/O, inflation, game parsing or frame rate.
+The fixture contains a 1 MiB payload followed by a zlib copy. Both libraries map the same file. Each pass requests the same 100,000 seeded random 4 KiB ranges, checking the first and last byte of each. Direct acquisitions also assert pointer identity. Mount, warm-up, first inflation and runtime startup are outside timing. This measures access overhead with hot pages. It does not measure full 4 KiB transfers, cold I/O, inflation, game parsing or frame rate.
 
 A held slice needs no new ownership. A fresh SDK `asset.view` creates a generic Blob, clones its path and retains its backing. Weave's `try_view` searches a two-entry immutable index and returns a small value holding a reference. The queued variants both use one host, one servicing worker, a 32-slot window and the same wake and polling protocol. Each window drains fully before the next. The host releases results directly with `asset.destroy` or `cf.release_view`. The SDK supports multiple submitters, inboxes and typed assets. The Weave ring is single-producer and single-consumer, borrows the path, and publishes batches in FIFO order. The difference includes those API choices.
 

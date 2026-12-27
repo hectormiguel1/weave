@@ -7,15 +7,15 @@
     <text x="1044" y="48" text-anchor="end" font-size="18" fill="#adc0d4">Median of 13 process medians</text>
     <text x="36" y="107" font-size="21">64 children</text>
     <rect x="331" y="90" width="544" height="20" rx="5" fill="#293a50"/>
-    <rect x="331" y="90" width="16.2" height="20" rx="5" fill="#ffb778"/>
-    <text x="1044" y="108" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">16.37 µs</text>
+    <rect x="331" y="90" width="17.0" height="20" rx="5" fill="#ffb778"/>
+    <text x="1044" y="108" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">13.22 µs</text>
     <text x="36" y="166" font-size="21">512 children</text>
     <rect x="331" y="149" width="544" height="20" rx="5" fill="#293a50"/>
-    <rect x="331" y="149" width="124.9" height="20" rx="5" fill="#ffb778"/>
-    <text x="1044" y="167" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">126.31 µs</text>
+    <rect x="331" y="149" width="132.5" height="20" rx="5" fill="#ffb778"/>
+    <text x="1044" y="167" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">103.22 µs</text>
     <text x="36" y="225" font-size="21">2,048 children</text>
     <rect x="331" y="208" width="544" height="20" rx="5" fill="#293a50"/>
-    <rect x="331" y="208" width="498.8" height="20" rx="5" fill="#ffb778"/>
-    <text x="1044" y="226" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">504.26 µs</text>
+    <rect x="331" y="208" width="544.0" height="20" rx="5" fill="#ffb778"/>
+    <text x="1044" y="226" font-size="23" font-family="DejaVu Sans Mono,monospace" text-anchor="end">423.70 µs</text>
   </g>
 </svg>

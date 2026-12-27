@@ -1,6 +1,6 @@
 # Weave benchmark
 
-One executable with several modes. Every mode runs on one scheduler worker. For sample timings and the measurement setup, see [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md).
+One executable with several modes. Every mode runs on one scheduler worker. For related workloads and measurement guidance, see [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md).
 
 Build from the repository root. `scripts/with-nasm.sh` puts a usable NASM on PATH.
 
