@@ -11,7 +11,7 @@ We welcome bug reports, examples, documentation, tests and code. Human-written, 
 - Validate the change yourself. Include the commands you ran, the results you observed and any limits on your testing. For documentation, check the links and run any changed examples.
 - If you cannot explain or verify a proposed fix, open an issue with your observations instead.
 
-**Submitting LLM-generated patches without auditing and verifying their quality may result in a ban from contributing.** Using AI is welcome. Accountability stays with the human author.
+If a patch lacks evidence of review or testing, maintainers may ask for more detail, review it more closely, or decline the pull request. You’re welcome to resubmit after addressing the feedback and sharing what you verified. The same standard applies to human-written and AI-generated changes.
 
 ## Report a bug
 
