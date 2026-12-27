@@ -8,8 +8,9 @@ Wine, the default run reports execution skips. `--build-only` builds the test
 suites and examples but does not run them, while `--check-only` runs Odin target
 checks without requiring a linker toolchain.
 
-The script uses the pinned compiler from `~/Development/SDK/Odin/odin` and
-validates its version against `odin-version.txt`. It emits Windows COFF objects
+The script uses the compiler at `WEAVE_ODIN`, or `odin` on `PATH` when that
+variable is unset, and validates its version against `odin-version.txt`.
+It emits Windows COFF objects
 with `-target:windows_amd64 -build-mode:obj -use-single-module`, then links them
 with clang/LLD and the local MinGW CRT. This route keeps the MinGW CRT startup
 and TLS directory; Weave relies on thread local storage, so do not use
@@ -20,8 +21,7 @@ not under `/usr` or `/usr/local`. The script accepts `WEAVE_WINDOWS_CLANG`,
 `WEAVE_WINDOWS_MINGW_SYSROOT`, `WEAVE_WINDOWS_GCC_LIB`, `WEAVE_WINDOWS_WINE`,
 and `WEAVE_WINDOWS_WINEPREFIX` overrides. By default, Wine uses the private
 `.tools/windows/wineprefix`; no project or user PATH changes are made. Build
-outputs and per-step logs stay in `.tools/windows/build/check` and
-`.tools/reports/`.
+outputs and temporary logs stay under `.tools/`.
 
 The run validates Windows-target type checks and PE builds on Linux. Wine
 execution exercises Windows behavior under Wine; a native Windows run is still

@@ -45,11 +45,11 @@ Sockets use nonblocking Winsock. A call that would block parks the task with a 2
 
 - No completion port or overlapped socket path is used. The Linux epoll reactor has no counterpart in this backend.
 - A parked socket retries every 2 ms. The retry interval is a deadline, and a wake can come later than that under load. Retry latency may therefore exceed 2 ms, and readiness can be seen later than 2 ms after it happens. Idle connections also cost periodic wakeups.
-- No Windows measurements for idle connections, throughput or latency are recorded. The figures in [benchmarks](BENCHMARKS.md) come from Linux.
+- The figures in [benchmarks](BENCHMARKS.md) come from Linux.
 
 ## Files and DNS
 
-With `Options.enable_iocp = true`, native `fs->open` uses overlapped disk handles. A runtime owns one completion port and pump thread. Each accepted operation keeps its packet and buffer through the final wake. Cancellation waits for completion. See the [API guide](PERFORMANCE_API.md). The separate `open_file` API refuses the Windows `.Non_Blocking` flag.
+With `Options.enable_iocp = true`, native `fs->open` uses overlapped disk handles. A runtime owns one completion port and pump thread. Each accepted operation keeps its packet and buffer through the final wake. Cancellation waits for completion. See [file recipes](RECIPES.md). The separate `open_file` API refuses the Windows `.Non_Blocking` flag.
 
 Sequential calls run `core:os` reads and writes on the blocking pool. Positional calls issue one overlapped `ReadFile` or `WriteFile` per chunk, up to 1 GiB, on the blocking pool. The file pointer is saved before each positional call and restored after it. A zero-byte read is end of file, and a zero-byte write is `.IO`. `Options.enable_uring` is accepted and ignored, because `POOL_NATIVE_RING_SUPPORTED` is false here. Win32 errors map to `Error` values, and a code with no close match becomes `.IO`.
 
@@ -121,13 +121,7 @@ Cross-validation of the Windows amd64 target runs through `scripts/check-windows
 
 ## Verification under Wine
 
-The full root suite passed 190/190 tests under Wine on 4 test threads, including 29 shared socket tests. `tests/consumer` passed 14/14 tests, and `tests/host_loop` passed 7/7. The futures example, file read and EOF checks, and scope tests also passed. The standalone IOCP roundtrip sample ran successfully with its required linker libraries. These are Wine runs, not native Windows runs.
-
-## Open items
-
-- No native Windows run is recorded. A passing native run of `scripts/check-windows.ps1` is the evidence still needed.
-- Sockets have no IOCP path and wake on a 2 ms retry. Retry latency may exceed 2 ms.
-- IOCP is opt-in for native FS disk handles. The original File API and whole-path loads still use the blocking pool.
-- Each task creates and deletes a fiber. That cost is not measured.
-- Local DNS names and the Windows resolver configuration are unchecked.
-- Workers have no CPU affinity.
+Wine execution has been used for cross-validation, but it does not establish
+native Windows behavior. Run `scripts/check-windows.ps1` on Windows for native
+validation. The socket polling, opt-in IOCP, DNS, and worker scheduling limits
+above apply there as well.

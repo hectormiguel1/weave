@@ -1,7 +1,7 @@
 # Linux arm64 fiber backend
 
-Status: **verified under qemu-aarch64 user-mode emulation on this x86_64 host.
-Not verified on native AArch64 hardware.** Nothing here claims native support.
+The backend has been checked under qemu-aarch64 user-mode emulation. Native
+AArch64 hardware has not been tested.
 
 ## Files
 
@@ -69,8 +69,8 @@ usable region. `mem.PAGE_SIZE` is read from `sysconf(_PAGESIZE)` at program star
 on Linux, so the usable size is rounded to the kernel's page size. The allocator
 refuses a page size that is not a power of two, or that does not divide the guard.
 
-Verified: the 4 KiB page size of the emulated kernel. Not verified: 16 KiB and 64 KiB
-kernels. Those paths are plain arithmetic in the same code, but have not been run.
+The emulated kernel uses 4 KiB pages. Test stack allocation on the target kernel
+before deploying to a machine with 16 KiB or 64 KiB pages.
 
 ## Tests
 
@@ -86,15 +86,8 @@ kernels. Those paths are plain arithmetic in the same code, but have not been ru
 7. Stack usable region: page-multiple size, writable first and last bytes, and
    rejected sizes.
 
-Mutation check. Each deliberate break below made the suite fail under qemu:
-
-- FPCR restore removed: one test fails.
-- d8 restore removed: one test fails.
-- x19 restore removed: the test binary crashes (exit 135).
-
-Not covered: the amd64 suite has write-below-guard SIGSEGV tests. The arm64 suite
-has no equivalent yet, so the guard itself is checked only by the allocator's
-mapping and size arithmetic.
+The suite checks guard mapping and size arithmetic, but does not exercise a write
+below the usable region for a guard fault.
 
 ## Verifying
 
@@ -107,58 +100,21 @@ signature must verify against the Arch keyring that pacman installs. Nothing out
 the repository is changed. The emulator and the sysroot are both used only by this
 script.
 
-The script:
+The script checks the pinned compiler, assembles and inspects the switch, then
+builds the ABI tests, package tests and examples in a temporary directory.
+For a run that requires the emulator and sysroot, use
+`WEAVE_ARM64_REQUIRE_RUN=1 scripts/check-arm64.sh`. Otherwise the script can
+skip execution when either dependency is missing.
 
-1. checks the compiler version against `odin-version.txt`;
-2. assembles the switch and helpers with clang and checks the disassembly for the
-   save/restore instructions and the 176-byte frame, with no relocations left;
-3. copies only the arm64 files and `tests/abi_arm64` into a private directory, so
-   unrelated edits in the live tree cannot affect those results;
-4. runs `odin check` and `odin build -build-mode:obj` on that subset, and `odin check`
-   on `tests/abi_arm64`;
-5. copies the whole tree (without `.git` and `.tools`) into a private directory and
-   runs `odin check` on the root package for `linux_arm64`. This step is gating;
-6. runs `odin check` on each `examples/` package for `linux_arm64`;
-7. builds `tests/abi_arm64` and the root package's tests, debug and speed, linked
-   with clang's aarch64 driver against the glibc sysroot;
-8. builds each example the same way;
-9. runs every test binary and every example under `qemu-aarch64`. An example passes
-   when it exits 0. Each binary runs inside the temporary directory, so a core dump
-   is removed on exit.
+Root package tests under emulation use 4 test threads by default. Set
+`WEAVE_ARM64_ROOT_THREADS` to change the count. `tests/abi_arm64` uses one
+thread. Native AArch64 hardware has not been tested.
 
-Everything the script writes goes to `.tools/arm64/tmp/check.*`, which is removed on
-exit. The live tree is not written to.
+## Deployment limits
 
-Steps 7 to 9 are SKIP when the emulator or sysroot is missing. Set
-`WEAVE_ARM64_REQUIRE_RUN=1` to make a SKIP a failure.
-
-Root package tests under emulation use 4 test threads by default, set by
-`WEAVE_ARM64_ROOT_THREADS`. `tests/abi_arm64` uses one thread. The latest
-integrated run passed at 16 root threads; root debug and speed each passed 163
-tests in five repeated runs at 16 threads. All 12 examples passed. Native
-AArch64 hardware has not been tested.
-
-## Unresolved
-
-- **PAC (pointer authentication).** Odin does not sign return addresses, and the
-  bootstrap frame stores the raw trampoline address in x30. A build with
-  `-mbranch-protection=pac-ret` would need the switch to sign and authenticate x30
-  (`paciasp`/`autiasp` or the `retaa` form). Not implemented. Not tested.
-- **BTI (branch target identification).** The linked test binary has no
-  `.note.gnu.property` section, so BTI is not enforced. The trampoline's `blr x19`
-  would need a `bti c` landing pad at the entry if a BTI-enforced build is used.
-  Not implemented. Not tested.
-- **Native hardware.** Everything above ran under qemu user-mode emulation. Native
-  AArch64 timing, memory ordering, and the kernel's FPCR/FPSR behaviour are not
-  verified.
-- **Non-4 KiB pages.** See the stack section above.
-- **Historical higher-thread hang.** An earlier FIFO open test used a fixed
-  20 ms wait before cancelling. It now gates on `runtime_snapshot(.Pool_Job)`,
-  and the queued-expiry fixture is deterministic. The prior cause is plausible,
-  but not proven. The current QEMU evidence is five successful 163-test root
-  debug runs and five successful 163-test root speed runs at 16 threads. This is
-  repeated evidence, not a proof. Native AArch64 hardware has not been tested.
-- **Stack usage on arm64.** `stack_usage_linux_amd64_test.odin` carries a
-  `#+build linux amd64` guard, so the root package compiles for `linux_arm64`. The
-  stack-usage API itself is amd64-only. It has no arm64 implementation and is not
-  built for arm64.
+- The switch restores a raw trampoline address in x30. Use a build without
+  return-address signing or enforced branch target identification. The
+  bootstrap lacks PAC signing and a BTI landing pad.
+- QEMU exercises the ABI on 4 KiB pages. Check memory ordering, FPCR/FPSR
+  preservation and the target page size on native hardware.
+- [Stack instrumentation](STACKS.md) is specific to Linux amd64.

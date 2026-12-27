@@ -1,6 +1,6 @@
 # Weave API reference
 
-[Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Performance](PERFORMANCE_API.md)
+[Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md)
 
 [Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
 
@@ -199,7 +199,7 @@ quorum_wait :: proc() -> w.Error {
 
 The default policy is `Fail_Fast`.
 
-`Scope_Options` also accepts `timeout`, `max_concurrency`, `quorum` and `errors`. A zero timeout has no scope deadline. A zero concurrency limit allows all admitted children to start. Negative timeout or concurrency values are invalid. `quorum` must be positive for `.Quorum`. The optional errors slice is caller-owned: outcome `i` is written at the slot for launch attempt `i`, including rejected attempts when the slot fits. Keep the slice alive until a synchronous scope returns, or until an `async_scope` future resolves.
+`Scope_Options` also accepts `timeout`, `max_concurrency`, `quorum` and `errors`. A zero timeout has no scope deadline. A zero concurrency limit allows all admitted children to start. Negative timeout or concurrency values are invalid. `quorum` must be positive for `.Quorum`. The optional errors slice is caller-owned. Outcome `i` is written at the slot for launch attempt `i`, including rejected attempts when the slot fits. Keep the slice alive until a synchronous scope returns, or until an `async_scope` future resolves.
 
 | Policy | Behaviour |
 | --- | --- |
@@ -247,7 +247,7 @@ Every task owns an implicit child scope, which it joins when its body returns. A
 
 Use `w.completion_queue(T, capacity)` to drain results as children finish. Use `w.shared(f)` for several readers, `w.deferred(T)` to bridge an external completion and `w.parallel_for` to bound worker count. A future can chain `->then(transform)`.
 
-Filesystem receivers offer `->open`, `->async_load`, `->load_many` and `->walk`. Open handles support concurrent positional operations. The [performance API guide](PERFORMANCE_API.md) covers ownership, deadlines, buffer pools, examples and native completion options.
+Filesystem receivers offer `->open`, `->async_load`, `->load_many` and `->walk`. Open handles support concurrent positional operations. The [recipes](RECIPES.md) cover ownership, deadlines, buffer pools and examples.
 
 ## Groups
 
@@ -719,21 +719,8 @@ Both options are off by default.
 
 Outside `run`, `sleep` and channel operations return `.Invalid`, and file and pool calls return `.Closed`.
 
-## Open items
+## Runtime limits
 
-These items are part of the approved design and are not built, or are built in part. The [delivery plan](PLAN.md) lists them by milestone.
+Linux sockets use epoll and Darwin sockets use kqueue. Linux positional file calls can use io_uring with `enable_uring`. See [Windows](WINDOWS.md) and [Darwin](DARWIN.md) for platform details.
 
-| Area | Status |
-| --- | --- |
-| io_uring for sockets | Not built. Linux sockets use epoll and Darwin sockets use kqueue. io_uring is used only for positional file calls with `enable_uring` and for the explicit `Ring`. |
-| Per-worker timers, pollers and inboxes | Not built. Timers use one heap per runtime, and sockets use one reactor thread per runtime. |
-| Fairness | `send_all` yields between 64 KiB chunks. Accept batching limits are not built. A zero-length UDP datagram remains a valid message. |
-| Socket affinity | Routing from foreign threads and handing an accepted socket to another worker are not built. |
-| Stack admission | No reservation before a launch. A stack that cannot be mapped fails at the first dispatch. |
-| Observability | Task ids, parents, status, wait reasons and trace are built. Task names and creation sites are not. |
-| Shutdown report | `request_shutdown` and `wait_shutdown_until` are built. There is no grace period report and no list of work that will not finish. |
-| Exported internals | `pool_run`, `Chan_Waiter`, `Fiber_Context` and `future_snapshot` are visible but not a stable contract. |
-| arm64 runtime | Linux arm64 is tested under QEMU. Native hardware remains untested. |
-| Windows amd64 | The preview backend has no native Windows run recorded. Sockets still poll. Native FS disk handles support opt-in IOCP, and the original File API uses the blocking pool. See [Windows](WINDOWS.md). |
-| Darwin native validation | The root package includes arm64 and amd64 file and socket backends. Cross-target checks and object builds are available on Linux. Native execution and kernel behavior still need validation on macOS. See [Darwin](DARWIN.md) and [`scripts/check-darwin.sh`](../scripts/check-darwin.sh). |
-| Stack growth, preemption, panic recovery | Outside the first release. See the [design](DESIGN.md#5-what-remains-outside-the-first-release). |
+A stack allocation failure is reported at first dispatch. `send_all` yields between 64 KiB chunks. A zero-length UDP datagram is a valid message. Stack growth, preemption and panic recovery are not supported.

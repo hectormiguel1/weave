@@ -5,7 +5,7 @@ Weave uses one path API for native files, virtual providers, and nested containe
 The example in `examples/virtual_files` shows the basic file and batch calls. It runs on Linux and was written to use only portable helpers, so the paths and temporary files work on other platforms too.
 
 ## Receiver calls
-See [collecting work and moving bytes](PERFORMANCE_API.md) for reusable handles, shared Blob leases, duplicate path loads, concurrent read batches and walking directories.
+See [recipes](RECIPES.md) for reusable handles, Blob leases, batch loads and directory walks.
 
 Inside a Weave task, get a handle from `w.native_fs()`, `w.provider_fs(&drive)`, `cf.filesystem(&mount)` or `cf.catalog_filesystem(&catalog)`. The catalog exposes read operations. Select a specific writable mount for edits. A pointer to a successfully mounted `cf.Container` also supports the same calls directly.
 
@@ -346,7 +346,7 @@ Mounting the child decodes the parent member once and pins those bytes until chi
 
 ### Cache and expansion limits
 
-Every compressed member must fit its mount's decoded payload budget and any shared budget. The default limit is 256 MiB. The default maximum expansion ratio is 1,032 decoded bytes per stored byte, matching FF13 Studio's archive reader. Set `max_ratio` to a smaller positive integer for a tighter policy. The check runs at mount time before decoder allocation and uses division to avoid integer overflow. An excessive ratio returns `.Invalid`. The codec output is capped at the declared length (one byte for an empty payload), and a malformed stream, trailing data or a decoded length mismatch returns `.IO`.
+Every compressed member must fit its mount's decoded payload budget and any shared budget. The default limit is 256 MiB. The default maximum expansion ratio is 1,032 decoded bytes per stored byte. Set `max_ratio` to a smaller positive integer for a tighter policy. The check runs at mount time before decoder allocation and uses division to avoid integer overflow. An excessive ratio returns `.Invalid`. The codec output is capped at the declared length (one byte for an empty payload), and a malformed stream, trailing data or a decoded length mismatch returns `.IO`.
 
 ```odin
 budget := cf.Cache_Budget{limit = 512 << 20}
@@ -451,5 +451,3 @@ scripts/with-nasm.sh "$ODIN" build examples/nested_pack -debug -out:build/nested
 ```
 
 The example writes its synthetic file with `os.create_temp_file`, so every run gets a unique path that cannot collide with existing data or another run. It exits with status 1 if any payload differs or any call fails unexpectedly, and it removes its temp file in both cases.
-
-See the [borrowed and queued range benchmark](../benchmarks/views/README.md) for a comparison with FF13 Studio on the same mapped payload.

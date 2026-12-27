@@ -2,7 +2,7 @@
 
 Weave is a cooperative task runtime for Odin. Start work with `async` and collect a typed result with `->await()`. When a socket read has to wait, Weave parks the task with its call stack intact. The worker can run another task until the data arrives.
 
-[Quick start](#quick-start) · [API reference](docs/API.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](#performance) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [API reference](docs/API.md) · [Recipes](docs/RECIPES.md) · [Runtime](docs/DESIGN.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](#performance) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/schedule@2x.png">
@@ -52,7 +52,7 @@ To use Weave in your own project, put the checkout alongside your application di
 
 ## Overlap two file reads
 
-A chained await is convenient when you need the answer immediately. To overlap independent reads, launch both before you join either one. The [read_pair example](examples/read_pair/main.odin) runs on a single scheduler worker. File jobs run on the blocking pool.
+A chained await is convenient when you need the answer immediately. To overlap independent reads, launch both before you join either one. The [read_pair example](examples/read_pair/main.odin) runs on a single scheduler worker. File jobs run on the blocking pool. This example adds `import "base:runtime"` and `import "core:time"` to the imports above.
 
 ```sh
 odin run examples/read_pair
@@ -192,7 +192,7 @@ scripts/check.sh
 STRESS_RUNS=3 scripts/stress.sh
 ```
 
-Read the [runtime design](docs/DESIGN.md), [known limitations](docs/API.md#open-items), and [stack notes](docs/STACKS.md) before changing scheduler or platform code.
+Read the [runtime design](docs/DESIGN.md), [known limitations](docs/API.md#runtime-limits), and [stack notes](docs/STACKS.md) before changing scheduler or platform code.
 
 ## Development and contributions
 

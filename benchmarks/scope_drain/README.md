@@ -2,11 +2,11 @@
 
 The cancellation benchmark starts one worker and submits a batch of children from a parent that returns `.IO`. The worker cannot start any child until the parent parks to drain its scope. Every child must be cancelled before entry. The program checks the admission count and parent error, and aborts if any child body runs. Timing includes submission, cancellation, scope cleanup and the outer join. It excludes runtime startup.
 
-An implicit scope used to walk the remaining subtree on every unobserved error, including each sibling's cancellation. The first failure now records the cause and triggers one cancellation pass. Explicit scopes keep their own result policies and use the same list of live children for cleanup.
+The baseline implicit scope walked the remaining subtree on every unobserved error, including each sibling's cancellation. The later revision records the cause and triggers one cancellation pass. Explicit scopes keep their own result policies and use the same list of live children for cleanup.
 
 ## Reproduce
 
-From the repository root with the pinned compiler on PATH, run the following in each tree with identical benchmark sources.
+From the repository root with the pinned compiler on PATH, run the following. To compare two revisions, run it in each with identical benchmark sources.
 
 ```sh
 scripts/with-nasm.sh odin build benchmarks/scope_drain -o:speed -out:/tmp/weave-drain
@@ -23,7 +23,7 @@ The first program prints child count and nanoseconds per batch. The [scaling ben
 
 ## Linux amd64 sample
 
-Each row compares the version before this scheduler pass with the revised scheduler on the same shared machine, using Odin dev-2026-12-nightly:709b1cf. The programs ran 13 times per build in alternating order. Each process discarded one warmup, then reported the median of five samples. The tables give the median across processes. Raw process medians are in [drain.csv](drain.csv) and [scaling.csv](scaling.csv).
+Each row compares the baseline scheduler with the revised one on the same shared machine, using Odin `dev-2026-12-nightly:709b1cf`. The programs ran 13 times per build in alternating order. Each process discarded one warmup, then reported the median of five samples. The tables give the median across processes. Raw process medians are in [drain.csv](drain.csv) and [scaling.csv](scaling.csv).
 
 | Cancelled children | Before, µs per batch | After, µs per batch |
 | ---: | ---: | ---: |

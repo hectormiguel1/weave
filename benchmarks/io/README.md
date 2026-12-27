@@ -1,6 +1,6 @@
 # I/O latency
 
-Run from the Weave root with the pinned Odin compiler and NASM.
+Run from the repository root with the pinned Odin compiler and NASM.
 
 ```sh
 scripts/with-nasm.sh odin build benchmarks/io -o:speed -out:/tmp/weave-io
@@ -17,7 +17,7 @@ python3 -I benchmarks/io/compare.py /tmp/weave-io-before /tmp/weave-io --pairs 1
 
 ## Linux amd64 sample
 
-Twelve paired runs on a shared host, using Odin dev-2026-12-nightly:709b1cf and the default pool backend. The baseline predates the scheduler, pool, reactor and file changes in the initial I/O experiment. Each row is the median of 12 process means. [Raw measurements](linux-amd64.csv) include all pairs.
+Twelve paired runs on a shared host, using Odin `dev-2026-12-nightly:709b1cf` and the default pool backend. The baseline is an earlier revision, before changes to the scheduler, pool, reactor and file paths. Each row is the median of 12 process means. [Raw measurements](linux-amd64.csv) include all pairs.
 
 | Operation | Before µs | After µs |
 | --- | ---: | ---: |
@@ -27,11 +27,11 @@ Twelve paired runs on a shared host, using Odin dev-2026-12-nightly:709b1cf and 
 | Parse numeric IPv4 address and port | 15.91 | 0.081 |
 | Pipe round trip | 1075.01 | 14.02 |
 
-Host load, scheduler wakeups and CPU frequency varied across processes. The two whole-file measurements are separate loops. Their relative ranking can change with load. This measures warm-cache handoff latency. It cannot predict cold disk throughput, real DNS latency, remote network performance or the latency of an arbitrary blocking callback. Numeric IP parsing stays local. Pipe waits previously used a millisecond timer. Short waits now trade some CPU time for latency on multicore hosts. Build with `-define:WEAVE_IDLE_SPIN=false` to disable that tradeoff.
+Host load, scheduler wakeups and CPU frequency varied across processes. The two whole-file measurements are separate loops. Their relative ranking can change with load. This measures warm-cache handoff latency. It cannot predict cold disk throughput, real DNS latency, remote network performance or the latency of an arbitrary blocking callback. Numeric IP parsing stays local. The baseline pipe waits used a millisecond timer. Short waits trade some CPU time for latency on multicore hosts. Build with `-define:WEAVE_IDLE_SPIN=false` to disable that tradeoff.
 
 ## Local pipe retry and pool wakeups
 
-The [21 alternating process pairs](local-retry.csv) compare the immediately preceding runtime with this round on Linux amd64, using the pinned compiler, `-o:speed` and affinity to CPUs 0–3. For each pair, divide the baseline time by the updated time, then take the median across pairs. This limits the influence of changes in host load between pairs.
+The [21 alternating process pairs](local-retry.csv) compare a later change with the revision before it on Linux amd64, using the pinned compiler, `-o:speed` and affinity to CPUs 0–3. For each pair, divide the baseline time by the updated time, then take the median across pairs. This limits the influence of changes in host load between pairs.
 
 | Operation | Before µs | After µs | Median paired speedup | Faster pairs |
 |---|---:|---:|---:|---:|
@@ -43,4 +43,4 @@ The [21 alternating process pairs](local-retry.csv) compare the immediately prec
 
 The time columns are separate medians of process means. Their ratio can differ from the median paired speedup. The single-worker pipe can now hand control to the echo task before involving the reactor. A second miss takes the normal wait path. An external writer may still require reactor registration. The host was shared and under variable load. An earlier run at higher load showed little consistent improvement for files. Numeric endpoint parsing does not exercise the changed pool or pipe code.
 
-The [four-worker check](four-workers.csv) used the same comparison with `workers=4`, 1,000 timed round trips per process, 100 iterations of the other operations, and unrestricted CPU affinity. A preliminary trial of local retry on multiple workers showed a possible slowdown. The final implementation goes straight to the reactor with multiple workers. Four-worker pipe latency was roughly unchanged at 1.02× median paired speedup, with 12 of 21 pairs faster. No general multiworker throughput gain is implied.
+The [four-worker check](four-workers.csv) used the same comparison with `workers=4`, 1,000 timed round trips per process, 100 iterations of the other operations, and unrestricted CPU affinity. A trial of local retry on multiple workers showed a possible slowdown, so the runtime goes straight to the reactor with multiple workers. Four-worker pipe latency was roughly unchanged at 1.02× median paired speedup, with 12 of 21 pairs faster. No general multiworker throughput gain is implied.

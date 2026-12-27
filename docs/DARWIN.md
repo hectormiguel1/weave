@@ -90,37 +90,10 @@ child is mounted. [`examples/nested_pack`](../examples/nested_pack) exercises
 nested entries and relative reads. The backing file must remain unchanged while
 the mounts are live. Edits use copy-on-write storage. See [TAR and ZIP](FILESYSTEMS.md#tar-and-zip) for writable archives and explicit saves.
 
-## Historical standalone proof under ports/darwin
-
-`ports/darwin/kqueue.odin` wraps the SDK kqueue bindings. Its arm64 fiber and
-roundtrip program demonstrated an `EVFILT_USER` wake, pipe readiness and a
-fiber switch. These files remain an isolated proof. The root runtime uses its
-own integrated scheduler and reactor implementations.
-
-The historical roundtrip can still be run on macOS arm64 from the repository
-root:
-
-```sh
-odin run ports/darwin -target:darwin_arm64
-```
-
-The standalone fiber frame is 176 bytes for AAPCS64 callee-saved registers,
-FPCR and FPSR. Its stack pointer remains 16-byte aligned, and its trampoline
-starts with the preparing thread's FP control state. That proof is not a
-substitute for executing the integrated root runtime.
-
-## Evidence and native work remaining
-
-On 2026-12-26, `scripts/check-darwin.sh` completed 56 steps across both targets
-on Linux x86_64 using the pinned Odin compiler. It linked test and example
-executables, including the archive tests, with no failed or skipped steps.
-The snapshot hash was
-`e0c5c7c159eb390c35f2647e4834842cc63c83044fac979eea269c30f429a7b8`.
+## Native validation
 
 Cross-target checks and Mach-O linking do not verify Darwin kernel behavior.
-The root tests and examples still need execution on native macOS arm64 and
-amd64. Verify kqueue readiness, `EVFILT_USER` wake and shutdown behavior, socket
-SIGPIPE handling, filesystem operations, DNS behavior, fiber switching and
-guarded stack faults on the actual OS. Until those runs are recorded, the root
-backends remain an integrated preview and this guide makes no native execution
-claim.
+Run the root tests and examples on native macOS arm64 and amd64 to validate
+kqueue readiness, `EVFILT_USER` wake and shutdown behavior, socket SIGPIPE
+handling, filesystem operations, DNS, fiber switching, and guarded stack
+faults. Until then, native execution remains unverified.

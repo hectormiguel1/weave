@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-This is the initial public source tree. There are no tagged releases yet.
-
 ### Runtime
 
 - Run ordinary Odin procedures as stackful tasks. Collect typed futures, wait for a group or consume completions as they arrive.
@@ -19,4 +17,4 @@ This is the initial public source tree. There are no tagged releases yet.
 
 ### Compatibility
 
-Linux amd64 is the native test platform. Linux arm64 has QEMU coverage. Windows amd64 has Wine coverage, and both macOS targets have cross-build checks. See [platform support](README.md#platform-support) and [known limits](docs/API.md#open-items).
+Linux amd64 is the native test platform. Linux arm64 has QEMU coverage. Windows amd64 has Wine coverage, and both macOS targets have cross-build checks. See [platform support](README.md#platform-support) and [known limits](docs/API.md#runtime-limits).

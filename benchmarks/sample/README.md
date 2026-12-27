@@ -2,7 +2,7 @@
 
 [Weave](../../README.md) · [I/O source](../io/main.odin) · [Cancellation source](../scope_drain/main.odin)
 
-These are measurements taken before the final lint cleanup of the initial public tree on a shared Intel Core Ultra 9 386H running Linux amd64. Both binaries used the [pinned Odin SDK](../../odin-version.txt) with `-o:speed`. Timing excludes runtime startup. The raw files contain one summary per process and workload. They do not contain the latency of each operation.
+These measurements come from an earlier revision of the runtime, run on a shared Intel Core Ultra 9 386H running Linux amd64. Both binaries used the [pinned Odin SDK](../../odin-version.txt) with `-o:speed`. Timing excludes runtime startup. The raw files contain one summary per process and workload. They do not contain the latency of each operation.
 
 ## Warm file reads
 

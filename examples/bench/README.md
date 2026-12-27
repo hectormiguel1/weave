@@ -1,8 +1,8 @@
 # Weave benchmark
 
-One executable with several modes. Every mode runs on one scheduler worker. Results, conditions and limitations are in [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md).
+One executable with several modes. Every mode runs on one scheduler worker. For sample timings and the measurement setup, see [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md).
 
-Build from the repository root. `scripts/with-nasm.sh` puts a usable NASM on PATH:
+Build from the repository root. `scripts/with-nasm.sh` puts a usable NASM on PATH.
 
 ```sh
 export ODIN="${WEAVE_ODIN:-$(command -v odin)}"
@@ -28,11 +28,11 @@ Counts are limited per mode. A count outside the range prints usage and exits 2.
 | `timer`  | 1000    | 10000   | one timed sleep of 1 ms, measured against the requested duration, with 64 busy-yielding tasks sharing the worker |
 | `cycles` | 50      | 1000    | one full `w.run` (runtime startup and shutdown) in the same process |
 
-Notes on each mode:
+Notes on each mode.
 
 - `yield` counts round trips, not individual switches. The number of switches per round is not counted.
 - `joins` allocates lazily-grown stacks, so the children are not all running at once.
-- `parked` gates on the scheduler's own state, not on a counter the children bump. The parent polls `runtime_snapshot` once every 64 yields and proceeds only when exactly `count` tasks are `Parked` with wait reason `Channel_Receive`. Every submitted child is released and joined on every path, including failures. A 30-second limit bounds the wait; on timeout the run returns `Deadline` (the 30-second wait spins one core).
+- `parked` gates on the scheduler's own state, not on a counter the children bump. The parent polls `runtime_snapshot` once every 64 yields and proceeds only when exactly `count` tasks are `Parked` with wait reason `Channel_Receive`. Every submitted child is released and joined on every path, including failures. A 30-second limit bounds the wait. On timeout the run returns `Deadline` and the wait spins one core.
 - `yields` has no scheduler switch counter. Each call moves the task to the back of the run queue and switches to the worker loop, which later switches back. Treat the count as yield calls.
 - `timer` prints `latency_min/p50/p99/max` in nanoseconds. Latency is measured sleep minus requested sleep, signed, so an early wake shows as negative. Percentiles are nearest-rank on the sorted samples.
 - `cycles` runs `w.run` repeatedly. It reads `/proc/self` for open fds, threads and mappings. The first 10 cycles warm the allocator. Later cycles fail with `Invalid` (exit 1) if fds or threads differ from the pre-run baseline, or if mappings or mapped KiB exceed the warm-up level. Thread counts are polled briefly (up to 1 s) because `/proc` can list a joined thread for a few milliseconds.

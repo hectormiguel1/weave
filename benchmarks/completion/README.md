@@ -1,11 +1,12 @@
 # Collecting typed results
 
-From the repository root, run the optimized benchmark in both modes.
+From the repository root, run the optimized benchmark in both modes. Set `WEAVE_ODIN` to the pinned compiler.
 
 ```sh
-scripts/with-nasm.sh "$WEAVE_ODIN" build benchmarks/completion -o:speed -out:.tools/completion
-.tools/completion
-.tools/completion pending
+mkdir -p build
+scripts/with-nasm.sh "$WEAVE_ODIN" build benchmarks/completion -o:speed -out:build/completion
+build/completion
+build/completion pending
 ```
 
 Each row gives child count, method number and elapsed nanoseconds. Method 0 uses one `await_all`, method 1 repeatedly calls `await_any` and swap-removes its winner, and method 2 creates a queue, registers every child, consumes all results and destroys the queue. Every timed pass checks the result sum. Queue results also match the original indices.
@@ -29,11 +30,11 @@ Median microseconds per complete batch on a shared host with the pinned SDK. The
 
 Repeatedly asking for a winner validates the shrinking set on each call. Queue admission validates each child once. Use a single `await_all` when input-ordered results at a barrier are sufficient.
 
-The [raw completion samples](samples.csv) and [paired I/O samples](io-pairs.csv) use nanoseconds. The latter came from [compare.py](../io/compare.py) with 11 alternating pairs, against a pre-change snapshot. The median 4 KiB async whole-file read was 6.73 µs before and 6.80 µs after. Positional reads measured 2.08 µs and 2.30 µs. Pipe round trips measured 69.41 µs and 74.63 µs. These results do not establish a general I/O speedup.
+The [raw completion samples](samples.csv) and [paired I/O samples](io-pairs.csv) use nanoseconds. The latter came from [compare.py](../io/compare.py) with 11 alternating pairs, against an earlier revision. The median 4 KiB async whole-file read was 6.73 µs before and 6.80 µs after. Positional reads measured 2.08 µs and 2.30 µs. Pipe round trips measured 69.41 µs and 74.63 µs. These results do not establish a general I/O speedup.
 
 ## Group validation and ready results
 
-The [paired group samples](group-validation.csv) compare the preceding implementation with the slot bitmap and ready-result checks. Each cell is the median of 27 batches in microseconds, from three process pairs with nine measured rounds each. The starting build alternated by pair. This used Linux amd64, the pinned compiler, `-o:speed`, and affinity to CPUs 0–3 on a loaded host.
+The [paired group samples](group-validation.csv) compare an earlier implementation with the slot bitmap and ready-result checks. Each cell is the median of 27 batches in microseconds, from three process pairs with nine measured rounds each. The starting build alternated by pair. This used Linux amd64, the pinned compiler, `-o:speed`, and affinity to CPUs 0–3 on a loaded host.
 
 | Initial state, 1,024 children | Before | After |
 |---|---:|---:|
