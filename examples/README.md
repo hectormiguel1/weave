@@ -13,6 +13,7 @@ Run `odin run examples/hello` from the repository root with the [pinned compiler
 | [futures](futures/main.odin) | Poll, retry a wait, chain a result and post to a dispatcher. |
 | [fan_in](fan_in/main.odin) | Identify one completed task, then collect a new batch in input order. |
 | [scopes](scopes/main.odin) | Compare the same failure under `.Wait_All` and `.Supervisor`. |
+| [events](events/main.odin) | Receive progress from two producers on a host thread. |
 | [pipeline](pipeline/main.odin) | Pass owned strings through bounded channels. A deliberate stall returns `.Deadline`. |
 | [diagnostics](diagnostics/main.odin) | Inspect a parked receiver and its trace. The second run deliberately triggers `.Deadlock`. |
 

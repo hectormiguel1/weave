@@ -15,12 +15,13 @@ import "base:runtime"
 Dispatcher_Callback :: proc(data: rawptr)
 Dispatcher_Wake :: proc(data: rawptr)
 Dispatcher_Cleanup :: proc(data: rawptr)
-Dispatcher_Item :: struct { fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup }
+Dispatcher_Item :: struct { fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup, stream: bool }
 Dispatcher :: struct {
 	locked: bool,
 	items: []Dispatcher_Item,
 	allocator: runtime.Allocator,
 	head, count, reserved: int,
+	listeners: int,       // attached streams holding a reusable dispatcher slot
 	active_pumps: int,   // pump callbacks in flight, on the owner thread
 	active_wakes: int,   // wake hooks in flight, on any producer thread
 	active_discards: int, // discard cleanups in flight, on the closing thread
@@ -66,7 +67,7 @@ dispatcher_post_owned :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: raw
 	dispatcher_lock(d)
 	if err := dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return err }
 	if d.count + d.reserved == len(d.items) { dispatcher_unlock(d); return .Capacity }
-	wake, wake_data := dispatcher_push_locked(d, Dispatcher_Item{fn, data, cleanup})
+	wake, wake_data := dispatcher_push_locked(d, Dispatcher_Item{fn = fn, data = data, cleanup = cleanup})
 	dispatcher_unlock(d)
 	// Wake hooks may call back into this dispatcher; never invoke under lock.
 	dispatcher_run_wake(d, wake, wake_data)
@@ -129,7 +130,7 @@ dispatcher_publish_reserved :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, dat
 	// Unreachable through this package: close and destroy refuse while a
 	// reservation is held. Kept as a defensive refusal.
 	if d.closed || len(d.items) == 0 { dispatcher_unlock(d); return .Closed }
-	wake, wake_data := dispatcher_push_locked(d, Dispatcher_Item{fn, data, cleanup})
+	wake, wake_data := dispatcher_push_locked(d, Dispatcher_Item{fn = fn, data = data, cleanup = cleanup})
 	dispatcher_unlock(d)
 	dispatcher_run_wake(d, wake, wake_data)
 	return .None
@@ -152,6 +153,7 @@ dispatcher_pump :: proc(d: ^Dispatcher, max_count: int, budget_ns: i64 = 0) -> (
 		d.items[d.head] = {}
 		d.head = (d.head + 1) % len(d.items)
 		d.count -= 1
+		if item.stream { d.reserved += 1 }
 		dispatcher_unlock(d)
 		item.fn(item.data)
 		ran += 1
@@ -165,6 +167,8 @@ dispatcher_pump :: proc(d: ^Dispatcher, max_count: int, budget_ns: i64 = 0) -> (
 
 // dispatcher_close stops admissions. Without discard_pending it returns .Busy
 // while callbacks or reservations remain, and leaves the Dispatcher open.
+// A stream listener keeps a slot even during a callback. Close its stream
+// and drain the final batch before closing the dispatcher in either mode.
 //
 // With discard_pending, admissions close in the same critical section that
 // checks for reservations. A reservation can therefore never exist after the
@@ -177,7 +181,7 @@ dispatcher_close :: proc(d: ^Dispatcher, discard_pending: bool = false) -> Error
 	if d == nil { return .Invalid }
 	dispatcher_lock(d)
 	if err := dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return err }
-	if d.reserved > 0 || (d.count > 0 && !discard_pending) { dispatcher_unlock(d); return .Busy }
+	if d.listeners > 0 || d.reserved > 0 || (d.count > 0 && !discard_pending) { dispatcher_unlock(d); return .Busy }
 	d.closed = true
 	if !discard_pending { dispatcher_unlock(d); return .None }
 	d.active_discards += 1
@@ -215,7 +219,7 @@ dispatcher_destroy :: proc(d: ^Dispatcher) -> Error {
 		if closed { return .Closed }
 		return .Invalid
 	}
-	if !d.closed || d.count != 0 || d.reserved != 0 || d.active_pumps != 0 || d.active_wakes != 0 || d.active_discards != 0 {
+	if !d.closed || d.count != 0 || d.reserved != 0 || d.listeners != 0 || d.active_pumps != 0 || d.active_wakes != 0 || d.active_discards != 0 {
 		dispatcher_unlock(d)
 		return .Busy
 	}

@@ -7,6 +7,7 @@
 - Tasks run ordinary Odin procedures on their own stacks. Collect results through typed futures or a completion queue.
 - Control child failures with six scope policies. Limit concurrency, inherit deadlines and drain children on exit.
 - Pass messages through bounded channels, select across operations, or deliver results to a host thread with a dispatcher.
+- Share a typed event stream across producers and consumers. Read batches or deliver events to a callback on a host thread.
 - Inspect parked tasks and trace scheduler events. Hosts can request shutdown and wait for a runtime to retire.
 
 ### I/O

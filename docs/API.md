@@ -2,7 +2,7 @@
 
 [Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md)
 
-[Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
+[Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Event streams](#event-streams) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
 
 This reference covers the supported API. Examples use `import w "../weave"` for an application beside the Weave package.
 
@@ -373,6 +373,49 @@ app :: proc() -> w.Error {
 }
 ```
 
+## Event streams
+
+Create one stream and pass copies of its endpoints to as many tasks as you need. Keep the stream itself at a stable address until everyone has finished.
+
+```odin
+events, err := w.stream_make(Progress, 64)
+if err != .None { return err }
+outgoing := w.sink(&events)
+incoming := w.source(&events)
+```
+
+A stream uses a channel with the same capacity. Zero pairs each send with a waiting receiver. A positive capacity buffers that many events. The stream delivers events in the order it accepts them. Concurrent producers can interleave. Each event goes to one consumer, and consumers may finish processing in any order.
+
+| Call | Behaviour |
+| --- | --- |
+| `emit(outgoing, value)` | Park the sending task until the stream accepts the event. |
+| `receive(incoming)` | Wait for one value and return `(value, err)`. |
+| `receive_many(incoming, dst)` | Wait for the first event, then take up to the remaining space in `dst` without waiting. Returns `(count, err)`. |
+| `try_emit`, `try_receive`, `try_receive_many` | Use from any thread. Return `.Busy` if no progress is possible right now. |
+| `close_stream(&events)` | Stop new sends and wake parked tasks. Receivers can drain accepted events. |
+| `stream_destroy(&events)` | Free the buffer. Returns `.Busy` while the stream is open, has unread events or still has a listener. |
+
+Call the waiting forms from Weave tasks. Each accepts an optional absolute `deadline_ns` as its last argument. Cancellation or timeout leaves the unsent value with the producer. Both batch calls need a nonempty destination. Read only `dst[:count]`. A partial batch succeeds, then the next receive reports `.Closed` once a closed stream is empty.
+
+Sending copies the value. Slices, strings and pointers still refer to the original storage. If you transfer ownership, the receiver frees the payload on success and the producer frees it on failure. Keep consuming while producers run. Waiting for all producers before starting the consumer can leave them parked on a full buffer.
+
+### Deliver events to a host thread
+
+Attach a dispatcher to the destination thread and register a procedure for a buffered stream. Pass the procedure name and a pointer to its state. The [events example](../examples/events/main.odin) shows the complete lifetime.
+
+```odin
+show_progress :: proc(app: ^App, event: Progress) {
+	app.completed = event.completed
+}
+
+// After dispatcher_attach on the host thread
+w.listen(incoming, &dispatcher, &app, show_progress, batch = 8) or_return
+```
+
+Each queued batch delivers up to `batch` events to the callback, one at a time. The default is 32. The pump checks its time budget between batches. One batch counts as one item in `dispatcher_pump`. A direct receiver on this stream competes with the listener for events.
+
+A listener reserves one dispatcher slot for its lifetime. Registration returns `.Capacity` if the dispatcher is full and `.Busy` for a second listener on the same stream. Keep pumping while producers run. After the last producer finishes, close the stream and pump until the last batch returns. The listener releases its slot automatically. Keep the callback's model alive through that point. Join all stream users before destroying the stream with the allocator that created it.
+
 ## Host threads, dispatcher and then_on
 
 Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps its own thread and exchanges work with Weave in two directions.
@@ -387,7 +430,7 @@ Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps 
 - A full queue makes `dispatcher_post` return `.Capacity`. Nothing is queued, and the caller keeps its data.
 - Each pending `then_on` holds one queue slot from the moment it is called until its future finishes. Posts see that slot as used. A `then_on` refused for a full queue returns `.Capacity` without consuming its future.
 - `wake` runs only when a post turns an empty queue into a non-empty one, and it runs outside the lock. A pump that stops with items left does not trigger a new wake for later posts. Keep pumping until the queue is empty, or keep a flag that says work is pending.
-- `dispatcher_close(&d, discard)` returns `.Busy` while a `then_on` reservation is pending, and while items are pending unless `discard` is true. With `discard = true`, pending items are dropped without running their callbacks, and their `then_on` storage is freed. Caller data is never touched.
+- `dispatcher_close(&d, discard)` returns `.Busy` while a stream listener is attached or a `then_on` reservation is pending, and while items are pending unless `discard` is true. With `discard = true`, pending items are dropped without running their callbacks, and their `then_on` storage is freed. Caller data is never touched.
 - `dispatcher_destroy` needs a closed dispatcher with no items, pumps or reservations.
 - `then_on` must run in a Weave task, because it waits for its future. It waits uninterruptibly, so a cancelled caller still delivers the callback with the child's value and error. It is a method too, so `future->then_on(&d, cb)` works.
 

@@ -15,7 +15,7 @@ Weave is a cooperative task runtime for Odin. Start work with `async` and collec
 Use the [pinned compiler](odin-version.txt) and its matching SDK. On Linux amd64, install NASM. Other targets have their own [build instructions](#platform-support).
 
 ```sh
-git clone https://github.com/hectormiguel1/weave.git
+git clone --branch next https://github.com/hectormiguel1/weave.git
 cd weave
 odin version
 odin run examples/hello
@@ -123,6 +123,12 @@ odin build examples/scopes -out:build/scopes
 | Child failures in the report while the body decides the return error | `.Supervisor` |
 
 A decision can trigger cancellation immediately. The scope still joins the children before it returns. See [scope lifetime](docs/API.md#scope-lifetime) for timeouts, limits and nested scopes.
+
+## Pass events between tasks
+
+Use a [stream](docs/API.md#event-streams) when a task produces a series of values. Pass a `Sink(T)` to each producer and a `Source(T)` to each consumer. A full stream parks the sending task and leaves its worker free. Consumers share the work. Each event goes to one of them in the order the stream accepts it.
+
+The [events example](examples/events/main.odin) sends progress updates from two tasks to one host thread. Use `listen` to run a callback on that thread, or `receive_many` to pull events into a buffer you supply.
 
 ## Working with a host loop
 
