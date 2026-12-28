@@ -21,7 +21,7 @@ odin version
 odin run examples/hello
 ```
 
-[hello](examples/hello/main.odin) starts a task, waits for its result and prints `42`.
+[hello](examples/hello/main.odin) starts one task and waits for it immediately. It prints `42`. To overlap work, keep the future and launch another task before you call `await`.
 
 ```odin
 package main
@@ -104,7 +104,7 @@ app :: proc() -> w.Error {
 }
 ```
 
-Here the child given `3` fails with `.IO`. The [scopes example](examples/scopes/main.odin) runs the same pair under `.Supervisor` so you can compare the reports.
+The child given `3` fails with `.IO`. The other child finishes, then `scope_report` returns that error. If you use this `app` with the quick start's `main`, the program prints both counts and exits with status 1. The [scopes example](examples/scopes/main.odin) runs the same pair under `.Supervisor` so you can compare the reports.
 
 ```sh
 mkdir -p build
@@ -128,7 +128,7 @@ A decision can trigger cancellation immediately. The scope still joins the child
 
 For a UI, attach a dispatcher to the UI thread and run Weave on a background thread. Submit work with `chan_try_send`, handle `.Busy` on the host, and call `then_on` from the task that owns the future. The callback runs when the UI thread pumps the dispatcher. The [host loop](examples/host_loop/README.md) shows how to handle backpressure and shut down the runner.
 
-In a Bifröst app, update the model inside the callback and call `ui.notify` on the UI thread. If your event loop sleeps when idle, connect the dispatcher's wake callback to the host's event queue so it can resume pumping.
+In a threaded Bifröst window, the dispatcher's wake callback should call `desktop.render_notify(render)`. Pump the dispatcher on the UI thread before building the affected widgets. For a single-threaded GLFW loop, see [requesting a frame](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/host-loop@2x.png">

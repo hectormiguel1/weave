@@ -22,6 +22,6 @@ On the way back, a job calls `then_on` to post its result. If the dispatcher is 
 
 ## Closing the window
 
-Close the request channel after the last submission. Keep pumping until every submitted job has delivered its callback or failed. If the deadline expires, the host signals the jobs to stop and pumps for a grace period. Joining the runner can still take longer if a job ignores cancellation.
+Close the request channel after the last submission. Keep pumping until every submitted job has delivered its callback or failed. If the deadline expires, the host signals the jobs to stop and pumps for a grace period. When the grace period ends, the host stops pumping. Jobs whose callbacks are still queued can appear in `report.unaccounted`. Joining the runner can take longer if a job ignores cancellation.
 
 Join the runner before destroying the dispatcher, channel or session. The report counts failed, unsubmitted and unaccounted jobs. Release it with `host.destroy_report` even on error.

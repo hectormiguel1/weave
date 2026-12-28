@@ -23,10 +23,10 @@ Runtime variants use one scheduler worker, one blocking worker and disable io_ur
 
 ## Run
 
-From the repository root, set `WEAVE_ODIN` to the pinned compiler path and run the driver. It uses `scripts/with-nasm.sh` to find NASM, builds an optimized executable, and writes raw TSV and summary files under `.tools/perf/random_io/`.
+From the repository root, set `ODIN` to the pinned compiler path and run the driver. It uses `scripts/with-nasm.sh` to find NASM, builds an optimized executable, and writes raw TSV and summary files under `.tools/perf/random_io/`.
 
 ```sh
-export WEAVE_ODIN="$(command -v odin)"
+export ODIN="$(command -v odin)"
 python3 -I benchmarks/random_io/run.py
 ```
 
@@ -36,7 +36,7 @@ To isolate one variant, run it directly.
 
 ```sh
 mkdir -p .tools/perf/random_io/{bin,data}
-scripts/with-nasm.sh "$WEAVE_ODIN" build benchmarks/random_io -o:speed -out:.tools/perf/random_io/bin/random_io
+scripts/with-nasm.sh "${ODIN:-$(command -v odin)}" build benchmarks/random_io -o:speed -out:.tools/perf/random_io/bin/random_io
 .tools/perf/random_io/bin/random_io -variant:read_files_at32 -ops:65536 -reps:7 -dir:.tools/perf/random_io/data
 ```
 
