@@ -4,18 +4,13 @@ import "base:runtime"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "fsmodel"
 
-FS_Kind :: enum { File, Directory, Symlink, Other }
-FS_Info :: struct { kind: FS_Kind, size: i64 }
-Dir_Entry :: struct { name: string, using info: FS_Info }
-
-FS_Op :: enum { Mkdir, Mkdir_All, Create, Write, Write_At, Append, Truncate, Rename, Remove }
-FS_Change :: struct {
-	op: FS_Op,
-	path, destination: string,
-	bytes: []byte, // read-only, borrowed through completion
-	offset: i64,   // length for Truncate
-}
+FS_Kind :: fsmodel.FS_Kind
+FS_Info :: fsmodel.FS_Info
+Dir_Entry :: fsmodel.Dir_Entry
+FS_Op :: fsmodel.FS_Op
+FS_Change :: fsmodel.FS_Change
 
 // The callbacks run on a blocking worker. Return independent allocations for
 // the list and each name using the supplied allocator. No callback may retain

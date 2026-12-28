@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Import [tasks, streams, files, networking or memory](README.md#choosing-an-import) separately. Existing `weave` imports continue to work.
+
 ### Tasks
 
 - Tasks run ordinary Odin procedures on their own stacks. Collect results through typed futures or a completion queue.

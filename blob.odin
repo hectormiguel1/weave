@@ -1,58 +1,15 @@
 package weave
 
 import "base:runtime"
-import "core:sync"
+import "memory"
 
-// The provider transfers one immutable lease. Release must be thread safe,
-// nonblocking and callable outside a Weave task.
-Byte_Lease :: struct {
-	bytes:   []byte,
-	user:    rawptr,
-	release: proc(_: rawptr, _: []byte),
-}
-
-@(private) Blob_State :: struct { refs: int, lease: Byte_Lease, pool: ^Buffer_Pool, next: ^Blob_State }
-
-// Copies alias the same lease. Use retain or slice for a new lifetime.
-Blob :: struct { using methods: ^Blob_Methods, bytes: []byte, state: ^Blob_State }
-
-@(private) Blob_Methods :: struct {
-	retain:  proc(_: Blob) -> Blob,
-	slice:   proc(_: Blob, _: int, _: int) -> (Blob, Error),
-	release: proc(_: Blob),
-}
-@(private) blob_ops := Blob_Methods{blob_retain, blob_slice, blob_release}
-
-blob_adopt :: proc(lease: Byte_Lease) -> (Blob, Error) {
-	state, err := new(Blob_State, runtime.heap_allocator())
-	if err != nil {
-		if lease.release != nil {lease.release(lease.user, lease.bytes)}
-		return {}, .Out_Of_Memory
-	}
-	state.refs, state.lease = 1, lease
-	return {&blob_ops, lease.bytes, state}, .None
-}
-
-blob_retain :: proc(b: Blob) -> Blob {
-	if b.state != nil {sync.atomic_add(&b.state.refs, 1)}
-	return b
-}
-
-// Half-open [start, end) with an independent reference.
-blob_slice :: proc(b: Blob, start, end: int) -> (Blob, Error) {
-	if b.state == nil || start < 0 || end < start || end > len(b.bytes) {return {}, .Invalid}
-	out := blob_retain(b)
-	out.bytes = b.bytes[start:end]
-	return out, .None
-}
-
-blob_release :: proc(b: Blob) {
-	if b.state == nil || sync.atomic_sub(&b.state.refs, 1) != 1 {return}
-	if b.state.pool != nil {buffer_return(b.state);return}
-	lease := b.state.lease
-	if lease.release != nil {lease.release(lease.user, lease.bytes)}
-	free(b.state, runtime.heap_allocator())
-}
+// Blob and lease mechanisms live in memory/. This file keeps the high-level loaders.
+Byte_Lease :: memory.Byte_Lease
+Blob :: memory.Blob
+blob_adopt :: memory.blob_adopt
+blob_retain :: memory.blob_retain
+blob_slice :: memory.blob_slice
+blob_release :: memory.blob_release
 
 @(private) heap_blob :: proc(bytes: []byte, err: Error) -> (Blob, Error) {
 	if err != .None {delete(bytes, runtime.heap_allocator());return {}, err}

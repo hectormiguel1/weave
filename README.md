@@ -50,6 +50,21 @@ main :: proc() {
 
 To use Weave in your own project, put the checkout alongside your application directory and change the import to `import w "../weave"`. Run `odin run app` from the directory that contains both `app/` and `weave/`.
 
+## Choosing an import
+
+The root package includes the task and I/O APIs used in the examples. If a file only handles one part of the job, you can import that package directly. For example, a progress panel can import `"../weave/streams"` and accept a `streams.Source(Progress)` from a producer that uses `w.source`.
+
+| Package | Use it for |
+| --- | --- |
+| [tasks](tasks/) | Starting work and collecting results |
+| [streams](streams/) | Bounded channels, stream endpoints and host callbacks |
+| [files](files/) | Reading files and working with filesystem providers |
+| [net](net/) | Network connections and data transfers |
+| [memory](memory/) | Sharing byte leases and reusing buffers |
+| [containerfs](containerfs/) and [archivefs](archivefs/) | Mounting containers and archives |
+
+The first four packages refer to the same procedures and types as the root. Splitting imports across files doesn't create a second runtime. A future still has one result to consume, and a copy of a blob still shares the original lease.
+
 ## Overlap two file reads
 
 Launch both reads before waiting for either result. The [read_pair example](examples/read_pair/main.odin) uses one scheduler worker and runs the file jobs on the blocking pool. It adds `import "base:runtime"` and `import "core:time"` to the imports above.

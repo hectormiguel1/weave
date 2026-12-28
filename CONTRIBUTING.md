@@ -14,6 +14,12 @@ We welcome AI-generated code, documentation and bug reports. If you submit a pat
 
 Open the pull request against `next`. We merge releases into `main` by pull request. Include the commands you ran, the results and anything you couldn't check.
 
+## Package boundaries
+
+The scheduler owns the task and wait queues. Keep operations that need those queues with the runtime. Add the corresponding public aliases to [tasks](tasks/), [streams](streams/), [files](files/) or [net](net/) so a caller can use either import path.
+
+The [memory](memory/) package owns byte leases and buffer pools. Filesystem metadata and change requests live in [fsmodel](fsmodel/). Both can be used without starting a runtime. Keep interoperability tests in [tests/consumer](tests/consumer/).
+
 ## Testing
 
 On Linux amd64, put [Odin](odin-version.txt) and NASM on your path. From the repository root, run the following commands.
