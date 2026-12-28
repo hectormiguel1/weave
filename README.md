@@ -12,7 +12,7 @@ Weave is a cooperative task runtime for Odin. Start work with `async` and collec
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) with its matching SDK. The tested build is `dev-2026-12-nightly:709b1cf` ([compiler source](https://github.com/odin-lang/Odin/tree/709b1cf510c95f4890976aae2f57e06e2efde230)). On Linux amd64, install NASM on `PATH`. If you already installed NASM under `.tools/`, prefix the Odin commands below with `scripts/with-nasm.sh`. See [platform support](#platform-support) for other targets.
+Use the [pinned compiler](odin-version.txt) and its matching SDK. On Linux amd64, install NASM. Other targets have their own [build instructions](#platform-support).
 
 ```sh
 git clone https://github.com/hectormiguel1/weave.git
@@ -21,7 +21,7 @@ odin version
 odin run examples/hello
 ```
 
-The program prints `42`. Here is the complete [hello example](examples/hello/main.odin).
+[hello](examples/hello/main.odin) starts a task, waits for its result and prints `42`.
 
 ```odin
 package main
@@ -104,7 +104,7 @@ app :: proc() -> w.Error {
 }
 ```
 
-Here the child given `3` fails with `.IO`. The other succeeds. The [runnable version](examples/scopes/main.odin) checks both outcomes, repeats the failure under `.Supervisor`, then starts a successful asynchronous scope.
+Here the child given `3` fails with `.IO`. The [scopes example](examples/scopes/main.odin) runs the same pair under `.Supervisor` so you can compare the reports.
 
 ```sh
 mkdir -p build
@@ -146,49 +146,37 @@ Run these commands from the repository root. The [example index](examples/README
 | [`odin run examples/fan_in`](examples/fan_in/main.odin) | Collect the first completion, then drain the remaining handles. |
 | [`odin run examples/service`](examples/service/main.odin) | A loopback echo, a timer, a file read and a cancelled socket read share one worker. |
 | [`odin run examples/pipeline`](examples/pipeline/main.odin) | A bounded channel fills when its consumer stalls. The upstream stage reaches its deadline. |
-| [`odin run examples/host_loop`](examples/host_loop/main.odin) | Verify that each callback runs once on the host thread. |
+| [`odin run examples/host_loop`](examples/host_loop/main.odin) | Send work to a background runtime and handle the results on the UI thread. |
 | [`odin run examples/nested_pack`](examples/nested_pack/main.odin) | Mount a child archive and read an entry through the parent's mapping. |
 
 The pipeline deliberately stalls its second run. The number of items delivered before the deadline can vary.
 
 <img src="docs/assets/pipeline.png" width="660" alt="Terminal showing 32 items delivered normally, then 12 delivered before the stalled pipeline stops with Deadline.">
 
-## Before deploying
+## Task lifetimes
 
-- **Keep borrowed storage alive.** Launch arguments are shallow copies. Join every task using a local buffer before that buffer leaves scope. The implicit drain runs after the task body returns.
-- **Join once.** Copies of a future share one result. Only its owner can consume it. `await_until_outcome` tells you whether a child returned `.Deadline` or the wait itself expired. [Future ownership](docs/API.md#future-methods)
-- **Bound the work.** A concurrency limit controls how many children start. Pending children still occupy task slots. Handle `.Capacity` and size the pools for your workload. [Runtime options](docs/API.md#runtime-options)
-- **Keep workers available.** Long loops should yield for fairness and check cancellation to stop promptly. Use `w.blocking` for synchronous libraries and `w.cpu` for compute-heavy jobs. [Pool behavior](docs/API.md#pools)
-- **Plan for shutdown.** Cancellation is cooperative. Keep buffers and handles alive through the final join. A host can request shutdown, bound its wait, and inspect what remains with `runtime_snapshot`. [Shutdown](docs/API.md#shutdown-from-a-host-thread)
+A task gets a shallow copy of its arguments. If you pass a slice backed by a local array, join the task before leaving that scope. The automatic drain happens after the task body returns.
+
+Copying a [future](docs/API.md#future-methods) gives you another handle to the same result. Only the owner can consume it, and only once. Use `await_until_outcome` to tell whether your wait timed out or the child itself returned `.Deadline`.
+
+A concurrency limit controls how many children start. Queued children still use [task slots](docs/API.md#runtime-options). For long computations, check cancellation and yield periodically, or move the work to a [CPU pool](docs/API.md#pools).
 
 ## Platform support
 
-| Target | Verification | Notes |
-| --- | --- | --- |
-| Linux amd64 | Native debug and optimized suites | NASM, epoll, optional io_uring for positional file I/O |
-| [Linux arm64](docs/ARM64.md) | Debug and optimized suites under QEMU | The ABI tests use 4 KiB pages. |
-| [Windows amd64](docs/WINDOWS.md) | Windows executables tested under Wine | Windows fibers and polled socket readiness. |
-| [macOS arm64 and amd64](docs/DARWIN.md) | Cross-compiled and linked on Linux | Native tests are needed for kqueue and stack guards. |
+| Target | Build and runtime notes |
+| --- | --- |
+| Linux amd64 | Install NASM. Sockets use epoll. Positional file I/O can use io_uring. |
+| [Linux arm64](docs/ARM64.md) | Check stack sizes on systems with larger pages. |
+| [Windows amd64](docs/WINDOWS.md) | Weave uses Windows fibers and polls for socket readiness. |
+| [macOS arm64 and amd64](docs/DARWIN.md) | Sockets use kqueue. |
 
-Only Linux amd64 has native runtime coverage. The platform guides explain how to run the checks on other targets.
+Linux amd64 is the primary target. Check the platform guides for prerequisites and [stack limits](docs/STACKS.md) before deploying elsewhere.
 
-## Verification
+## Contributing
 
-On Linux amd64, point `WEAVE_ODIN` at the pinned compiler executable in its SDK directory. The check script builds a snapshot, runs debug and optimized tests and builds the examples.
+[Hector R.](https://github.com/hectormiguel1) designed the runtime and guided its development with engineering feedback and code review. Language models generated the code.
 
-```sh
-export WEAVE_ODIN="$(command -v odin)"
-scripts/check.sh
-STRESS_RUNS=3 scripts/stress.sh
-```
-
-Read the [runtime design](docs/DESIGN.md), [known limitations](docs/API.md#runtime-limits), and [stack notes](docs/STACKS.md) before changing scheduler or platform code.
-
-## Development and contributions
-
-[Hector R.](https://github.com/hectormiguel1) designed Weave's architecture, made the engineering decisions and guided development through review and feedback. Large language models generated the code under his direction.
-
-We welcome human-written, AI-assisted and AI-generated contributions, including bug reports, tests, documentation and code. The [contribution guide](CONTRIBUTING.md) explains how to report a problem, run checks and submit a change.
+For a scheduling bug, include a small program and the worker count. The [contribution guide](CONTRIBUTING.md) covers bug reports, patches and testing.
 
 ## License
 

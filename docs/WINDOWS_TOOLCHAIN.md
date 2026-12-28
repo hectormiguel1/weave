@@ -1,35 +1,13 @@
-# Windows amd64 cross checks
+# Cross-compiling for Windows
 
-Run `scripts/check-windows.sh` to check Windows-target packages, build the root
-and external tests in debug and speed modes, build the selected examples, and
-execute them through Wine when available. Use `scripts/check-windows.sh
---strict-run` in validation jobs that must execute every Windows binary. Without
-Wine, the default run reports execution skips. `--build-only` builds the test
-suites and examples but does not run them, while `--check-only` runs Odin target
-checks without requiring a linker toolchain.
+Install the [Odin SDK](../odin-version.txt), clang, LLD and the MinGW CRT. Add Wine to run the resulting Windows amd64 binaries. From the repository root, run the cross-build script.
 
-The script uses the compiler at `WEAVE_ODIN`, or `odin` on `PATH` when that
-variable is unset, and validates its version against `odin-version.txt`.
-It emits Windows COFF objects
-with `-target:windows_amd64 -build-mode:obj -use-single-module`, then links them
-with clang/LLD and the local MinGW CRT. This route keeps the MinGW CRT startup
-and TLS directory. Weave relies on thread local storage, so do not use
-`-no-thread-local` or `-no-crt` for these builds.
+```sh
+scripts/check-windows.sh
+```
 
-On Linux, set `WEAVE_WINDOWS_MINGW_USR` to the MinGW package `usr` root if it is
-not under `/usr` or `/usr/local`. The script accepts `WEAVE_WINDOWS_CLANG`,
-`WEAVE_WINDOWS_MINGW_SYSROOT`, `WEAVE_WINDOWS_GCC_LIB`, `WEAVE_WINDOWS_WINE`,
-and `WEAVE_WINDOWS_WINEPREFIX` overrides. By default, Wine uses the private
-`.tools/windows/wineprefix`. The script does not change project or user PATH. Build
-outputs and temporary logs stay under `.tools/`.
+Use `--check-only` for a type check without linking, `--build-only` to stop after linking or `--strict-run` to require Wine in CI.
 
-To run the same packages on Windows, follow the [native test instructions](WINDOWS.md).
+The script looks for MinGW under `/usr` and `/usr/local`. For a custom installation, set `WEAVE_WINDOWS_MINGW_USR` to its `usr` directory. Keep the CRT enabled for thread-local storage.
 
-The ZIP reader uses the Odin SDK's local time-zone lookup. The MinGW link
-therefore needs the ICU import library (`libicu.a`). Some Wine builds ship
-an `icu.dll` whose calendar functions abort, alongside working versioned ICU
-68 libraries. When that bundle exists under Wine's `lib/wine/icu/x86_64-windows`,
-the script uses `lld-link` to forward the two calendar calls to those libraries
-in a private test directory. This affects only the Wine archive tests. Native
-binaries use Windows ICU. A test run must print a successful nonempty test
-summary as well as exit zero.
+Override the tools with `WEAVE_ODIN`, `WEAVE_WINDOWS_CLANG`, `WEAVE_WINDOWS_WINE` and `WEAVE_WINDOWS_WINEPREFIX`. See [Windows](WINDOWS.md) for a native build.

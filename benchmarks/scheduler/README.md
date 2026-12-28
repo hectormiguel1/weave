@@ -1,8 +1,8 @@
-# Scheduler slot and wakeup benchmark
+# Scheduler modes
 
-## Run the benchmark
+The runtime examples executable contains scheduler microbenchmarks. Each mode uses one scheduler worker. See [Runtime benchmark modes](../../examples/bench/README.md) for units, limits and output details.
 
-Run from the repository root with the pinned compiler on `PATH`. The modes come from [`examples/bench`](../../examples/bench/README.md) and each uses one scheduler worker.
+Build and run from the repository root with the pinned compiler.
 
 ```sh
 mkdir -p build
@@ -12,6 +12,4 @@ build/bench parked 10000
 build/bench yields 1000000
 ```
 
-`joins` submits, joins and releases 10,000 tasks. `parked` holds 10,000 children in channel receive at once. `yields` times one million yield calls.
-
-Use [worker scaling](../scaling/README.md) to vary the worker count and amount of computation per child.
+Use [worker scaling](../scaling/README.md) to vary worker count and computation per child.

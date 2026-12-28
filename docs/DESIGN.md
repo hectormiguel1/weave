@@ -1,6 +1,6 @@
 # How Weave runs a task
 
-A call to `w.run(app)` creates a runtime and starts one root task. That task can launch children, wait for results and call ordinary Odin procedures several stack frames deep. When a Weave operation parks the task, its worker can run another task. When the operation completes, execution continues inside the original call.
+`w.run(app)` creates a runtime and starts one root task. That task can call ordinary Odin procedures, launch children and wait for results. When a Weave operation parks it, the worker runs another task. The original call stack resumes when its operation completes.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="diagram/schedule.light@2x.png">
@@ -9,37 +9,34 @@ A call to `w.run(app)` creates a runtime and starts one root task. That task can
 
 ## What occupies a worker?
 
-The [scheduler](../scheduler.odin) keeps a bounded table of tasks. A handle identifies a runtime, a slot and a generation. Reusing a slot changes its generation, so an old handle cannot consume a new result. A child can occupy a slot before it has started, or after it has finished but before the owner collects its result.
+The scheduler keeps a bounded table of tasks. A handle identifies a runtime, slot and generation. Reusing a slot changes its generation, which prevents an old handle from consuming a newer result. A task uses a slot before it starts and until its owner collects the result.
 
-A worker can steal a task that has never run. Once a fiber starts, it stays on that worker. This keeps its stack and thread-local context on the same thread across calls to `yield`, channel waits and socket reads. See [stack sizing](STACKS.md) for the memory cost on Linux amd64.
+An idle worker can take a task that has never run. Once started, a task stays on that worker so its stack and thread-local context remain valid across yields and waits. See [stack sizing](STACKS.md) for memory limits.
 
-Scheduling is cooperative. A loop that never yields can delay every other fiber pinned to its worker. Check cancellation and yield between chunks, or send a long computation to `w.cpu`. Use `w.blocking` for a synchronous library call that might sleep. The [two pools](../pools.odin) have separate worker limits.
+Scheduling is cooperative. A loop that never waits or yields can hold its worker and delay every task pinned there. Break long work into chunks and yield, or send CPU-heavy work to `w.cpu`. Use `w.blocking` for a synchronous call that may sleep.
 
 ## From a socket read to a wakeup
 
-1. A task tries a nonblocking read. If bytes are available, it can return immediately.
-2. If the socket would block, the task registers a wait. Each wait has its own generation, so a late notification from an earlier operation cannot satisfy a later one.
-3. If readiness arrives during registration, the scheduler records the result. The task sees that result before parking. Otherwise it switches back to the scheduler and frees the worker to run other work.
-4. A wakeup schedules a parked fiber on its worker. Readiness means the task can retry the system call. The call itself determines how many bytes it received.
+Weave first tries a nonblocking socket operation. If it would block, the task registers for readiness and parks. A readiness notification wakes the task so it can retry the system call. Readiness does not promise a full transfer, so check the byte count and error.
 
-[Linux](../net.odin) uses edge-triggered epoll and checks a readiness sequence around registration. [macOS](../net_reactor_darwin.odin) uses one-shot kqueue filters. [Windows](WINDOWS.md#sockets) uses timed retries. A deadline bounds the wait for readiness. A read can still make partial progress, so inspect the byte count alongside the error.
+Linux uses epoll, macOS uses kqueue and Windows retries on a timer. A deadline bounds time spent waiting for readiness. See the [socket reference](API.md#sockets) for call behavior.
 
 ## Who owns the buffer?
 
-Copies of a [future](../future.odin) share one result. Only the owner can consume it, once. Use `await_until_outcome` for a timed join. If the wait expires before the operation completes, keep its inputs alive and join again.
+Copies of a future refer to the same result. Only the task that launched it can consume it, and only once. If `await_until` times out, keep the inputs alive and join the child later. Use `await_until_outcome` when the child's own result can also be `.Deadline`.
 
-The [two-read example](../examples/read_pair/main.odin) launches both reads before joining either. It joins the second read even when the first fails. For a caller-supplied destination, the same ordering protects the buffer from reuse while a worker or the OS may still be writing to it.
+Start independent reads before joining either one. Keep destination buffers and handles alive until every operation using them has finished, even when an earlier read fails. The [file recipe](RECIPES.md#file-handles-and-memory) shows this pattern.
 
-Some [file operations](../direct_io.odin) can queue directly on the blocking pool without starting a fiber. They still consume a task slot and follow the same ownership rules. A deadline cannot interrupt an arbitrary running callback. See [file handles and memory](RECIPES.md#file-handles-and-memory) for leases, handle closure and batch reads.
+Some file operations queue directly on the blocking pool without starting a fiber. They still use a task slot and follow the same ownership rules. A deadline cannot interrupt a callback that has started.
 
 ## When can the parent return?
 
-An [explicit scope](../scope_engine.odin) can decide its outcome before every child finishes. For example, `.First_Success` cancels the remaining children after a winner appears. The scope still waits for those children to finish cleanup before returning its report.
+When a task body returns, Weave joins any remaining children. If the body returned an error, Weave cancels them first. A scope can choose a result early and still has to wait for cleanup.
 
-Every task also drains outstanding children after its body returns. Local variables in that body may already be out of scope by then. **Join users of a local buffer before leaving the block that owns it.** The [scope reference](API.md#scope-lifetime) covers cancellation, error handling and concurrency limits.
+If a child borrows a local array, join it explicitly before leaving the array's scope. By the time automatic cleanup starts, that local is gone.
 
-A host thread can receive results through a [dispatcher](../dispatcher.odin). The host owns the event loop and must pump it to deliver callbacks. The [host loop example](../examples/host_loop/README.md) shows when to stop accepting work and how to drain callbacks during shutdown.
+A host can receive results through a dispatcher. The host owns its event loop and must pump the dispatcher to run callbacks. See the [host loop example](../examples/host_loop/README.md) for shutdown and callback draining.
 
 ## Diagnosing a stall
 
-Use [runtime snapshots and traces](API.md#trace-and-deadlock) to distinguish a task waiting for I/O from one waiting to join a child. If a task is runnable but makes no progress, check what else is running on the worker that owns it. If launches return `.Capacity`, check pending children and unconsumed results before raising [runtime limits](API.md#runtime-limits).
+Use [runtime snapshots and traces](API.md#trace-and-deadlock) to see whether tasks are parked or runnable. If a task is runnable but not progressing, inspect other work on its worker. When launches return `.Capacity`, check for pending children and unconsumed results before changing [task capacity](API.md#runtime-options).

@@ -1,23 +1,23 @@
 # Collecting typed results
 
-From the repository root, run the optimized benchmark in both modes. Set `WEAVE_ODIN` to the pinned compiler.
+This benchmark compares `await_all`, repeated `await_any` and a completion queue for batches of typed child results. It runs each method on one worker with either all children ready before timing or children pending until the owner first parks. Each timed pass checks the result sum, and queue results also check their original indices. A warm-up pass is excluded and method order rotates over nine measured rounds.
+
+Build and run both states from the repository root with the pinned compiler.
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh "$WEAVE_ODIN" build benchmarks/completion -o:speed -out:build/completion
+scripts/with-nasm.sh odin build benchmarks/completion -o:speed -out:build/completion
 build/completion
 build/completion pending
 ```
 
-Each row gives child count, method number and elapsed nanoseconds. Method 0 uses one `await_all`, method 1 repeatedly calls `await_any` and swap-removes its winner, and method 2 creates a queue, registers every child, consumes all results and destroys the queue. Every timed pass checks the result sum. Queue results also match the original indices.
+Each output row gives the child count, method number and elapsed nanoseconds. Method 0 calls `await_all` once, method 1 repeatedly calls `await_any` and swap-removes each winner, and method 2 registers every child with a queue and consumes all results. Ready mode launches identity functions before timing. Pending mode includes running the children after the owner's first park. Neither mode performs disk, socket or blocking work.
 
-One worker launches identity functions before timing starts. In the default mode all results are already complete. In pending mode the timing includes executing the children after the owner's first park. No disk, socket or blocking work runs. A warm-up round is excluded and method order rotates across nine measured rounds.
+## Linux amd64 sample
 
-## Collecting one batch
+Median microseconds per batch across nine timed rounds on [Weave fcfbf88](https://github.com/hectormiguel1/weave/tree/fcfbf88ba906515ce8c40790ed01ed010292633e), using the pinned SDK. Ready and pending modes ran in separate processes. Each row compares the three methods on the same workload.
 
-Median microseconds per batch in nine timed rounds of [Weave fcfbf88](https://github.com/hectormiguel1/weave/tree/fcfbf88ba906515ce8c40790ed01ed010292633e) on Linux amd64 with the pinned SDK. Ready and pending batches ran in separate processes. Each row compares three methods on the same workload.
-
-| Initial state | Children | One await_all | Repeated await_any | Completion queue |
+| Initial state | Children | One `await_all` | Repeated `await_any` | Completion queue |
 |---|---:|---:|---:|---:|
 | Ready | 16 | 0.92 | 2.23 | 1.22 |
 | Ready | 64 | 3.97 | 19.66 | 4.88 |
@@ -28,4 +28,4 @@ Median microseconds per batch in nine timed rounds of [Weave fcfbf88](https://gi
 | Pending | 256 | 97.10 | 424.58 | 101.81 |
 | Pending | 1024 | 394.72 | 6,318.20 | 407.33 |
 
-Repeated winner selection validates the shrinking set on each call. A completion queue validates each child once. Use a single `await_all` when you need all results in input order. [Raw samples in nanoseconds](samples.csv)
+Repeated winner selection validates the shrinking set on each call. The queue validates each child once. Choose `await_all` when all results are needed in input order. [Raw samples in nanoseconds](samples.csv)

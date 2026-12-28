@@ -1,23 +1,31 @@
 # Fiber stacks on Linux amd64
 
-Each fiber has a fixed-size stack. The default reservation is 256 KiB. Use `Options.stack_size` to change it before starting the runtime. Budget for the deepest call chain in a task, including synchronous libraries it calls.
+Each task runs on a fixed-size fiber stack. The default is 256 KiB. Set
+`Options.stack_size` before starting the runtime to choose another size. Values
+below 64 KiB use the 256 KiB default. Include synchronous library calls and
+deep recursion when estimating a task's stack needs.
 
-## Instrumentation API
+The Linux amd64 API reports current usage and a page-residency estimate with
+these calls.
 
-| Call | What it measures |
-| --- | --- |
-| `stack_usage_current()` | A snapshot of the running task's stack pointer, size, bytes used and remaining headroom. |
-| `stack_headroom()` | The bytes available below the current stack pointer. |
-| `stack_current_high_water()` | An estimate of the running task's deepest stack use from pages still resident in memory. |
-| `stack_resident_high_water(stack)` | The same estimate for a supplied stack slice. |
+- `stack_usage_current()` returns stack bounds, the current stack pointer,
+  bytes in use, and remaining headroom.
+- `stack_headroom()` returns the remaining bytes below the current frame.
+- `stack_current_high_water()` estimates use from resident pages on the
+  running task's stack.
+- `stack_resident_high_water(stack)` makes the same estimate for a stack slice.
 
-Check the returned `ok` flag. The current-task calls return false outside a fiber. In a `Stack_Usage` snapshot, `used = top - sp` and `headroom = sp - base`. The sample includes the call to the query itself.
+Check each call's `ok` result. Current-task queries fail outside a task. The
+high-water queries scan with `mincore`, so use them for diagnostics rather
+than a hot path. Their estimate is page-granular, misses pages discarded after
+use, and can include pages left resident on a recycled stack.
 
-## Checking stack use
+Stacks reserve address space and have a 64 KiB guard region. A large stack
+frame can jump over the guard, so move large buffers to the heap or a pool.
+Zero-initialized large locals can touch every page when a task starts.
 
-On Linux amd64, run `scripts/check.sh` to check stack instrumentation and ABI
-tests. The isolated probe exercises reservations, purging, guard faults, and
-frame sizes. Run it from the repository root with the pinned compiler and NASM on `PATH`.
+For a focused stack probe, build and run it from the repository root with the
+pinned Odin compiler and NASM on `PATH`.
 
 ```sh
 mkdir -p build
@@ -27,19 +35,7 @@ build/sg_debug
 build/sg_speed
 ```
 
-## Limits
-
-- Each stack reserves address space up front. Its 64 KiB guard and writable region use separate mappings. Check the process mapping limit and the host's memory overcommit policy when running many fibers.
-- A large stack frame can skip the guard region entirely. Move large buffers to the heap or a pool. Zero-initializing a large local can touch every page on entry. Use `= ---` only if the code writes each byte before reading it.
-- The high-water queries use `mincore`. They measure the distance to the lowest resident page, so they miss pages discarded after use. Recycled stacks can still contain resident pages from earlier tasks. Use the result as a sizing estimate.
-
-## Compiler behavior
-
-- `-o:speed` can remove arrays whose only uses are a few stores and write those
-  stores into the red zone. To keep a frame for measurement, pass its address
-  to a `#force_no_inline` procedure.
-- LLVM can turn a call followed by `return` into a tail call. The caller's frame
-  is then gone before the callee samples the stack. Keep work after the
-  sample.
-- `#force_no_inline` stops inlining, and it does not stop dead-store removal
-  or red-zone placement on its own.
+Compiler optimization affects measurements. Speed builds can remove unused
+locals or turn a call into a tail call, so leave work after the sampled call
+and pass a local's address to a `#force_no_inline` procedure when the frame
+must remain present.

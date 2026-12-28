@@ -1,6 +1,6 @@
 # Collecting work and moving bytes
 
-These examples use `import w "../weave"` and run inside a Weave task. Adjust the relative import for your checkout. See the [quick start](../README.md#quick-start) for the surrounding program.
+These examples run inside a Weave task and use `import w "../weave"`. See the [quick start](../README.md#quick-start) for the surrounding program.
 
 ## Choose the waiting pattern
 
@@ -25,7 +25,7 @@ collect :: proc() -> w.Error {
 }
 ```
 
-- The launching task owns the queue. Successful submission reserves consumption of the future. A rejected submission leaves the handle alone. Save a copy if you may need to retry.
+- The launching task owns the queue. Successful submission reserves the future for the queue. A rejected submission leaves the handle alone, so it can be retried.
 - Futures that have already finished enter the queue in registration order. Others enter in completion order.
 - A nonnegative index means the result was consumed, including a child error. An index of -1 means no result was taken. `try_next` returns `.Busy` when pending and `.Closed` when empty. A subsequent submit can refill an empty queue. A timed-out `next` takes no result, so it can be retried.
 - Destroy detaches outstanding futures. Their original owner may await them or let the task's implicit scope drain them. Keep borrowed buffers alive through the join, including on early returns.
@@ -34,23 +34,23 @@ collect :: proc() -> w.Error {
 
 ### Return a cached result
 
-`f := w.ready_future(42)` publishes an immediate result without allocating a fiber. Like other launches, it takes a task slot and follows explicit scope admission limits. A held launch waits for a permit.
+`f := w.ready_future(42)` publishes an immediate result without running a child body. It still takes a task slot and follows explicit scope admission limits.
 
 ### Complete a future from another thread
 
-`f, producer := w.deferred(int)` gives a future to the owner and a one-shot producer to an event source. A native thread can call `producer->resolve(42)` or `producer->resolve(0, .IO)`. Check the returned error. A repeated, cancelled or retired completion is refused. An unresolved future uses a parked child task, so resolve it or call `f->cancel_and_join()` before leaving the scope. A successful publication of a Blob transfers its reference. Keep it on producer failure.
+`f, producer := w.deferred(int)` gives the owner a future and gives an event source a one-shot producer. A native thread can call `producer->resolve(42)` or `producer->resolve(0, .IO)`. Check the returned error. Resolve the future or call `f->cancel_and_join()` before leaving the scope. A successful Blob publication transfers its reference. Keep the Blob if publication fails.
 
 ### Share one result across tasks
 
-`s := w.shared(f)` transfers the original future into a multi-reader result. Check `s.err`. Tasks in the same runtime may call `s->await(deadline_ns)` repeatedly. A wait timeout leaves the producer running. Each independent owner calls `s->retain()` and later `s->release()`. Ordinary assignment only copies an alias. The launcher's scope still joins the producer. Each successful Blob observation returns its own reference. Treat other pointer-backed payloads as borrowed and immutable, including byte slices, listings and socket handles. Retain the share while using them.
+`s := w.shared(f)` transfers a future into a result that tasks in the same runtime can read repeatedly. Check `s.err`. Each independent owner calls `s->retain()` and later `s->release()`. Assignment only copies an alias. The launching task's scope still joins the producer. Each successful Blob read returns a reference of its own. Other pointer-backed values are borrowed and immutable, so retain the share while using them.
 
 ### Transform a successful result
 
-`next := f->then(transform)` launches a child for a same-type transform. Use `w.then(f, transform)` to change the result type. Only successful inputs reach the callback. Its input is borrowed during the call. Return independently owned data, using `retain` for a Blob that aliases the input. For callbacks on a particular OS thread, use `then_on` with an attached dispatcher.
+`next := f->then(transform)` launches a same-type transform. Use `w.then(f, transform)` to change the result type. The callback runs only for a successful input, which it borrows for the call. Return independently owned data, or retain a Blob that aliases the input. Use `then_on` with an attached dispatcher to run a callback on a particular OS thread.
 
 ### Bound parallel work
 
-`w.parallel_for(values, work, {concurrency = 4, policy = .Wait_All})` creates a fixed number of workers under a child scope. Each worker claims an input index and calls `work(value) -> w.Error`. The default policy is fail-fast. The optional errors slice is updated at indices that ran. Keep the input and output slices alive through the call. It schedules cooperative work only. Wrap blocking operations in a provider callback or `w.blocking`.
+`w.parallel_for(values, work, {concurrency = 4, policy = .Wait_All})` starts bounded workers under a child scope. Each worker claims an input index and calls `work(value) -> w.Error`. The default policy is fail-fast. Keep the input and optional errors slice alive through the call. Work is cooperative, so wrap blocking operations in a provider callback or `w.blocking`.
 
 ## File handles and memory
 
@@ -71,7 +71,7 @@ read_pair :: proc(fs: w.FS, path: string) -> w.Error {
 }
 ```
 
-Use `w.native_fs()`, `w.bind_fs(raw)`, or a mounted provider's filesystem. A zero FS is valid for free procedures. It has no method table.
+Use `w.native_fs()`, `w.bind_fs(raw)` or a mounted provider's filesystem. A zero `FS` works with free procedures but has no method table.
 
 - Modes are `.Read`, `.Read_Write`, and `.Create` (create or truncate). Synchronous-looking `read_at` and `write_at` return a Transfer. The asynchronous forms return a Future of the byte count. Handle offsets are absolute. Use distinct destination buffers. Sequence overlapping writes explicitly.
 - The owner must stop new callers before closing. A close attempt returns `.Busy` while operations still own references. Consume or drain every future, including discarded, cancelled and timed-out operations. Close once inside the runtime and discard the pointer. A provider's close error can still consume the handle.
@@ -89,12 +89,10 @@ Use `w.native_fs()`, `w.bind_fs(raw)`, or a mounted provider's filesystem. A zer
 
 ## Execution and tuning
 
-Pool-backed asynchronous path reads, batches, stat, listings, mutations, Blob loads and handle transfers can run directly as pool jobs. They retain normal task slots and join semantics. Otherwise the operation takes the ordinary task path. That happens for a held scope launch, a full pool queue, or a native completion backend. A running blocking callback retains its borrowed inputs until it returns. Deadlines and cancellation cannot preempt arbitrary user callbacks.
+Many file operations can run directly as blocking-pool jobs. They still use task slots and follow normal join rules. A running callback retains its borrowed inputs until it returns. Cancellation and deadlines cannot stop arbitrary user code once it starts.
 
-On Linux, `w.read_ranges_concurrent_at(&file, ranges, results, deadline_ns)` groups independent reads on a regular `w.File` into waves of at most 16 with `enable_uring`. Each wave uses one park and one final wake. The caller gets a completed prefix and per-range status. Cancellation can complete a whole admitted wave. The portable fallback uses the blocking pool. Keep `read_ranges_at` for strict request ordering.
+On Linux, `w.read_ranges_concurrent_at(&file, ranges, results, deadline_ns)` groups independent reads when `enable_uring` is available. It returns a completed prefix and per-range status. Use `read_ranges_at` when requests must stay in input order.
 
-On Windows, set `Options.enable_iocp` for native `fs->open` disk handles. One pump per opted-in runtime dispatches overlapped file completions. Successful synchronous submissions also wait for a completion packet. Buffers stay live through completion even on timeout. The ordinary `w.File` API rejects Windows `.Non_Blocking`. Sockets retain the separate readiness implementation.
-
-Two optional build settings are disabled by default. `-define:WEAVE_FRAME_CACHE=true` caches up to 64 small launch frames per scheduler worker. `-define:WEAVE_ADAPTIVE_SPIN=true` shortens polling after misses and lengthens it on a hit. Measure both CPU use and latency for your application.
+On Windows, set `Options.enable_iocp` to use completion ports for native file handles. Keep buffers alive through completion, including after a timeout. See the [Windows notes](WINDOWS.md#files-and-dns) for platform behavior.
 
 See the [completion benchmark](../benchmarks/completion/README.md) for the measurement method.

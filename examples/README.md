@@ -6,7 +6,7 @@ Run `odin run examples/hello` from the repository root with the [pinned compiler
 
 ## Tasks and cancellation
 
-| Example | What it checks |
+| Example | What to try |
 | --- | --- |
 | [hello](hello/main.odin) | Launch a child and print its result, `42`. |
 | [parallel](parallel/main.odin) | Launch two children before awaiting either. Repeat with one and four workers. |
@@ -18,7 +18,7 @@ Run `odin run examples/hello` from the repository root with the [pinned compiler
 
 ## Files and streams
 
-| Example | What it checks |
+| Example | What to try |
 | --- | --- |
 | [read_pair](read_pair/main.odin) | Read the compiler pin and license with a common deadline. Run from the repository root. |
 | [service](service/main.odin) | Echo a loopback message, run a timer, read the README and cancel a stalled read. |
@@ -29,7 +29,7 @@ Run `odin run examples/hello` from the repository root with the [pinned compiler
 
 ## Host applications
 
-Start with [ui_queue](ui_queue/main.odin) for a single completion. The [host loop walkthrough](host_loop/README.md) covers the thread boundary, queue capacity and shutdown. Its [executable](host_loop/main.odin) verifies that callbacks run on the attached thread.
+Start with [ui_queue](ui_queue/main.odin) for a single completion. The [host loop](host_loop/README.md) shows how to handle a full queue and shut down while jobs are still running.
 
 ## Linux load tests
 

@@ -4,7 +4,7 @@
 
 [Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
 
-This reference covers the supported calls. The package also exports implementation details that may change. Examples using `import w "../weave"` assume the application and Weave are sibling directories.
+This reference covers the supported API. Examples use `import w "../weave"` for an application beside the Weave package.
 
 ## Quick start
 
@@ -49,9 +49,7 @@ main :: proc() {
 }
 ```
 
-- `w.async(fn, arg)` queues the child immediately and returns a `Future`. Launching several children before the first `await` lets them overlap.
-- `w.async(fn, arg)->await()` launches one child and waits for it, so nothing overlaps.
-- `f->name(args)` calls the same procedure as `w.name(f, args)`. The method form needs a handle that came from `async`. See [Zero and stale handles](#zero-and-stale-handles).
+Launch independent children before awaiting them to overlap work. The method form `f->name(args)` calls the same procedure as `w.name(f, args)`. It requires a future returned by `async`.
 
 ## Launching work
 
@@ -100,7 +98,7 @@ A `Future(T)` is a single-consumer handle owned by the task that launched it. Ea
 
 ### Timeouts and completion
 
-`await_until` and `await_timeout` return `.Deadline` when the waiter gives up. The child can also return `.Deadline` as its own result, so the two can look the same. `await_until_outcome` separates them. When `completed` is true, the value and error belong to the child, and the handle is consumed. When `completed` is false, no result was taken. That covers a waiter timeout or cancellation, which leave the handle valid, and it also covers a launch failure, a stale or foreign handle, and a call inside a blocking region, where a retry does not help. Check the error to tell these apart, or check `status` first.
+`await_until` and `await_timeout` return `.Deadline` when the waiter gives up. The child can also return `.Deadline`. Use `await_until_outcome` to tell them apart. When `completed` is true, the child result was taken and the handle is consumed. Otherwise the handle remains valid after a waiter timeout or cancellation. Launch failures and invalid handles also have `completed = false` and cannot be retried.
 
 ```odin
 _, err, completed := job->await_until_outcome(w.deadline_after(time.Second))
@@ -113,7 +111,7 @@ if !completed && err == .Deadline {
 
 ### Cancellation
 
-- `cancel` is sticky. It reaches every descendant of the cancelled task.
+- `cancel` is sticky and reaches every descendant of the task.
 - A cancelled task's interruptible waits return `.Cancelled` at once. These are `sleep`, socket and pipe calls, channel operations, `select`, the sync primitives and `await_until`.
 - `await`, a started `blocking` or `cpu` job, and the join at scope end do not stop early. A cancelled caller waits for them to finish.
 - A task cancelled before its first dispatch finishes with `.Cancelled` without running its body.
@@ -203,9 +201,9 @@ main :: proc() {
 }
 ```
 
-The first two runs return `.IO` because they pass 3 to `load`. The quorum run passes 1 and 2, so both children succeed. The default policy is `Fail_Fast`.
+The default policy is `Fail_Fast`. Set `timeout` to bound the scope or `max_concurrency` to limit how many admitted children start at once. Zero leaves either limit open. Negative values are invalid. The `.Quorum` policy requires a positive `quorum`.
 
-`Scope_Options` also accepts `timeout`, `max_concurrency`, `quorum` and `errors`. A zero timeout has no scope deadline. A zero concurrency limit allows all admitted children to start. Negative timeout or concurrency values are invalid. `quorum` must be positive for `.Quorum`. The optional errors slice is caller-owned. Outcome `i` is written at the slot for launch attempt `i`, including rejected attempts when the slot fits. Keep the slice alive until a synchronous scope returns, or until an `async_scope` future resolves.
+To collect individual errors, supply an `errors` slice. Slot `i` corresponds to launch attempt `i`, including rejected attempts that fit in the slice. Keep it alive until the scope returns or the `async_scope` future resolves.
 
 | Policy | Behaviour |
 | --- | --- |
@@ -251,9 +249,7 @@ Every task owns an implicit child scope, which it joins when its body returns. A
 
 ## Completion queues and file handles
 
-Use `w.completion_queue(T, capacity)` to drain results as children finish. Use `w.shared(f)` for several readers, `w.deferred(T)` to bridge an external completion and `w.parallel_for` to bound worker count. A future can chain `->then(transform)`.
-
-Filesystem receivers offer `->open`, `->async_load`, `->load_many` and `->walk`. Open handles support concurrent positional operations. The [recipes](RECIPES.md) cover ownership, deadlines, buffer pools and examples.
+Use `w.completion_queue(T, capacity)` to drain results as children finish. For shared results, external completions or bounded fan-out, see [recipes](RECIPES.md). Filesystem receivers provide `open`, `async_load`, `load_many` and `walk`. See [filesystem providers](FILESYSTEMS.md) for details.
 
 ## Groups
 
@@ -331,7 +327,7 @@ jobs, make_err := w.chan_make(int, 4) // buffered FIFO, capacity 4
 - `default_case = true` polls once and never blocks. It ignores `deadline_ns`.
 - A `.Deadline` from `chan_select` means the time passed first. Nothing was delivered.
 
-This sample belongs in a `package main` file that imports `core:fmt` and the weave package. It prints `sum: 10`.
+This example runs inside `w.run` and passes integers from one task to another through a bounded channel.
 
 ```odin
 Producer_Args :: struct {
@@ -499,27 +495,31 @@ read_header :: proc(f: ^w.File) -> w.Error {
 - `open_file(path, flags, perm)` returns a `File`. The default flags open for reading. `open_file_until` takes a deadline before the flags.
 - `read_at` and `write_at` return `Transfer{n, err}`. `n` counts the bytes completed even when `err` is set. Their `_until` forms keep that progress when the deadline passes during the transfer.
 - `read_full_at` reads until the buffer is full, and returns `.EOF` if the file ends first.
-- `read_entire_file(path)` returns a slice that the caller frees with `delete`. The default heap path opens, sizes, reads and closes in one pool job. Caller-specific allocators run on the caller with a separate open and read job. An enabled Linux ring keeps staged positional reads.
-- `read_ranges_at(&f, ranges, results)` and `write_ranges_at` take `[]File_Range` with a buffer and absolute offset per range. The batch holds the file once and runs in input order. A pool batch uses one job. The ring submits eligible transfers individually. Check each `Transfer` in the completed prefix for errors, including EOF. A cancelled batch leaves the remaining result slots untouched.
+- `read_entire_file(path)` returns a slice that the caller frees with `delete`.
+- `read_ranges_at(&f, ranges, results)` and `write_ranges_at` take `[]File_Range` with a buffer and absolute offset per range. Check each `Transfer` in the completed prefix for errors, including EOF. A cancelled batch leaves the remaining result slots untouched.
 - `read_file(path, fs = {}, deadline_ns = 0)` reads through a native or caller-supplied `FS`. It returns bytes allocated with the calling task's `context.allocator`. The caller owns and frees them with `delete(data, context.allocator)`, including when the call returns an error.
 - `async_read_file(path, fs = {}, deadline_ns = 0)` starts a whole-file read and returns `Future([]byte)`. Consume it with `->await()` or another future join. The child allocates the returned bytes with `runtime.heap_allocator()`, and the caller frees them with `delete(data, runtime.heap_allocator())` after taking the result, including when the returned error is not `.None`. An unclaimed result is cleaned up with the child frame.
 - A custom `FS` supplies `data` and a `load` callback with the shape `proc(data: rawptr, path: string, allocator: runtime.Allocator) -> ([]byte, Error)`. The callback allocates its result with the supplied allocator. A custom `FS` never falls back to the host filesystem. See [filesystem providers](FILESYSTEMS.md) and [`examples/virtual_files`](../examples/virtual_files).
-- `read_file_at` reads a byte range through `FS.read_at`. `read_files_at` processes a list of `Read_Range` requests in order and writes one `Transfer` per request. The default blocking backend and custom providers each use one pool trip per batch. Explicit Linux io_uring keeps its per-request dispatch.
+- `read_file_at` reads a byte range through `FS.read_at`. `read_files_at` processes `Read_Range` requests in order and writes one `Transfer` per request.
 - `file_stat`, `file_sync` and `close_file` complete the handle API. `file_stream(&f)` adapts the file to `core:io` without copying. The file must outlive the stream.
-- A file call runs as a job on the blocking pool. On Linux, `Options.enable_uring` can route positional reads and writes to the ring. Windows accepts and ignores that option, see [Windows](WINDOWS.md#files-and-dns). Only one call per `File` may be in flight, and a second returns `.Busy`.
+- A file call runs on the blocking pool. On Linux, `Options.enable_uring` can route positional reads and writes to the ring. Windows accepts and ignores that option. Only one call per `File` may be in flight, and a second returns `.Busy`.
 - `close_file` is refused with `.Busy` while another operation is in flight, and with `.Cancelled` when the caller is already cancelled. A refused close leaves the file open.
 - On cleanup paths, `defer close_file_cleanup(&f)` releases the descriptor even when the task is cancelled. It waits for pool capacity and reports `.Cancelled` only after the close has finished.
 - An open that ran after its deadline still completes. Its descriptor is closed, and the result is `.Deadline` with the zero `File`.
 
 To overlap independent whole-file reads, launch several `async_read_file` futures before awaiting them, then consume each result and free its bytes. Keep borrowed paths and provider data alive until each call or future completes. The [filesystem guide](FILESYSTEMS.md) covers ownership and custom providers.
 
-[Writable paths](FILESYSTEMS.md#writable-paths) work on disk, on empty in-memory mounts and at every nesting level. Use `ls`, `mkdir_all`, `create_file`, `write_file`, `write_file_at`, `append_file`, `truncate_file`, `rename_path` and `remove_path` with the same `FS` as reads. Release directory results with `free_listing`. Mounted edits last until unmount. Use `copy_file` to export a logical file to disk. For TAR and ZIP, [archivefs](../archivefs) provides writable in-memory mounts and explicit saves through any whole-file provider. [Nested archive example](FILESYSTEMS.md#tar-and-zip) shows how to save a ZIP back into a TAR.
+### Choosing a filesystem
 
-Use `fs := w.native_fs()` for disk or `fs := w.provider_fs(&drive)` for a [typed custom backend](FILESYSTEMS.md#implementing-a-provider). Define operations as procedure fields with a typed first argument such as `proc(this: ^Drive, path: string) -> w.Error`. With either handle, call `fs->mkdir_all("notes")` or `fs->async_read_file("notes/log.txt")->await()`. A mounted `^cf.Container` supports the same [receiver calls](FILESYSTEMS.md#receiver-calls). Use `w.bind_fs(raw)` before making arrow calls on a manually constructed callback record.
+Use `fs := w.native_fs()` for disk or `fs := w.provider_fs(&drive)` for a [typed provider](FILESYSTEMS.md#implementing-a-provider). Both support calls such as `fs->mkdir_all("notes")` and `fs->async_read_file("notes/log.txt")->await()`. For a hand-built callback record, call `w.bind_fs(raw)` first. A mounted container supports the same [receiver calls](FILESYSTEMS.md#receiver-calls).
 
-For nested archives, [`containerfs`](../containerfs) maps one read-only file and accepts an index and optional per-member compression metadata. [`examples/compressed_pack`](../examples/compressed_pack/main.odin) mounts a zlib-compressed pack containing a gzip-compressed file. Use `cf.view` to acquire a read-only range and `defer cf.release_view(&v)` to release it. On unedited mounts, mapped and cached ranges need no mutex, payload copy or pool hop. A cold member decodes in full on a blocking worker. For repeated reads, slice the held view directly. A bounded single-producer, single-consumer ring supports parallel cold decodes and optional ready-first delivery. The [catalog](FILESYSTEMS.md#one-filesystem-across-several-mounts) resolves overlay, loose, archive and zone layers, owns child mounts and supports reversible in-memory edits. Its shared byte budget and per-member expansion limits bound decoded payloads. See [cache limits and view ownership](FILESYSTEMS.md#compressed-members-and-nested-packs).
+[Writable mounts](FILESYSTEMS.md#writable-paths) keep edits in memory until unmount. Export files with `copy_file` or [save a TAR or ZIP](FILESYSTEMS.md#tar-and-zip) before closing. Release directory listings with `free_listing`.
 
-`async_mount` and `async_mount_child` return futures for mounting on a blocking worker. For startup, await `cf.async_mount(&parent, ...)` successfully before starting `cf.async_mount_child(&child, &parent, ...)`. Child entry offsets are relative to the selected parent entry. A mounted child pins its parent until the child is unmounted, so parent unmount returns `.Busy` while a child remains mounted. This supports nested packed archives without copying the child range.
+For repeated reads, borrow a range with `cf.view` and release it once with `defer cf.release_view(&v)`. A cold compressed member decodes in full. See [cache limits](FILESYSTEMS.md#compressed-members-and-nested-packs) and the [compressed pack example](../examples/compressed_pack/main.odin).
+
+Await `cf.async_mount` before starting `cf.async_mount_child`. Child offsets are relative to the selected entry. Unmount the child first or the parent returns `.Busy`. To search several mounts by path, use a [catalog](FILESYSTEMS.md#one-filesystem-across-several-mounts).
+
+The following provider serves a single file from memory.
 
 ```odin
 import "base:runtime"
@@ -563,14 +563,12 @@ app :: proc() -> w.Error {
 
 - `listen_tcp(endpoint)`, `dial_tcp(endpoint, deadline_ns)`, `accept(listener, deadline_ns)` and `local_endpoint(sock)` use `core:net` endpoints. The deadline argument is optional and defaults to none.
 - `recv(sock, buf, deadline_ns)` returns `(n, err)`. A closed peer gives `(0, .EOF)` for a non-empty buffer. An empty TCP buffer returns `(0, .None)` without parking. A socket deadline bounds time parked for readiness.
-- `send` can write fewer bytes than requested. `send_all` loops until everything is written or an error occurs, and reports the bytes written.
+- `send` can write fewer bytes than requested. `send_all` yields between 64 KiB chunks and reports the bytes written, including on error.
 - `udp_socket`, `recv_from` and `send_to` cover datagrams. A zero-length datagram is a valid message.
 - `close(sock)` closes a TCP or UDP socket. It wakes parked waiters with `.Closed`. Later calls on any copy return `.Closed`.
 - A socket allows one parked reader and one parked writer. A second waiter in the same direction returns `.Busy`.
 - A socket handle works only inside the runtime that created it. A handle from another runtime returns `.Invalid`.
-- On Linux, each call tries the syscall first and parks only on `EAGAIN`. One edge-triggered epoll reactor per runtime registers sockets on their first wait. A readiness change between a syscall and the park is not missed. Darwin uses a kqueue reactor with one-shot read and write events and per-socket `SO_NOSIGPIPE`. Windows uses a 2 ms retry instead, see [Windows](WINDOWS.md#sockets).
 - The socket table holds `Options.max_sockets` entries. A full table returns `.Capacity`. Creating a socket outside `run` returns `.No_Scope`.
-- A recorded Linux amd64 run with one worker confirmed 10,000 simultaneous loopback TCP server readers parked on `Socket_Read`. It held them idle for one second, then echoed and checked every client's one-byte challenge before join. `examples/idle_clients` uses that count by default.
 
 ## Processes and pipes
 
@@ -578,7 +576,7 @@ The details below describe Linux. Windows uses named pipes and `CreateProcessW`,
 
 - On Linux, `pipe_make()` returns a connected `Pipe_Reader` and `Pipe_Writer`. Both ends are nonblocking. A write after the reader closed returns `.Closed` and raises no `SIGPIPE`.
 - `pipe_read` returns `.EOF` after every writer has closed and the buffered bytes are read. `pipe_write` returns the bytes accepted before an error.
-- In a single-worker runtime, when a POSIX pipe would block and another task is runnable, Weave gives that task one turn and retries. If no task is available or the retry still needs to wait, the operation temporarily borrows a reactor slot. Linux uses epoll and Darwin uses kqueue. When the reactor table is full, the operation falls back to timed retries. Concurrent operations on the same endpoint return `.Busy`.
+- Concurrent operations on the same endpoint return `.Busy`.
 - `pipe_reader_close` and `pipe_writer_close` release the ends.
 - `process_run(argv, deadline_ns, output_limit, allocator)` starts `argv` directly, with no shell. The child inherits the caller's environment, and on Linux its stdin is `/dev/null`.
 - `process_run` drains stdout and stderr together. `output_limit` caps their combined size, which defaults to 8 MiB. Over the limit the child is killed and the call returns `.Capacity`.
@@ -618,10 +616,8 @@ err := w.run(app, w.Options{workers = 4, stack_size = 256 * 1024, max_tasks = 40
 
 ## Scheduling
 
-- Each runtime has one fresh-task queue per base worker. A new task goes to the next base worker in turn, and a worker runs its own fresh tasks first.
-- A worker with no fresh work of its own steals an unstarted task from another worker's fresh queue. Stealing never moves a task that has started.
-- A task is pinned to the worker that first runs it. Its resumptions go to that worker's queue and wake that worker alone. A new earliest timer, shutdown and spare-worker changes may wake several workers.
-- On multicore hosts, a scheduler worker awaiting a short completion and a pool worker that just finished a job can spin for about 20 µs before sleeping. Use `-define:WEAVE_IDLE_SPIN=false` to favor lower CPU use. This setting affects the whole build.
+- New tasks are distributed across workers. An idle worker can take an unstarted task from another worker. Started tasks stay on their first worker.
+- A task resumes on the worker that first ran it, keeping its stack and thread-local context on one thread.
 - Scheduling is cooperative. A loop that neither waits nor yields keeps its worker busy, and every task pinned to that worker waits with it. Call `yield()` or `check_cancel()` in long loops, or move the work to `cpu`.
 - Weave does not intercept blocking calls in other code. It does not wrap `core:os`, `core:net`, `core:sync` or libc. A direct call such as a file read or a lock blocks the worker thread. Only Weave waits park a task.
 
@@ -647,11 +643,10 @@ Both options are off by default.
 
 ## Stacks
 
-- On Linux, each task runs on its own mapped stack. The default is 256 KiB, with a 64 KiB `PROT_NONE` guard below it. Stacks do not grow, so deep recursion and large frames must fit. A single large frame can jump over the guard.
-- On Linux, a stack is mapped at the task's first dispatch. Each worker caches up to eight completed stacks for reuse.
+- On Linux, each task runs on its own mapped stack. Stacks do not grow, so deep recursion and large frames must fit. The default size is 256 KiB.
 - On Linux amd64, `stack_usage_current`, `stack_headroom` and `stack_resident_high_water` report current stack use, remaining space and page residency. See [stack notes](STACKS.md).
 - Each task has its own temporary allocator, which grows from a 64 KiB minimum block on first allocation. Context changes and an independent random state survive yields.
-- On Linux amd64, the stack switch is `fiber_linux_amd64.asm`, assembled by NASM. Windows switches fibers through the Win32 Fiber API, see [Windows](WINDOWS.md#scheduler-and-fibers).
+- Windows switches fibers through the Win32 Fiber API. See [Windows](WINDOWS.md#scheduler-and-fibers).
 
 ## Errors
 
@@ -676,6 +671,4 @@ Outside `run`, `sleep` and channel operations return `.Invalid`, and file and po
 
 ## Runtime limits
 
-Linux sockets use epoll and Darwin sockets use kqueue. Linux positional file calls can use io_uring with `enable_uring`. See [Windows](WINDOWS.md) and [Darwin](DARWIN.md) for platform details.
-
-A stack allocation failure is reported at first dispatch. `send_all` yields between 64 KiB chunks. A zero-length UDP datagram is a valid message. Stack growth, preemption and panic recovery are not supported.
+Tasks run cooperatively on fixed-size stacks. A task can fail at first dispatch if its stack cannot be allocated. A panic escapes the task. See the platform notes for [Windows](WINDOWS.md) and [macOS](DARWIN.md).

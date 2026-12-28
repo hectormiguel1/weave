@@ -1,91 +1,14 @@
 # Weave on macOS
 
-Weave targets Intel and Apple Silicon Macs through `darwin_amd64` and
-`darwin_arm64`. Both targets cross-compile and link on Linux. Native macOS
-execution, including the kqueue reactor and stack guards, remains unverified.
-
-## Full-package validation with scripts/check-darwin.sh
-
-[`scripts/check-darwin.sh`](../scripts/check-darwin.sh) checks the full package
-for `darwin_arm64` and `darwin_amd64` from a private snapshot. Per target it
-runs the root check, root object build, root test debug and speed builds, and
-these test packages in debug and speed modes:
-
-- `tests/consumer` and `tests/host_loop` external packages
-- `tests/abi_darwin` fiber switch tests, with
-  `-define:ODIN_TEST_THREADS=1`
-- `containerfs`, including async mount tests
-- `archivefs`, including nested TAR and ZIP round trips
-
-Every
-`examples/*` directory with `.odin` files is checked and built, including
-`examples/nested_pack`, except `bench` and `idle_clients`, which are Linux-only.
-`tests/abi` and `tests/abi_arm64` are Linux-only and are not part of the Darwin suite.
-
-Run the script from the repository root.
+Install the Xcode command line tools and the [Odin SDK](../odin-version.txt). Use `darwin_arm64` for Apple Silicon and `darwin_amd64` for Intel. Run the platform checks from the repository root.
 
 ```sh
 scripts/check-darwin.sh
 ```
 
-Output is a short summary plus the tail of each failed step log. Set
-`WEAVE_DARWIN_KEEP=1` to keep the snapshot and logs under `.tools/tmp/darwin.*`.
-Exit status is 0 when every step passes, 1 on a failed step, and 2 on a setup
-error.
+To cross-link from Linux, install `ld64.lld` and point `WEAVE_LIBSYSTEM_TBD` at the SDK's `libSystem.tbd`.
 
-### How linking works
-
-Odin emits Darwin target objects, and the script links them into Mach-O outputs:
-
-- **Linux host** uses `ld64.lld -arch <arch> -platform_version macos 11.0 11.0
-  -syslibroot .tools/darwin-sysroot -lSystem`. The sysroot holds a
-  `usr/lib/libSystem.tbd` copied from the local Zig install. Set
-  `WEAVE_LIBSYSTEM_TBD` to override the path. No SDK or download is used.
-- **Darwin host** uses clang with the macOS SDK returned by `xcrun`.
-
-Every output is checked for its Mach-O architecture. Test executables run only
-on a Darwin host whose architecture matches the target. On Linux they are linked
-but not run.
-
-### Foreign assembly
-
-The validation script handles Darwin assembly explicitly. It assembles
-`*_darwin_arm64.asm` files with clang targeting `arm64-apple-macos11`, and
-`*_darwin_amd64.asm` files with NASM using `-f macho64`. The resulting objects
-are linked next to the Odin objects. This is the path used by the cross-target
-workflow. Direct native builds outside the script have not been verified on
-macOS.
-
-## Root package behavior
-
-- Root Darwin fiber and stack files select arm64 or amd64 assembly by target.
-- Darwin file calls use the platform file backend and preserve the shared Weave
-  file API.
-- TCP and UDP sockets are nonblocking. A per-runtime kqueue reactor registers
-  one-shot read and write events and wakes through `EVFILT_USER`. Generation
-  tokens reject stale readiness after descriptor reuse. Each socket sets
-  `SO_NOSIGPIPE`.
-- `resolve` uses the `core:net` resolver on a blocking worker. IP literals are
-  handled without a lookup. Hostname resolution uses the nameserver
-  configuration that `core:net` reads. It does not read macOS system resolver
-  configuration from `scutil`, mDNSResponder, VPN profiles or split-DNS
-  configuration. A name available only through those sources can fail to
-  resolve.
-
-## Nested mounts
-
-`containerfs` supports `async_mount` and `async_mount_child` on blocking
-workers. Await a successful parent mount future before starting a child mount.
-Child entry offsets are relative to the selected parent entry. A mounted child
-pins its parent until child unmount, so parent unmount returns `.Busy` while a
-child is mounted. [`examples/nested_pack`](../examples/nested_pack) exercises
-nested entries and relative reads. The backing file must remain unchanged while
-the mounts are live. Edits use copy-on-write storage. See [TAR and ZIP](FILESYSTEMS.md#tar-and-zip) for writable archives and explicit saves.
-
-## Native validation
-
-Cross-target checks and Mach-O linking do not verify Darwin kernel behavior.
-Run the root tests and examples on native macOS arm64 and amd64 to validate
-kqueue readiness, `EVFILT_USER` wake and shutdown behavior, socket SIGPIPE
-handling, filesystem operations, DNS, fiber switching, and guarded stack
-faults.
+Darwin sockets use kqueue. Hostname lookup uses the Odin `core:net` resolver
+from a blocking worker. It does not read macOS-specific resolver sources such
+as VPN or split-DNS configuration, so names available only through those
+sources may fail.

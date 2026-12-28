@@ -1,26 +1,24 @@
-# Benchmarking Weave
+# Weave benchmarks
 
-Choose a workload that matches the question you need to answer. The [Linux sample](../benchmarks/sample/README.md) includes the file-read and cancellation measurements, raw data and commands. Use the [pinned compiler](../odin-version.txt) and an optimized build.
+For an example of how to read the results, see the [file read and cancellation measurements](../benchmarks/sample/README.md) with the raw data. To measure your own machine, use the [pinned Odin SDK](../odin-version.txt) and build with `-o:speed` from the repository root.
 
-| Question | Benchmark | What the timer includes |
-| --- | --- | --- |
-| Should I keep this file open? | [File I/O](../benchmarks/io/README.md) | Warm 4 KiB reads, with and without a fresh open and close |
-| What does a scope cost to cancel? | [Scope drain](../benchmarks/scope_drain/README.md) | Admission, cancellation and joining children before first dispatch |
-| How should I collect many results? | [Completions](../benchmarks/completion/README.md) | A barrier, repeated winner selection or a completion queue |
-| Does batching help these offsets? | [Random reads](../benchmarks/random_io/README.md) | Seeded 4 KiB transfers and verification of every byte |
-| How much does path normalization cost? | [Entry lookup](../benchmarks/lookup/README.md) | Hit or miss, lease acquisition and release on a hit |
-| How much work belongs in one task? | [Worker scaling](../benchmarks/scaling/README.md) | Submission, computation and collection at different worker counts |
-| What does the scheduler spend on a switch? | [Scheduler](../benchmarks/scheduler/README.md) | Yields, joins or parking many children |
-| How late can a timer fire? | [Runtime examples](../examples/bench/README.md) | Sleep overshoot and process resource checks |
+| Workload | What varies |
+| --- | --- |
+| [File reads](../benchmarks/io/README.md) | Reusing an open handle versus opening and closing a file per read |
+| [Random reads](../benchmarks/random_io/README.md) | Single reads and batches of 32 over the same packed file |
+| [Entry lookup](../benchmarks/lookup/README.md) | Exact paths, normalized paths and misses at different index sizes |
+| [Collecting results](../benchmarks/completion/README.md) | `await_all`, repeated `await_any` and a completion queue |
+| [Cancellation](../benchmarks/scope_drain/README.md) | Number of children waiting to start when their parent fails |
+| [Worker scaling](../benchmarks/scaling/README.md) | Worker count, task capacity and computation per job |
+| [Scheduling](../benchmarks/scheduler/README.md) and [timers](../examples/bench/README.md) | Yields, joins, parked tasks and sleep overshoot |
+| [Virtual filesystems](../benchmarks/vfs/README.md) and [mapped ranges](../benchmarks/views/README.md) | Related operations in Weave and the external `ff13-studio` SDK |
 
-## Reading a result
+## Reading measurements
 
-A single future followed immediately by a join measures latency. Use a window of outstanding requests to measure throughput. Report the window size, scheduler and pool worker counts, data size and cache state alongside the timing.
+A future followed immediately by a join measures latency. To measure throughput, keep a window of requests in flight. Record the window size, scheduler and blocking worker counts, data size and cache state with the result.
 
-A warm mapped view can expose a slice without touching most of its pages. A benchmark that checks two bytes measures access overhead. A benchmark that hashes the whole slice also pays for memory bandwidth and the hash. Keep those results separate.
+A mapped view can return a slice without reading most of its pages. Checking two bytes measures access overhead. Hashing the full slice also measures memory bandwidth and hashing, so keep those results distinct.
 
-For Linux tests that use `taskset`, choose CPUs available to your process. Run on a quiet machine and repeat each workload in a fresh process. Keep the raw output so you can distinguish variation between runs from the distribution of individual operation times.
+For comparisons, use the same compiler, build flags and workload on both revisions. Choose CPUs available to the process when using `taskset`, repeat runs in fresh processes, and keep raw output to compare run-to-run variation with per-operation variation.
 
-## Optional external SDK
-
-The [VFS comparison](../benchmarks/vfs/README.md) and [mapped view comparison](../benchmarks/views/README.md) require a separate `ff13-studio` SDK checkout. All other benchmarks above run with Weave and its ordinary build tools.
+Only the last two comparisons require an `ff13-studio` checkout beside Weave.
