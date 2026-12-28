@@ -250,6 +250,14 @@ Dispatcher_Completion :: struct($T: typeid) {
 	callback: proc(T, Error),
 }
 
+@(private) Captured_Completion :: struct($T, $C: typeid) {
+	using header: Dispatcher_Completion_Header,
+	value: T,
+	err: Error,
+	capture: C,
+	callback: proc(C, T, Error),
+}
+
 @(private) dispatcher_completion_free :: proc(data: rawptr) {
 	allocator := (^Dispatcher_Completion_Header)(data).allocator
 	free(data, allocator)
@@ -265,20 +273,39 @@ Dispatcher_Completion :: struct($T: typeid) {
 // returns the error and f stays available to await. Once admitted, f is consumed
 // and its result is queued even if publish later fails. A result whose publish
 // fails is dropped, and its callback never runs.
-then_on :: proc(f: Future($T), queue: ^Dispatcher, callback: proc(T, Error)) -> Error {
+// Pointers in a capture must remain valid through callback delivery or discard.
+then_on :: proc{then_on_plain, then_on_captured}
+
+@(private) then_on_plain :: proc(f: Future($T), queue: ^Dispatcher, callback: proc(T, Error)) -> Error {
+	return queue_completion(f, queue, Unit{}, callback)
+}
+
+@(private) then_on_captured :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callback: proc(C, T, Error)) -> Error {
+	return queue_completion(f, queue, capture, callback)
+}
+
+@(private)
+queue_completion :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callback: $F) -> Error {
 	if queue == nil || callback == nil { return .Invalid }
 	if blocking_region_active() { return .Invalid }
 	if !f.failed {
 		if _, validate_err := owned_data(f.token); validate_err != .None { return validate_err }
 	}
 	if reserve_err := dispatcher_reserve(queue); reserve_err != .None { return reserve_err }
-	c, alloc_err := new(Dispatcher_Completion(T), queue.allocator)
+	Plain :: F == (proc(T, Error))
+	Completion :: Dispatcher_Completion(T) when Plain else Captured_Completion(T, C)
+	c, alloc_err := new(Completion, queue.allocator)
 	if alloc_err != nil { dispatcher_unreserve(queue); return .Out_Of_Memory }
 	c.allocator = queue.allocator
+	when !Plain { c.capture = capture }
 	c.callback = callback
 	entry := proc(data: rawptr) {
-		completion := (^Dispatcher_Completion(T))(data)
-		completion.callback(completion.value, completion.err)
+		completion := (^Completion)(data)
+		when Plain {
+			completion.callback(completion.value, completion.err)
+		} else {
+			completion.callback(completion.capture, completion.value, completion.err)
+		}
 		dispatcher_completion_free(data)
 	}
 	value, err := await(f)

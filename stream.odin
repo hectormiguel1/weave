@@ -101,25 +101,71 @@ stream_destroy :: proc(s: ^Stream($T)) -> Error {
 	return chan_destroy(&s.channel)
 }
 
-// One dispatcher slot belongs to the listener until the stream closes and
-// its last batch returns. Always take the channel lock before the dispatcher.
-listen :: proc(src: Source($T), d: ^Dispatcher, user: ^$U, $callback: proc(^U, T), batch: int = 32) -> Error {
+// Without a dispatcher, listen starts one cooperative task and returns its
+// future. With a dispatcher, it registers one batched host-thread callback.
+listen :: proc{
+	listen_task, listen_task_error, listen_task_plain, listen_task_plain_error,
+	listen_host, listen_host_plain,
+}
+
+@(private)
+listen_host :: proc(src: Source($T), d: ^Dispatcher, user: $C, callback: proc(C, T), batch: int = 32) -> Error {
+	return register_listener(src, d, user, callback, batch)
+}
+
+@(private)
+listen_host_plain :: proc(src: Source($T), d: ^Dispatcher, callback: proc(T), batch: int = 32) -> Error {
+	return register_listener(src, d, Unit{}, callback, batch)
+}
+
+@(private)
+Listener_Binding :: struct($C, $F: typeid) {
+	using header: Dispatcher_Completion_Header,
+	capture: C,
+	callback: F,
+}
+
+@(private)
+listener_status :: proc(s: ^Stream($T)) -> Error {
+	if s.channel.closed { return .Closed }
+	if s.channel.capacity == 0 { return .Invalid }
+	if s.listener.dispatcher != nil { return .Busy }
+	return .None
+}
+
+// Reserve before allocating so the dispatcher and its allocator stay live.
+// The stream can close or acquire another listener while the locks are dropped.
+@(private)
+register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback: $F, batch: int) -> (err: Error) {
 	s := src.stream
 	if s == nil || d == nil || callback == nil || batch <= 0 { return .Invalid }
 	c := &s.channel
 	{
 		chan_lock(c); defer chan_unlock(c)
-		if c.closed { return .Closed }
-		if c.capacity == 0 { return .Invalid }
-		if s.listener.dispatcher != nil { return .Busy }
+		listener_status(s) or_return
+		dispatcher_reserve(d) or_return
+	}
+	defer if err != .None { dispatcher_unreserve(d) }
+	Binding :: Listener_Binding(C, F)
+	b, alloc_err := new(Binding, d.allocator)
+	if alloc_err != nil { return .Out_Of_Memory }
+	b.allocator, b.capture, b.callback = d.allocator, capture, callback
+	defer if err != .None { dispatcher_completion_free(b) }
+	{
+		chan_lock(c); defer chan_unlock(c)
+		listener_status(s) or_return
 		dispatcher_lock(d); defer dispatcher_unlock(d)
-		if err := dispatcher_storage_error(d); err != .None { return err }
-		if d.count+d.reserved == len(d.items) { return .Capacity }
-		d.reserved += 1
 		d.listeners += 1
 		s.listener = {
-			dispatcher = d, user = user, batch = batch,
-			callback = proc(data: rawptr, value: T) { callback(cast(^U)data, value) },
+			dispatcher = d, user = b, batch = batch,
+			callback = proc(data: rawptr, value: T) {
+				binding := cast(^Binding)data
+				when F == (proc(T)) {
+					binding.callback(value)
+				} else {
+					binding.callback(binding.capture, value)
+				}
+			},
 		}
 	}
 	stream_signal(s)
@@ -137,7 +183,7 @@ stream_signal :: proc(s: ^Stream($T), finished := false) {
 	if d == nil || l.scheduled { chan_unlock(c); return }
 	dispatcher_lock(d)
 	wake: Dispatcher_Wake
-	data: rawptr
+	data, retired: rawptr
 	if c.count > 0 {
 		l.scheduled = true
 		d.reserved -= 1
@@ -153,11 +199,22 @@ stream_signal :: proc(s: ^Stream($T), finished := false) {
 		}
 		wake, data = dispatcher_push_locked(d, {fn = pump, data = s, stream = true})
 	} else if c.closed {
+		retired = l.user
 		l^ = {}
-		d.reserved -= 1
-		d.listeners -= 1
 	}
 	dispatcher_unlock(d)
 	chan_unlock(c)
+	if retired != nil {
+		dispatcher_completion_free(retired)
+		dispatcher_lock(d)
+		d.reserved -= 1
+		d.listeners -= 1
+		// An idle host waiting for shutdown has no final batch to pump.
+		if !finished && d.wake != nil {
+			d.active_wakes += 1
+			wake, data = d.wake, d.wake_data
+		}
+		dispatcher_unlock(d)
+	}
 	dispatcher_run_wake(d, wake, data)
 }

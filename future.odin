@@ -41,9 +41,30 @@ Future_Status :: enum { Launch_Failed, Pending, Ready, Cancelled, Stale }
 		await_until = await_until, await_until_outcome = await_until_outcome,
 		cancel = cancel, cancel_and_join = cancel_and_join,
 		status = status, is_ready = is_ready, is_cancelled = is_cancelled,
-		then = then, then_on = then_on,
+		then = then_plain, then_on = then_on_plain,
 	}
 	return &ops
+}
+
+// Binding copies the capture and aliases the future. Only the continuation
+// consumes the future. Use the free form of then to change the result type.
+Captured_Future :: struct($T, $C: typeid) {
+	future:  Future(T),
+	value:   C,
+	then:    proc(Captured_Future(T, C), proc(C, T) -> (T, Error)) -> Future(T),
+	then_on: proc(Captured_Future(T, C), ^Dispatcher, proc(C, T, Error)) -> Error,
+}
+
+capture :: proc(f: Future($T), value: $C) -> Captured_Future(T, C) {
+	return {
+		future = f, value = value,
+		then = proc(bound: Captured_Future(T, C), transform: proc(C, T) -> (T, Error)) -> Future(T) {
+			return then(bound.future, bound.value, transform)
+		},
+		then_on = proc(bound: Captured_Future(T, C), queue: ^Dispatcher, callback: proc(C, T, Error)) -> Error {
+			return then_on(bound.future, queue, bound.value, callback)
+		},
+	}
 }
 
 // Result is the first field of every future frame. Await reads it through the

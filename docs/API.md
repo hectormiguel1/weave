@@ -85,6 +85,23 @@ A `Future(T)` is a single-consumer handle owned by the task that launched it. Ea
 | `f->cancel()` | `w.cancel(f)` | `Error` | Requests cancellation. Does not consume `f` and does not wait. |
 | `f->cancel_and_join()` | `w.cancel_and_join(f)` | `Error` | Cancels, joins and consumes `f`. Returns the child's error. The child's value is discarded. |
 | `f->then_on(&queue, callback)` | `w.then_on(f, &queue, callback)` | `Error` | Consumes `f` and delivers its result to a dispatcher. See [Host threads](#host-threads-dispatcher-and-then_on). |
+| `f->then(transform)` | `w.then(f, transform)` | `Future(B)` | Transform a successful result. The method keeps the same type. |
+| `w.capture(f, c)->then(transform)` | `w.then(f, c, transform)` | `Future(B)` | Pass `c` and the input value to the transform. Only the free form can change the result type. |
+| `w.capture(f, c)->then_on(&queue, cb)` | `w.then_on(f, &queue, c, cb)` | `Error` | Deliver `cb(c, value, err)` on the attached thread. |
+
+### Typed captures
+
+Pass a model pointer, a configuration value or a struct with several fields. Weave copies the capture when you bind it. Strings, slices and pointers still refer to their original storage. Keep that storage alive until the task finishes or the dispatcher delivers or discards the callback.
+
+```odin
+scale :: proc(factor: int, n: int) -> (int, w.Error) {
+	return factor * n, .None
+}
+
+scaled := w.capture(f, 3)->then(scale)
+```
+
+`capture` returns an alias of the original future. You can consume it once across all aliases. A worker transform runs only on success and borrows the input for the call. A dispatcher callback receives the result and error, including failures. See [the UI queue](../examples/ui_queue/main.odin) for a complete example.
 
 ### Status
 
@@ -399,9 +416,17 @@ Call the waiting forms from Weave tasks. Each accepts an optional absolute `dead
 
 Sending copies the value. Slices, strings and pointers still refer to the original storage. If you transfer ownership, the receiver frees the payload on success and the producer frees it on failure. Keep consuming while producers run. Waiting for all producers before starting the consumer can leave them parked on a full buffer.
 
+### Process events in a Weave task
+
+`listener := w.listen(incoming, capture, handle)` starts one task and returns a `Future(int)`. It calls `handle(capture, value)` for each event in turn. Omit the capture for a `proc(value: T)` callback. Either form can return `w.Error`. A callback can call `emit` on a second stream and park until the next stage has room.
+
+Close the input once all producers finish. The listener drains it and returns the number of successful callbacks. Cancellation, a deadline or a callback error stops the task and returns the count so far and the error. The event that failed has already been taken. The caller owns the stream and must unblock any remaining producers, drain leftover events and join all users before destruction.
+
+Multiple listeners on one source divide the events among them. Use one listener if callbacks must finish in order. A task listener also works on a zero-capacity stream.
+
 ### Deliver events to a host thread
 
-Attach a dispatcher to the destination thread and register a procedure for a buffered stream. Pass the procedure name and a pointer to its state. The [events example](../examples/events/main.odin) shows the complete lifetime.
+Attach a dispatcher to the destination thread and register a callback on a buffered stream. You can pass a typed capture or omit it for a callback that takes only the event. The [events example](../examples/events/main.odin) connects a worker listener to a host listener through a second bounded stream.
 
 ```odin
 show_progress :: proc(app: ^App, event: Progress) {
@@ -414,7 +439,7 @@ w.listen(incoming, &dispatcher, &app, show_progress, batch = 8) or_return
 
 Each queued batch delivers up to `batch` events to the callback, one at a time. The default is 32. The pump checks its time budget between batches. One batch counts as one item in `dispatcher_pump`. A direct receiver on this stream competes with the listener for events.
 
-A listener reserves one dispatcher slot for its lifetime. Registration returns `.Capacity` if the dispatcher is full and `.Busy` for a second listener on the same stream. Keep pumping while producers run. After the last producer finishes, close the stream and pump until the last batch returns. The listener releases its slot automatically. Keep the callback's model alive through that point. Join all stream users before destroying the stream with the allocator that created it.
+A host listener reserves one dispatcher slot and allocates its callback storage once at registration. Registration returns `.Capacity` if the dispatcher is full and `.Busy` for a second host listener on the same stream. Keep pumping while producers run. After the last producer finishes, close the stream and pump until the last batch returns. The listener releases its slot automatically. Keep the callback's model alive through that point. Join all stream users before destroying the stream with the allocator that created it.
 
 ## Host threads, dispatcher and then_on
 
@@ -429,7 +454,7 @@ Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps 
 - `dispatcher_pump(&d, max_count, budget_ns)` must run on the attached thread, and it returns `.Invalid` elsewhere. Callbacks run unlocked. The time budget is checked after each callback. A zero budget means no time limit.
 - A full queue makes `dispatcher_post` return `.Capacity`. Nothing is queued, and the caller keeps its data.
 - Each pending `then_on` holds one queue slot from the moment it is called until its future finishes. Posts see that slot as used. A `then_on` refused for a full queue returns `.Capacity` without consuming its future.
-- `wake` runs only when a post turns an empty queue into a non-empty one, and it runs outside the lock. A pump that stops with items left does not trigger a new wake for later posts. Keep pumping until the queue is empty, or keep a flag that says work is pending.
+- `wake` runs outside the lock when a post reaches an empty queue or an idle stream listener detaches on close. A pump that stops with items left does not trigger a new wake for later posts. Keep pumping until the queue is empty, or keep a flag that says work is pending.
 - `dispatcher_close(&d, discard)` returns `.Busy` while a stream listener is attached or a `then_on` reservation is pending, and while items are pending unless `discard` is true. With `discard = true`, pending items are dropped without running their callbacks, and their `then_on` storage is freed. Caller data is never touched.
 - `dispatcher_destroy` needs a closed dispatcher with no items, pumps or reservations.
 - `then_on` must run in a Weave task, because it waits for its future. It waits uninterruptibly, so a cancelled caller still delivers the callback with the child's value and error. It is a method too, so `future->then_on(&d, cb)` works.

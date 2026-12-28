@@ -18,7 +18,7 @@ Run the command from the repository root. Omit the NASM wrapper outside Linux am
 
 The [host](host/host.odin) pumps the dispatcher before submitting each job. If `chan_try_send` returns `.Busy`, keep the job and try again on the next pass. Waiting for space on the UI thread would stop it from processing results.
 
-On the way back, a job calls `then_on` to post its result. If the dispatcher is full, the job gets `.Capacity` and still owns the future. It can retry as the UI pumps callbacks. In a windowed app, update the model in that callback and request a repaint.
+Each job calls `w.then_on(future, &s.dispatcher, job, on_complete)`. The callback gets the job ID and session from the captured job. The worker returns the value and its thread ID. If the dispatcher is full, the job gets `.Capacity` and still owns the future. It can retry as the UI pumps callbacks. In a windowed app, update the model in that callback and request a repaint.
 
 ## Closing the window
 

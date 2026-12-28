@@ -48,6 +48,26 @@ collect :: proc() -> w.Error {
 
 `next := f->then(transform)` launches a same-type transform. Use `w.then(f, transform)` to change the result type. The callback runs only for a successful input, which it borrows for the call. Return independently owned data, or retain a Blob that aliases the input. Use `then_on` with an attached dispatcher to run a callback on a particular OS thread.
 
+### Update a model on its own thread
+
+Pass the model pointer as a capture. The task that owns the future queues the result. The thread that pumps the dispatcher updates the model.
+
+```odin
+Counter :: struct { value: int }
+
+on_result :: proc(counter: ^Counter, value: int, err: w.Error) {
+    if err == .None { counter.value = value }
+}
+
+deliver :: proc(f: w.Future(int), queue: ^w.Dispatcher, counter: ^Counter) -> w.Error {
+    err := w.capture(f, counter)->then_on(queue, on_result)
+    if err != .None { _, _ = w.await(f) }
+    return err
+}
+```
+
+Here the task joins the future if the queue refuses it. The [host loop](../examples/host_loop/host/host.odin) retries on `.Capacity`. For a sequence of updates, use a [stream listener](API.md#deliver-events-to-a-host-thread) and request a redraw inside the host callback.
+
 ### Bound parallel work
 
 `w.parallel_for(values, work, {concurrency = 4, policy = .Wait_All})` starts bounded workers under a child scope. Each worker claims an input index and calls `work(value) -> w.Error`. The default policy is fail-fast. Keep the input and optional errors slice alive through the call. Work is cooperative, so wrap blocking operations in a provider callback or `w.blocking`.
