@@ -1,7 +1,6 @@
 # Host loop
 
-This example shows the intended pattern for a UI or event-loop thread that hands
-work to Weave and receives results back on the same thread. It does no network I/O.
+The UI thread sends jobs to a Weave runtime on a background thread. Results return through a dispatcher, so the UI can update its model on the same thread that handles input.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagram/host-loop@2x.png">
@@ -9,36 +8,17 @@ work to Weave and receives results back on the same thread. It does no network I
   <img src="../../docs/diagram/host-loop@2x.png" width="100%" alt="The UI submits work through a channel. A Weave task posts the result to a dispatcher. The UI pumps the dispatcher and runs the callback.">
 </picture>
 
-The runner receives each request and spawns a job task. After the last request, the UI closes the channel. It continues pumping completions until every job settles, then joins the runner.
+## How the loop works
 
-## Rules this host follows
+1. The UI thread pumps the dispatcher, then tries to send a job. When the channel is full, `chan_try_send` returns `.Busy`. The host keeps the job and retries on the next iteration. If the loop makes no progress, it waits up to 1 ms for a wakeup.
+2. The runner passes the session to its root task through `w.run_with_data`. Each job owns its future. It calls `then_on` to deliver the result. A full dispatcher returns `.Capacity` without consuming the future, so the job can retry.
+3. The UI thread closes the channel after the last submission. It keeps pumping until every submitted job has either delivered its callback or failed. `host.verify` checks for incorrect values, duplicate callbacks and work on the wrong thread.
 
-- **Pumping.** `dispatcher_pump` runs only on the UI thread, from the host loop.
-  It never runs inside a callback or a Weave task.
-- **Futures.** the UI thread never calls `await`, `cancel` or any other future
-  operation. Each job's `async` future is consumed by its own task through `then_on`.
-- **Callbacks.** every completion callback runs on the UI thread, inside
-  `dispatcher_pump`. The report counts callbacks that ran elsewhere. That count
-  must be zero.
-- **Backpressure.** `chan_try_send` never blocks the UI thread. `.Busy` means the
-  channel is full, so the host waits briefly (no more than 1 ms) and retries.
-  `then_on` returning `.Capacity` means the dispatcher is full. The job sleeps
-  and retries. Neither path loses a request. `then_on` returns `.Capacity`
-  before it consumes the future, so the job can still join it.
-- **Shutdown.** after the last request is accepted, the UI thread closes the
-  channel. The root task drains it and returns, and `w.run` waits for every job.
-  If the host deadline passes, it stops accepting new requests, sets an abort
-  flag that job bodies check, keeps pumping until every accepted job settles,
-  and then joins the runner. Nothing pumps after the join, so teardown is
-  `dispatcher_close(discard)` followed by `dispatcher_destroy`.
-- **Memory.** the session, dispatcher, channel and outcome table live on the
-  heap, because the UI thread and runner thread share them. Requests are passed
-  by value (`Job{id, session}`), never as pointers to the UI thread's stack.
-  `w.run_with_data` passes the session to the root task.
-- **Errors.** every error from `chan_try_send`, `then_on`, `spawn`, `async` and
-  `w.run` lands in the report, and the report is checked by `host.verify`. A job
-  whose launch fails is recorded as failed and never reaches the callback with a
-  zero value.
+## Shutdown and ownership
+
+At the deadline the host stops submitting jobs, closes the channel and signals the running jobs to stop. It pumps for at most the configured grace period, then joins the runner. The join can exceed the deadline if a job ignores the stop signal. The report distinguishes failed, unsubmitted and unaccounted jobs.
+
+The session and outcome table live on the heap. Each request copies a job ID and a pointer to the session. The host joins the runner before destroying the dispatcher and channel. Release the report with `host.destroy_report`, including on error.
 
 ## Files
 
@@ -49,20 +29,17 @@ The runner receives each request and spawns a job task. After the last request, 
 
 ## Running
 
-Run from the repository root with the pinned compiler on `PATH`. Linux amd64 also needs NASM.
+Run from the repository root with the pinned compiler on `PATH`. The commands below use the Linux amd64 NASM wrapper. Omit the wrapper on other platforms.
 
 ```sh
-odin check examples/host_loop
-odin run examples/host_loop                    # demo output
-odin build examples/host_loop -o:speed -out:host_loop
-odin test tests/host_loop -define:ODIN_TEST_THREADS=16
+scripts/with-nasm.sh odin check examples/host_loop
+scripts/with-nasm.sh odin run examples/host_loop                    # demo output
+scripts/with-nasm.sh odin build examples/host_loop -o:speed -out:host_loop
+scripts/with-nasm.sh odin test tests/host_loop -define:ODIN_TEST_THREADS=16
 ```
 
-## Limits
+## Output
 
-- The host returns `.Deadline` when the deadline passes. Joining the runner waits
-  for job bodies, so a job body that ignores the abort flag delays shutdown by
-  its own duration. Work that can block must check `abort` or use a bounded wait.
 - Completion order across jobs is not deterministic. The demo prints completions
   as they arrive.
 - `main.odin` prints from the observer on the UI thread. In a real UI, the

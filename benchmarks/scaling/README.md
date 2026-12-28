@@ -1,14 +1,9 @@
-# Warm typed async fanout scaling
+# Task throughput by worker count
 
-Synthetic benchmark of the scheduler's spawn/join path. It measures how warm,
-typed `w.async` / `w.await` fanout scales across worker counts and `max_tasks`
-sizes. There is no I/O, no sockets, and no application code.
-
-## Files
-
-- `main.odin` is the benchmark. Each process runs one configuration.
-- `run.py` is the runner. It measures the current tree.
-- `out/` holds generated output and is gitignored.
+The benchmark launches typed tasks with `w.async` and joins them with `w.await`.
+Vary the worker count, `max_tasks` and the computation per child to see when
+scheduling costs dominate. Each process runs one configuration. The runner
+writes results under `out/`.
 
 ## Requirements
 
@@ -27,7 +22,7 @@ sizes. There is no I/O, no sockets, and no application code.
   computed outside the timed region. A mismatch exits nonzero. The reference
   does not depend on worker count.
 - **Timing.** Each process runs one `w.run` containing one untimed warm batch and
-  seven timed batches of 20,000 jobs. Runtime creation and teardown are outside the
+  `SAMPLES` timed batches of `JOBS` jobs (7 and 20,000 by default). Runtime creation and teardown are outside the
   timed region.
 - **Matrix.** Workers 1/2/4/8 × `max_tasks` 256/4096 at `rounds=0`. Plus a
   granularity series at `max_tasks` 4096, workers 1 and 4, `rounds` 64/1024/4096.
@@ -56,7 +51,7 @@ OUT_DIR="$HOME/scaling-out" python3 -I benchmarks/scaling/run.py   # write outpu
 
 The environment variables and their defaults are `REPS` (6), `SAMPLES` (7), `JOBS` (20000), `AFFINITY`
 (unset), `SKIP_BUILD` (unset), `OUT_DIR` (`benchmarks/scaling/out`),
-`WEAVE_ODIN` (`$(command -v odin)`).
+`WEAVE_ODIN` (`$HOME/Development/SDK/Odin/odin`, as in `run.py`).
 
 The runner snapshots the root package and `main.odin` into
 `out/trees/current` before it builds, so edits made during the run do not
@@ -80,7 +75,7 @@ benchmarks/scaling/out/bin/scaling-direct -variant:direct -workers:4 -max-tasks:
     -jobs:20000 -window:128 -rounds:0 -samples:7
 ```
 
-The arguments are `-variant`, `-workers` (1..64), `-max-tasks` (2..2^20), `-jobs`
+The arguments are `-variant` (a label, default `unset`), `-workers` (1..64), `-max-tasks` (2..2^20), `-jobs`
 (1..2^24), `-window` (1..128, at most `max-tasks/2`), `-rounds` (0..2^20),
 `-samples` (1..31). The program prints one `BATCH,...` line per batch, then one
 `SUMMARY,...` line with the median.

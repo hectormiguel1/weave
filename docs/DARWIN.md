@@ -17,12 +17,12 @@ these test packages in debug and speed modes:
 - `containerfs`, including async mount tests
 - `archivefs`, including nested TAR and ZIP round trips
 
-A missing or empty required package is a failure, not a skip. Every
+Every
 `examples/*` directory with `.odin` files is checked and built, including
 `examples/nested_pack`, except `bench` and `idle_clients`, which are Linux-only.
 `tests/abi` and `tests/abi_arm64` are Linux-only and are not part of the Darwin suite.
 
-Run from the repository root:
+Run the script from the repository root.
 
 ```sh
 scripts/check-darwin.sh
@@ -70,7 +70,7 @@ macOS.
   configuration that `core:net` reads. It does not read macOS system resolver
   configuration from `scutil`, mDNSResponder, VPN profiles or split-DNS
   configuration. A name available only through those sources can fail to
-  resolve. Native behavior remains untested.
+  resolve.
 
 ## Nested mounts
 
@@ -88,4 +88,4 @@ Cross-target checks and Mach-O linking do not verify Darwin kernel behavior.
 Run the root tests and examples on native macOS arm64 and amd64 to validate
 kqueue readiness, `EVFILT_USER` wake and shutdown behavior, socket SIGPIPE
 handling, filesystem operations, DNS, fiber switching, and guarded stack
-faults. Until then, native execution remains unverified.
+faults.

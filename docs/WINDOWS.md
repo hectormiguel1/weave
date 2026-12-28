@@ -117,11 +117,8 @@ Your own program builds the same way, for example `& $env:WEAVE_ODIN build path\
 
 ## Cross-validation
 
-Cross-validation of the Windows amd64 target runs through `scripts/check-windows.sh`. Its toolchain setup is described in [WINDOWS_TOOLCHAIN.md](WINDOWS_TOOLCHAIN.md). Cross-validation does not replace the native run described above.
+On Linux, [set up the Windows toolchain](WINDOWS_TOOLCHAIN.md) and run `scripts/check-windows.sh` for the Windows amd64 target.
 
 ## Verification under Wine
 
-Wine execution has been used for cross-validation, but it does not establish
-native Windows behavior. Run `scripts/check-windows.ps1` on Windows for native
-validation. The socket polling, opt-in IOCP, DNS, and worker scheduling limits
-above apply there as well.
+Wine runs the Windows binaries on Linux. To check socket polling, IOCP, DNS and worker scheduling on native Windows, run `scripts/check-windows.ps1`.

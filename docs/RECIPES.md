@@ -4,7 +4,7 @@ These examples use `import w "../weave"` and run inside a Weave task. Adjust the
 
 ## Choose the waiting pattern
 
-Use `await_all` for an input-ordered barrier, `await_any` for one winner, and a completion queue for repeatedly draining a changing set. The queue is bounded. Each successful admission reserves one event slot and gets the next zero-based index, even when a previous slot has already been reused.
+Use `await_all` for an input-ordered barrier, `await_any` for one winner, and a completion queue for repeatedly draining a changing set. The queue is bounded. Each accepted future gets the next zero-based index, even after the queue has reused earlier slots.
 
 ```odin
 square :: proc(i: int) -> int { return i*i }
@@ -26,8 +26,8 @@ collect :: proc() -> w.Error {
 ```
 
 - The launching task owns the queue. Successful submission reserves consumption of the future. A rejected submission leaves the handle alone. Save a copy if you may need to retry.
-- Already-finished children enter the ring in registration order. Others enter in completion order under the scheduler mutex. The queue does no waiter scan over the remaining futures. Queue lookup walks the owner's list of queues.
-- A nonnegative index means the result was consumed, including a child error. An index of -1 means no result was taken. `try_next` returns `.Busy` when pending and `.Closed` when empty. A subsequent submit can refill an empty queue. `next(deadline_ns)` permits retry after a waiter deadline.
+- Futures that have already finished enter the queue in registration order. Others enter in completion order.
+- A nonnegative index means the result was consumed, including a child error. An index of -1 means no result was taken. `try_next` returns `.Busy` when pending and `.Closed` when empty. A subsequent submit can refill an empty queue. A timed-out `next` takes no result, so it can be retried.
 - Destroy detaches outstanding futures. Their original owner may await them or let the task's implicit scope drain them. Keep borrowed buffers alive through the join, including on early returns.
 
 ## Publish, share and transform
@@ -50,7 +50,7 @@ collect :: proc() -> w.Error {
 
 ### Bound parallel work
 
-`w.parallel_for(values, work, {concurrency = 4, policy = .Wait_All})` creates a fixed number of workers under a child scope. Each worker claims an input index and calls `work(value) -> w.Error`. The default policy is fail-fast. The optional errors slice is updated at indices that ran. Keep the input and output slices alive through the call. This primitive schedules cooperative work. Wrap blocking operations in a provider callback or `w.blocking`.
+`w.parallel_for(values, work, {concurrency = 4, policy = .Wait_All})` creates a fixed number of workers under a child scope. Each worker claims an input index and calls `work(value) -> w.Error`. The default policy is fail-fast. The optional errors slice is updated at indices that ran. Keep the input and output slices alive through the call. It schedules cooperative work only. Wrap blocking operations in a provider callback or `w.blocking`.
 
 ## File handles and memory
 
@@ -89,7 +89,7 @@ Use `w.native_fs()`, `w.bind_fs(raw)`, or a mounted provider's filesystem. A zer
 
 ## Execution and tuning
 
-Pool-backed asynchronous path reads, batches, stat, listings, mutations, Blob loads and handle transfers can run directly as pool jobs. They retain normal task slots and join semantics. A held scope launch, a full pool queue or a native completion backend can take the ordinary fiber path. A running blocking callback retains its borrowed inputs until it returns. Deadlines and cancellation cannot preempt arbitrary user callbacks.
+Pool-backed asynchronous path reads, batches, stat, listings, mutations, Blob loads and handle transfers can run directly as pool jobs. They retain normal task slots and join semantics. Otherwise the operation takes the ordinary task path. That happens for a held scope launch, a full pool queue, or a native completion backend. A running blocking callback retains its borrowed inputs until it returns. Deadlines and cancellation cannot preempt arbitrary user callbacks.
 
 On Linux, `w.read_ranges_concurrent_at(&file, ranges, results, deadline_ns)` groups independent reads on a regular `w.File` into waves of at most 16 with `enable_uring`. Each wave uses one park and one final wake. The caller gets a completed prefix and per-range status. Cancellation can complete a whole admitted wave. The portable fallback uses the blocking pool. Keep `read_ranges_at` for strict request ordering.
 

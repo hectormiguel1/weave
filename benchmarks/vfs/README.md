@@ -1,6 +1,6 @@
 # VFS comparative benchmark
 
-This optional benchmark needs the external `ff13-studio` SDK checked out beside this repository. Run the script with an optional sample count. It uses the compiler at `$WEAVE_ODIN`, adds `.tools/bin` to `PATH`, builds with `-o:speed`, discards one warmup run per revision and limits each run to 90 seconds.
+This optional benchmark needs the external `ff13-studio` SDK checked out beside this repository, because the benchmark imports it by a relative path. Run the script with an optional sample count. It uses the compiler at `$WEAVE_ODIN`, adds `.tools/bin` to `PATH`, builds with `-o:speed`, discards one warmup run per revision and limits each run to 90 seconds.
 
 ```sh
 scripts/bench-vfs.sh 7
@@ -16,4 +16,4 @@ The workloads separate three kinds of cost. A fourth set of columns measures 64 
 
 The benchmark's VFS completion consumer uses the VFS wake callback and a condition variable, with a recheck before sleeping so it does not poll or insert sleeps into the measured interval. Assets returned by Load are checksummed and released to VFS's worker-side release queue. Job payloads remain alive until every completion is collected. The benchmark creates and removes only synthetic fixtures under `.tools/perf/vfs-data/`.
 
-To compare two revisions, place an archive of the earlier source at `.tools/perf/before/project.tar.gz` or set `WEAVE_BEFORE_ARCHIVE`. The script builds it with the current benchmark source. Without an archive it measures only the current tree. Output stays under `.tools/perf/`, which is ignored by git.
+To compare two revisions, place an archive of the earlier source at `.tools/perf/before/project.tar.gz` or set `WEAVE_BEFORE_ARCHIVE`. The script builds it with the current benchmark source. For the before build, it links the SDK checkout named by `FF13_STUDIO`. Without an archive it measures only the current tree. Output stays under `.tools/perf/`, which is ignored by git.

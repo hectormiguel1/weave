@@ -38,7 +38,7 @@ python3 -I benchmarks/random_io/run.py
 
 The runner builds `.tools/perf/random_io/bin/random_io` with `-o:speed`, runs the variants and writes a raw TSV file and a summary.
 
-Environment variables
+### Environment variables
 
 - `ODIN` sets the compiler path. The default is `$HOME/Development/SDK/Odin/odin`.
 - `PASSES` sets processes per variant. The default is 3.
@@ -47,7 +47,7 @@ Environment variables
 - `VARIANTS` is a comma-separated list. The default is all eight.
 - `SKIP_BUILD=1` reuses the existing binary.
 
-To run one variant by hand
+### Run one variant by hand
 
 ```sh
 mkdir -p .tools/perf/random_io/{bin,data}
@@ -55,7 +55,7 @@ scripts/with-nasm.sh "$ODIN" build benchmarks/random_io -o:speed -out:.tools/per
 .tools/perf/random_io/bin/random_io -variant:read_files_at32 -ops:65536 -reps:7 -dir:.tools/perf/random_io/data
 ```
 
-The program prints one `SETUP,...` line per process, then one `RESULT,variant=...,rep=...,ns=...,checksum=...,expected=...,status=...` line per timed pass.
+The program prints one `SETUP,...` line per process, then one `RESULT,variant=...,rep=...,ops=...,bytes=...,ns=...,checksum=...,expected=...,status=...` line per timed pass.
 
 ## Limitations
 

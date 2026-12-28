@@ -26,9 +26,9 @@ Scheduling is cooperative. A loop that never yields can delay every other fiber 
 
 ## Who owns the buffer?
 
-A future represents a result and a single right to consume it. Copying a [future](../future.odin) copies the handle. It does not make an independent result. If a timed wait expires, use `await_until_outcome` to tell whether the operation finished or still owns its inputs.
+Copies of a [future](../future.odin) share one result. Only the owner can consume it, once. Use `await_until_outcome` for a timed join. If the wait expires before the operation completes, keep its inputs alive and join again.
 
-For example, the [two-read example](../examples/read_pair/main.odin) launches both reads before joining either. It joins the second read even when the first fails. For a caller-supplied destination, the same ordering protects the buffer from reuse while a worker or the OS may still be writing to it.
+The [two-read example](../examples/read_pair/main.odin) launches both reads before joining either. It joins the second read even when the first fails. For a caller-supplied destination, the same ordering protects the buffer from reuse while a worker or the OS may still be writing to it.
 
 Some [file operations](../direct_io.odin) can queue directly on the blocking pool without starting a fiber. They still consume a task slot and follow the same ownership rules. A deadline cannot interrupt an arbitrary running callback. See [file handles and memory](RECIPES.md#file-handles-and-memory) for leases, handle closure and batch reads.
 
@@ -42,4 +42,4 @@ A host thread can receive results through a [dispatcher](../dispatcher.odin). Th
 
 ## Diagnosing a stall
 
-Use [runtime snapshots and traces](API.md#trace-and-deadlock) to distinguish a task waiting for I/O from one waiting to join a child. If a task is runnable but makes no progress, check what else runs on its owner worker. If launches return `.Capacity`, check pending children and unconsumed results before raising [runtime limits](API.md#runtime-limits).
+Use [runtime snapshots and traces](API.md#trace-and-deadlock) to distinguish a task waiting for I/O from one waiting to join a child. If a task is runnable but makes no progress, check what else is running on the worker that owns it. If launches return `.Capacity`, check pending children and unconsumed results before raising [runtime limits](API.md#runtime-limits).

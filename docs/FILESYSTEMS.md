@@ -2,9 +2,10 @@
 
 Weave uses one path API for native files, virtual providers, and nested containers. A zero `FS` selects the host filesystem. Providers can expose just the operations they support.
 
-The example in `examples/virtual_files` shows the basic file and batch calls. It runs on Linux and was written to use only portable helpers, so the paths and temporary files work on other platforms too.
+Run [`examples/virtual_files`](../examples/virtual_files/main.odin) to read generated files individually and in batches.
 
 ## Receiver calls
+
 See [recipes](RECIPES.md) for reusable handles, Blob leases, batch loads and directory walks.
 
 Inside a Weave task, get a handle from `w.native_fs()`, `w.provider_fs(&drive)`, `cf.filesystem(&mount)` or `cf.catalog_filesystem(&catalog)`. The catalog exposes read operations. Select a specific writable mount for edits. A pointer to a successfully mounted `cf.Container` also supports the same calls directly.
@@ -89,7 +90,7 @@ The original backing stays immutable. The first edit publishes a copy-on-write l
 
 **Unmount discards that mount's edits.** To save a logical file, use `w.copy_file("notes/2026/log.txt", "saved.txt", cf.filesystem(&inner), w.FS{})` before unmount. This allocates the whole file and replaces the destination. Choose a separate output path from every live mapping. To rebuild a packed file, the archive writer must serialize the edited children, update offsets and compression metadata, and write a new backing file. Weave cannot infer those format rules from a range index.
 
-Edits and retained versions use heap memory outside the decoded cache budget. A sparse write into a mounted file allocates the logical contents including the gap. Validate sizes and offsets if they come from untrusted input. Writers serialize per mount. A patch holds its place among writers while it decodes and copies the old member outside the directory lock. Other readers can continue using the published version. Unedited mounts retain their original atomic read path. On edited mounts `try_view` uses a try-lock and may report `.Busy`. The task API `view` sends a contended lookup to the pool.
+Edits and retained versions use heap memory outside the decoded cache budget. A sparse write into a mounted file allocates the logical contents including the gap. Validate sizes and offsets if they come from untrusted input. Writers serialize per mount. A patch waits its turn among writers, then decodes and copies the old member outside the directory lock. Other readers keep using the published version. Unedited mounts keep the lock-free read path. On edited mounts `try_view` uses a try-lock and may report `.Busy`. The task API `view` sends a contended lookup to the pool.
 
 ## TAR and ZIP
 
@@ -378,9 +379,9 @@ if child_err != .None { return child_err }
 fs := cf.catalog_filesystem(&table)
 ```
 
-Here `archive_opts` and `member_opts` supply compression metadata and optional per-mount limits. Leave their `budget` fields nil. The catalog sets the shared budget for every mount. For individual files use `cf.catalog_loose(&table, logical_name, physical_path)` or pass `.Overlay` as the fourth argument. This maps the specified file. It never walks directories or probes an arbitrary host path on lookup.
+Here `archive_opts` and `member_opts` supply compression metadata and optional per-mount limits. Leave their `budget` fields nil. The catalog sets the shared budget for every mount. For individual files, use `cf.catalog_loose(&table, logical_name, physical_path)`. Pass `.Overlay` as its fourth argument to make the file an overlay instead. Either form maps only the specified file. Lookup never walks directories or probes an arbitrary host path.
 
-Resolution checks edits first, then Overlay, Loose, Archive and Zone. In Overlay and Loose the newest mount wins. In Archive the lowest numeric `priority` wins, with ties going to the earliest mount. In Zone the earliest mount wins. A corrupt matching entry returns its error without falling through to a lower layer. Use `cf.catalog_try_view` or `cf.catalog_view` for leases and `cf.catalog_filesystem` for reads, stat and merged directory listings. The catalog returns `.Unsupported` for mutations because a path may exist in multiple layers. Use `cf.filesystem(c)` on the specific mount returned by `catalog_mount` for writes. Removing a file on one mount can reveal a lower layer.
+Resolution checks edits first, then Overlay, Loose, Archive and Zone. In Overlay and Loose the newest mount wins. In Archive the mount with the lowest `priority` argument to `cf.catalog_mount` wins, and ties go to the earliest mount. In Zone the earliest mount wins. A corrupt matching entry returns its error without falling through to a lower layer. Use `cf.catalog_try_view` or `cf.catalog_view` for leases and `cf.catalog_filesystem` for reads, stat and merged directory listings. The catalog returns `.Unsupported` for mutations because a path may exist in multiple layers. Use `cf.filesystem(c)` on the specific mount returned by `catalog_mount` for writes. Removing a file on one mount can reveal a lower layer.
 
 `cf.catalog_put(&table, name, bytes)` copies an edit into memory. `cf.catalog_revert(&table, name)` reveals the underlying source. Replacing an edit publishes a fresh version. Existing views keep the earlier bytes until released. Reverting an edit removes its mount, so it returns `.Busy` while any version has a live lease. Editing never rewrites an archive.
 
@@ -406,7 +407,7 @@ For a UI or producer that needs asynchronous delivery, initialize a fresh `cf.Vi
 
 - One producer calls `cf.view_ring_submit(&q, path, offset, size)`. Keep path storage alive through completion or loop shutdown. A full ring returns `.Busy`. Unread completions occupy slots.
 - One consumer calls `cf.view_ring_poll(&q)` from a host or `cf.view_ring_recv(&q, deadline_ns)` from a task. The producer and consumer may be the same thread. Check the receive error and then `item.err`. Release successful `item.view` values. A receive deadline leaves the ticket pending.
-- Atomic cursors publish preallocated slots. The loop parks on a channel when idle and processes up to 32 contiguous tickets at once. The loop checks every entry locally and publishes the ready prefix immediately. It groups cold requests by member and dispatches up to four blocking jobs per batch by default. Available task slots, pool capacity and worker count bound actual parallelism. The optional wake hook runs on the loop task after publication and at exit. Signal the host and return promptly.
+- The loop parks on a channel when idle. It takes up to 32 contiguous tickets per batch, publishes the ready prefix as soon as it is known, and groups cold requests by member. By default a batch dispatches up to four blocking jobs. Available task slots, pool capacity and worker count bound actual parallelism. The optional wake hook runs on the loop task after publication and at exit. Signal the host and return promptly.
 - The producer calls `cf.view_ring_close` to drain accepted work. Join the loop, stop all ring access, and call `cf.view_ring_destroy` to release unread views and the mount pin. Cancellation can abandon pending tickets. Join even on error. A loop cancelled before it starts cannot notify the host.
 
 The default order is FIFO, so a cold ticket delays delivery of later hits. To let warm requests bypass cold ones in the same contiguous batch, pass `options = {order = .Ready_First, parallelism = 4}` to `cf.view_ring_init`. Match completions by ticket. A cold suffix publishes together once all its lanes have joined. Later batches wait for that suffix. Set parallelism to 1 for serial decoding or choose a limit up to 32.

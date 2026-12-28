@@ -1,6 +1,6 @@
 # Borrowed ranges and queued slices
 
-This optional benchmark imports the `sdk/asset` and `sdk/vfs` packages from an external `ff13-studio` checkout placed beside this repository. Weave itself does not depend on it. Run from the repository root.
+This optional benchmark imports the `sdk/asset` and `sdk/vfs` packages from an external `ff13-studio` checkout placed beside this repository. Run from the repository root.
 
 ```sh
 mkdir -p build

@@ -83,7 +83,7 @@ before deploying to a machine with 16 KiB or 64 KiB pages.
 5. Canaries in x19..x29 and d8..d15, each fiber against the scheduler.
 6. FPCR round-toward-zero and FPSR markers per fiber. A new fiber starts with the
    preparing thread's FPCR and FPSR.
-7. Stack usable region: page-multiple size, writable first and last bytes, and
+7. Stack usable region checks cover page-multiple size, writable first and last bytes, and
    rejected sizes.
 
 The suite checks guard mapping and size arithmetic, but does not exercise a write
@@ -91,7 +91,7 @@ below the usable region for a guard fault.
 
 ## Verifying
 
-    scripts/check-arm64.sh --install-emulator   # once: qemu-user, capstone, glibc sysroot
+    scripts/check-arm64.sh --install-emulator   # install qemu-user, capstone and glibc sysroot
     scripts/check-arm64.sh
 
 `--install-emulator` fetches three packages from Arch's `extra` repository into
@@ -108,7 +108,7 @@ skip execution when either dependency is missing.
 
 Root package tests under emulation use 4 test threads by default. Set
 `WEAVE_ARM64_ROOT_THREADS` to change the count. `tests/abi_arm64` uses one
-thread. Native AArch64 hardware has not been tested.
+thread.
 
 ## Deployment limits
 

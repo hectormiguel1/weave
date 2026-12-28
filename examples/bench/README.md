@@ -31,7 +31,7 @@ Counts are limited per mode. A count outside the range prints usage and exits 2.
 Notes on each mode.
 
 - `yield` counts round trips, not individual switches. The number of switches per round is not counted.
-- `joins` allocates lazily-grown stacks, so the children are not all running at once.
+- `joins` measures repeated child launches and joins. Use `parked` to measure many live stacks.
 - `parked` gates on the scheduler's own state, not on a counter the children bump. The parent polls `runtime_snapshot` once every 64 yields and proceeds only when exactly `count` tasks are `Parked` with wait reason `Channel_Receive`. Every submitted child is released and joined on every path, including failures. A 30-second limit bounds the wait. On timeout the run returns `Deadline` and the wait spins one core.
 - `yields` has no scheduler switch counter. Each call moves the task to the back of the run queue and switches to the worker loop, which later switches back. Treat the count as yield calls.
 - `timer` prints `latency_min/p50/p99/max` in nanoseconds. Latency is measured sleep minus requested sleep, signed, so an early wake shows as negative. Percentiles are nearest-rank on the sorted samples.
@@ -49,6 +49,6 @@ timeout 60s build/bench cycles 50
 timeout 60s build/bench tcp 100
 ```
 
-Use `tcp` only with small counts. High-count TCP is covered elsewhere.
+The `tcp` mode measures one sequential loopback client. Use small request counts.
 
-Measurements depend on the host, the compiler and system load. Run each mode several times on an otherwise idle machine when comparing changes. The numbers in docs/BENCHMARKS.md were taken on a shared host and are not a clean baseline.
+Measurements depend on the host, the compiler and system load. Run each mode several times on an otherwise idle machine when comparing changes.

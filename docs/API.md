@@ -8,7 +8,7 @@ This reference covers the supported calls. The package also exports implementati
 
 ## Quick start
 
-Everything task-related runs inside `w.run`. This program launches two children, joins them, and then chains one more. Adjust the import path to where the package lives.
+Start the scheduler with `w.run`. This program launches two children, joins them and chains a third operation.
 
 ```odin
 package main
@@ -25,7 +25,7 @@ scale :: proc(n: int) -> (int, w.Error) {
 }
 
 app :: proc() -> w.Error {
-	// Both children start before the first await, so they overlap.
+	// Submit both children before waiting for either result.
 	a := w.async(scale, 21)
 	b := w.async(scale, 5)
 	x := a->await() or_return
@@ -195,9 +195,15 @@ quorum_wait :: proc() -> w.Error {
 	fmt.println("errors written:", rep.errors_written)
 	return err
 }
+
+main :: proc() {
+	fmt.println("Fail fast", w.run(fail_fast))
+	fmt.println("Wait for all", w.run(report_wait_all))
+	fmt.println("Quorum", w.run(quorum_wait))
+}
 ```
 
-The default policy is `Fail_Fast`.
+The first two runs return `.IO` because they pass 3 to `load`. The quorum run passes 1 and 2, so both children succeed. The default policy is `Fail_Fast`.
 
 `Scope_Options` also accepts `timeout`, `max_concurrency`, `quorum` and `errors`. A zero timeout has no scope deadline. A zero concurrency limit allows all admitted children to start. Negative timeout or concurrency values are invalid. `quorum` must be positive for `.Quorum`. The optional errors slice is caller-owned. Outcome `i` is written at the slot for launch attempt `i`, including rejected attempts when the slot fits. Keep the slice alive until a synchronous scope returns, or until an `async_scope` future resolves.
 
@@ -378,7 +384,7 @@ Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps 
 - **Host to Weave.** The host calls `chan_try_send` on a `Chan`. A Weave task receives with `chan_recv`. A full buffer returns `.Busy` and does not take the value, so the host keeps the item and retries on a later frame.
 - **Weave to host.** A Weave task calls `then_on(future, &dispatcher, callback)`. The host attaches the dispatcher to its own thread and calls `dispatcher_pump` once per frame. Callbacks run on that thread, inside the pump.
 
-The dispatcher rules are these.
+### Dispatcher lifetime and backpressure
 
 - `dispatcher_init(&d, capacity)` needs a positive capacity and captures `context.allocator`. That allocator must be safe to call from every producer thread and the pump thread, and must remain alive until `dispatcher_destroy`. `dispatcher_attach` binds pumping to the calling thread once. `dispatcher_post` works from any thread.
 - `dispatcher_pump(&d, max_count, budget_ns)` must run on the attached thread, and it returns `.Invalid` elsewhere. Callbacks run unlocked. The time budget is checked after each callback. A zero budget means no time limit.
@@ -389,89 +395,39 @@ The dispatcher rules are these.
 - `dispatcher_destroy` needs a closed dispatcher with no items, pumps or reservations.
 - `then_on` must run in a Weave task, because it waits for its future. It waits uninterruptibly, so a cancelled caller still delivers the callback with the child's value and error. It is a method too, so `future->then_on(&d, cb)` works.
 
-This sample runs the Weave side on a separate thread and pumps from `main`, which stands in for the host loop. It prints five results.
+### Run a host session
+
+The [host loop example](../examples/host_loop/README.md) handles a full channel, a full dispatcher and a runner that stops before all jobs finish. The program below uses its [host package](../examples/host_loop/host/host.odin) to submit five jobs. The observer runs on the calling thread. Use it to update UI state.
 
 ```odin
 package main
 
 import "core:fmt"
-import "core:thread"
 import "core:time"
 import w "../weave"
+import host "../weave/examples/host_loop/host"
 
-Job :: struct { id: int }
-
-Host :: struct {
-	jobs:    w.Chan(Job),  // host sends, Weave receives
-	results: w.Dispatcher, // Weave posts, host pumps
-}
-
-host: Host
-completed: int
-total :: 5
-
-process :: proc(job: Job) -> (int, w.Error) {
-	if err := w.sleep(2 * time.Millisecond); err != .None { return 0, err }
-	return job.id * 10, .None
-}
-
-// Runs on the host thread, inside dispatcher_pump.
-on_done :: proc(value: int, err: w.Error) {
-	fmt.println("result:", value, err)
-	completed += 1
-}
-
-// One detached task per job. Its then_on waits only for its own future.
-run_job :: proc(job: Job) -> w.Error {
-	return w.then_on(w.async(process, job), &host.results, on_done)
-}
-
-bridge :: proc() -> w.Error {
-	for {
-		job, err := w.chan_recv(&host.jobs)
-		if err == .Closed { return .None }
-		if err != .None { return err }
-		if serr := w.spawn(run_job, job); serr != .None { return serr }
-	}
-}
-
-runtime_thread :: proc() {
-	if err := w.run(bridge, w.Options{workers = 2}); err != .None {
-		fmt.eprintln("weave error:", err)
-	}
+observe :: proc(_: rawptr, id, value: int, err: w.Error) {
+	fmt.println(id, value, err)
 }
 
 main :: proc() {
-	jobs, cerr := w.chan_make(Job, 2)
-	if cerr != .None { return }
-	host.jobs = jobs
-	if err := w.dispatcher_init(&host.results, 8); err != .None { return }
-	if err := w.dispatcher_attach(&host.results); err != .None { return }
-	defer {
-		_ = w.dispatcher_close(&host.results, true)
-		_ = w.dispatcher_destroy(&host.results)
-		_ = w.chan_destroy(&host.jobs)
+	report, err := host.run({
+		workers = 2, jobs = 5, channel_capacity = 2, dispatch_capacity = 2,
+		timeout = 10 * time.Second, grace = time.Second, observe = observe,
+	})
+	defer host.destroy_report(&report)
+	if err != .None {
+		fmt.eprintln("Session failed", err)
+		return
 	}
-
-	th := thread.create_and_start(runtime_thread)
-	for id in 1 ..= total {
-		job := Job{id}
-		// A full channel returns .Busy and keeps the job here, so retry after pumping.
-		for w.chan_try_send(&host.jobs, job) == .Busy {
-			_, _ = w.dispatcher_pump(&host.results, 16, 2_000_000)
-			time.sleep(time.Millisecond)
-		}
+	if message := host.verify(report); message != "" {
+		fmt.eprintln(message)
 	}
-	_ = w.close_channel(&host.jobs)
-	for completed < total {
-		_, _ = w.dispatcher_pump(&host.results, 16, 2_000_000)
-		time.sleep(time.Millisecond)
-	}
-	thread.join(th)
-	thread.destroy(th)
-	fmt.println("done:", completed)
 }
 ```
+
+`host.run` drives the example loop until shutdown. When integrating with an existing event loop, follow the pump and submission logic in `drive`. Track failed launches separately from delivered callbacks. Waiting for a callback from every attempted launch can leave the host waiting forever.
 
 ### Shutdown from a host thread
 
@@ -563,7 +519,6 @@ Use `fs := w.native_fs()` for disk or `fs := w.provider_fs(&drive)` for a [typed
 
 For nested archives, [`containerfs`](../containerfs) maps one read-only file and accepts an index and optional per-member compression metadata. [`examples/compressed_pack`](../examples/compressed_pack/main.odin) mounts a zlib-compressed pack containing a gzip-compressed file. Use `cf.view` to acquire a read-only range and `defer cf.release_view(&v)` to release it. On unedited mounts, mapped and cached ranges need no mutex, payload copy or pool hop. A cold member decodes in full on a blocking worker. For repeated reads, slice the held view directly. A bounded single-producer, single-consumer ring supports parallel cold decodes and optional ready-first delivery. The [catalog](FILESYSTEMS.md#one-filesystem-across-several-mounts) resolves overlay, loose, archive and zone layers, owns child mounts and supports reversible in-memory edits. Its shared byte budget and per-member expansion limits bound decoded payloads. See [cache limits and view ownership](FILESYSTEMS.md#compressed-members-and-nested-packs).
 
-
 `async_mount` and `async_mount_child` return futures for mounting on a blocking worker. For startup, await `cf.async_mount(&parent, ...)` successfully before starting `cf.async_mount_child(&child, &parent, ...)`. Child entry offsets are relative to the selected parent entry. A mounted child pins its parent until the child is unmounted, so parent unmount returns `.Busy` while a child remains mounted. This supports nested packed archives without copying the child range.
 
 ```odin
@@ -613,9 +568,9 @@ app :: proc() -> w.Error {
 - `close(sock)` closes a TCP or UDP socket. It wakes parked waiters with `.Closed`. Later calls on any copy return `.Closed`.
 - A socket allows one parked reader and one parked writer. A second waiter in the same direction returns `.Busy`.
 - A socket handle works only inside the runtime that created it. A handle from another runtime returns `.Invalid`.
-- On Linux, each call tries the syscall first and parks only on `EAGAIN`. One edge-triggered epoll reactor per runtime registers sockets on their first wait. A per-direction sequence check prevents missing a readiness change between a syscall and parking. Darwin uses a kqueue reactor with one-shot read and write events and per-socket `SO_NOSIGPIPE`. Windows uses a 2 ms retry instead, see [Windows](WINDOWS.md#sockets).
+- On Linux, each call tries the syscall first and parks only on `EAGAIN`. One edge-triggered epoll reactor per runtime registers sockets on their first wait. A readiness change between a syscall and the park is not missed. Darwin uses a kqueue reactor with one-shot read and write events and per-socket `SO_NOSIGPIPE`. Windows uses a 2 ms retry instead, see [Windows](WINDOWS.md#sockets).
 - The socket table holds `Options.max_sockets` entries. A full table returns `.Capacity`. Creating a socket outside `run` returns `.No_Scope`.
-- Recorded Linux amd64 run. With one worker, 10,000 simultaneous loopback TCP server readers were confirmed parked on `Socket_Read`, held idle for one second, and then every client's one-byte challenge was echoed and checked before join. This is `examples/idle_clients` with its default count.
+- A recorded Linux amd64 run with one worker confirmed 10,000 simultaneous loopback TCP server readers parked on `Socket_Read`. It held them idle for one second, then echoed and checked every client's one-byte challenge before join. `examples/idle_clients` uses that count by default.
 
 ## Processes and pipes
 
@@ -623,7 +578,7 @@ The details below describe Linux. Windows uses named pipes and `CreateProcessW`,
 
 - On Linux, `pipe_make()` returns a connected `Pipe_Reader` and `Pipe_Writer`. Both ends are nonblocking. A write after the reader closed returns `.Closed` and raises no `SIGPIPE`.
 - `pipe_read` returns `.EOF` after every writer has closed and the buffered bytes are read. `pipe_write` returns the bytes accepted before an error.
-- In a single-worker runtime, when a POSIX pipe would block and another task is runnable, Weave gives that task one turn and retries. If no task is available or the retry still needs to wait, the operation temporarily borrows a reactor slot. Linux uses epoll and Darwin uses kqueue. A full table falls back to timed retries. Concurrent operations on the same endpoint return `.Busy`.
+- In a single-worker runtime, when a POSIX pipe would block and another task is runnable, Weave gives that task one turn and retries. If no task is available or the retry still needs to wait, the operation temporarily borrows a reactor slot. Linux uses epoll and Darwin uses kqueue. When the reactor table is full, the operation falls back to timed retries. Concurrent operations on the same endpoint return `.Busy`.
 - `pipe_reader_close` and `pipe_writer_close` release the ends.
 - `process_run(argv, deadline_ns, output_limit, allocator)` starts `argv` directly, with no shell. The child inherits the caller's environment, and on Linux its stdin is `/dev/null`.
 - `process_run` drains stdout and stderr together. `output_limit` caps their combined size, which defaults to 8 MiB. Over the limit the child is killed and the call returns `.Capacity`.
@@ -645,7 +600,7 @@ err := w.run(app, w.Options{workers = 4, stack_size = 256 * 1024, max_tasks = 40
 
 | Option | Default | Limits |
 | --- | --- | --- |
-| `workers` | The smaller of the logical CPU count and 8 | 1 to 64. Other values return `.Invalid`. |
+| `workers` | The smaller of the logical CPU count and 8 | Zero selects the default. Negative values and values above 64 return `.Invalid`. |
 | `spare_workers` | 0 | Extra threads that stay idle until a blocking region needs one. `workers + spare_workers` is at most 64. |
 | `stack_size` | 256 KiB | Values below 64 KiB become 256 KiB. |
 | `max_tasks` | 4096 | Zero or less gives 4096. A value of 1 becomes 2. A launch past the limit returns `.Capacity`. |
@@ -713,7 +668,7 @@ Both options are off by default.
 | `.No_Scope` | A socket was created outside `run`. |
 | `.EOF` | End of stream on a read or receive. |
 | `.IO` | An operating-system failure. |
-| `.Invalid` | A bad argument, or a call that needs a task made outside one, or inside a blocking region. |
+| `.Invalid` | Invalid argument, missing task context or an operation forbidden inside a blocking region. |
 | `.Unsupported` | An operation the platform does not provide. |
 | `.Out_Of_Memory` | An allocation or thread creation failed, or a stack could not be mapped at first dispatch. |
 

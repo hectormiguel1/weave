@@ -34,12 +34,12 @@ One scheduler worker admits each group. The parent returns an error before any c
 
 ## Repeat the measurements
 
-Run from the repository root. The published samples used CPU affinity to four logical CPUs for I/O and one for cancellation. Choose available CPUs on your host or run without affinity. CPU availability, power management, kernel version and contention all affect the result.
+Run from the repository root with the pinned compiler on `PATH`. The published samples used CPU affinity to four logical CPUs for I/O and one for cancellation. Choose available CPUs on your host or run without affinity. CPU availability, power management, kernel version and contention all affect the result.
 
 ```sh
 mkdir -p build
-odin build benchmarks/io -o:speed -out:build/io
-odin build benchmarks/scope_drain -o:speed -out:build/drain
+scripts/with-nasm.sh odin build benchmarks/io -o:speed -out:build/io
+scripts/with-nasm.sh odin build benchmarks/scope_drain -o:speed -out:build/drain
 for i in $(seq 51); do taskset -c 0-3 ./build/io; done > build/io.txt
 for i in $(seq 13); do taskset -c 0 ./build/drain; done > build/drain.txt
 ```

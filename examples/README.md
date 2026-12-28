@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [API reference](../docs/API.md) · [Platform support](../README.md#platform-support)
 
-From the repository root, run `odin run examples/hello`. Substitute any directory name below. Linux amd64 builds need NASM. Use the compiler specified in [odin-version.txt](../odin-version.txt).
+Run `odin run examples/hello` from the repository root with the [pinned compiler](../odin-version.txt). Substitute any example directory below. Linux amd64 needs NASM. If you use the copy under `.tools/`, run `scripts/with-nasm.sh odin run examples/hello`.
 
 ## Tasks and cancellation
 

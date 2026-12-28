@@ -14,5 +14,4 @@ build/bench yields 1000000
 
 `joins` submits, joins and releases 10,000 tasks. `parked` holds 10,000 children in channel receive at once. `yields` times one million yield calls.
 
-
 Use [worker scaling](../scaling/README.md) to vary the worker count and amount of computation per child.

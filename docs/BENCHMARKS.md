@@ -23,4 +23,4 @@ For Linux tests that use `taskset`, choose CPUs available to your process. Run o
 
 ## Optional external SDK
 
-The [VFS harness](../benchmarks/vfs/README.md) and [view harness](../benchmarks/views/README.md) require a separate asset SDK. All other benchmarks above run with Weave and its ordinary build tools.
+The [VFS comparison](../benchmarks/vfs/README.md) and [mapped view comparison](../benchmarks/views/README.md) require a separate `ff13-studio` SDK checkout. All other benchmarks above run with Weave and its ordinary build tools.

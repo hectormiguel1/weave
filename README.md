@@ -12,7 +12,7 @@ Weave is a cooperative task runtime for Odin. Start work with `async` and collec
 
 ## Quick start
 
-Use the [pinned Odin compiler](odin-version.txt) with its matching SDK. The tested build is `dev-2026-12-nightly:709b1cf` ([compiler source](https://github.com/odin-lang/Odin/tree/709b1cf510c95f4890976aae2f57e06e2efde230)). Linux amd64 also needs NASM on `PATH`. See [platform support](#platform-support) for other targets.
+Use the [pinned Odin compiler](odin-version.txt) with its matching SDK. The tested build is `dev-2026-12-nightly:709b1cf` ([compiler source](https://github.com/odin-lang/Odin/tree/709b1cf510c95f4890976aae2f57e06e2efde230)). On Linux amd64, install NASM on `PATH`. If you already installed NASM under `.tools/`, prefix the Odin commands below with `scripts/with-nasm.sh`. See [platform support](#platform-support) for other targets.
 
 ```sh
 git clone https://github.com/hectormiguel1/weave.git
@@ -52,7 +52,7 @@ To use Weave in your own project, put the checkout alongside your application di
 
 ## Overlap two file reads
 
-A chained await is convenient when you need the answer immediately. To overlap independent reads, launch both before you join either one. The [read_pair example](examples/read_pair/main.odin) runs on a single scheduler worker. File jobs run on the blocking pool. This example adds `import "base:runtime"` and `import "core:time"` to the imports above.
+Launch both reads before waiting for either result. The [read_pair example](examples/read_pair/main.odin) uses one scheduler worker and runs the file jobs on the blocking pool. It adds `import "base:runtime"` and `import "core:time"` to the imports above.
 
 ```sh
 odin run examples/read_pair
@@ -77,7 +77,7 @@ app :: proc() -> w.Error {
 }
 ```
 
-Both reads share one absolute deadline. Each result owns its bytes, including any partial data returned with an error. That is why this example registers cleanup before inspecting either error. An OS call already in progress can outlast the deadline.
+Both reads share one absolute deadline. Each result owns its bytes. Register cleanup before checking for errors so a partial read cannot leak its buffer. An OS call already in progress can outlast the deadline.
 
 For a custom filesystem, pass a `w.FS` as the second argument to `async_read_file`. The same call can read [a generated file](examples/virtual_files/main.odin) or [a compressed member inside another archive](examples/compressed_pack/main.odin). For repeated reads from a mapped container, see [when to borrow a view](docs/FILESYSTEMS.md#picking-a-read-path).
 
@@ -128,7 +128,7 @@ A decision can trigger cancellation immediately. The scope still joins the child
 
 For a UI, attach a dispatcher to the UI thread and run Weave on a background thread. Submit work with `chan_try_send`, handle `.Busy` on the host, and call `then_on` from the task that owns the future. The callback runs when the UI thread pumps the dispatcher. The [host loop](examples/host_loop/README.md) shows how to handle backpressure and shut down the runner.
 
-The diagram shows one completed request. The host can keep pumping events while the job runs.
+In a Bifröst app, update the model inside the callback and call `ui.notify` on the UI thread. If your event loop sleeps when idle, connect the dispatcher's wake callback to the host's event queue so it can resume pumping.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/host-loop@2x.png">
@@ -166,9 +166,11 @@ The pipeline deliberately stalls its second run. The number of items delivered b
 | Target | Verification | Notes |
 | --- | --- | --- |
 | Linux amd64 | Native debug and optimized suites | NASM, epoll, optional io_uring for positional file I/O |
-| [Linux arm64](docs/ARM64.md) | Debug and optimized suites under QEMU | Native hardware remains unverified. |
-| [Windows amd64](docs/WINDOWS.md) | Windows executables tested under Wine | Native fibers. Socket readiness uses polling. Native Windows validation is pending. |
-| [macOS arm64 and amd64](docs/DARWIN.md) | Cross-compiled and linked on Linux | Native execution, kqueue and stack guards still need validation on a Mac. |
+| [Linux arm64](docs/ARM64.md) | Debug and optimized suites under QEMU | The ABI tests use 4 KiB pages. |
+| [Windows amd64](docs/WINDOWS.md) | Windows executables tested under Wine | Windows fibers and polled socket readiness. |
+| [macOS arm64 and amd64](docs/DARWIN.md) | Cross-compiled and linked on Linux | Native tests are needed for kqueue and stack guards. |
+
+Only Linux amd64 has native runtime coverage. The platform guides explain how to run the checks on other targets.
 
 ## Verification
 
@@ -184,7 +186,7 @@ Read the [runtime design](docs/DESIGN.md), [known limitations](docs/API.md#runti
 
 ## Development and contributions
 
-[Hector R.](https://github.com/hectormiguel1) designed Weave’s architecture, made the engineering decisions and guided development through review and feedback. Large language models generated the code under his direction.
+[Hector R.](https://github.com/hectormiguel1) designed Weave's architecture, made the engineering decisions and guided development through review and feedback. Large language models generated the code under his direction.
 
 We welcome human-written, AI-assisted and AI-generated contributions, including bug reports, tests, documentation and code. The [contribution guide](CONTRIBUTING.md) explains how to report a problem, run checks and submit a change.
 
