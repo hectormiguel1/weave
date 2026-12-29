@@ -12,3 +12,6 @@
 
 # Source fixture read by the Windows IOCP roundtrip (ports/windows/roundtrip.odin), not a build output.
 !/ports/windows/roundtrip/payload.bin
+
+# Local Graphify indexes, memories and reflections
+/graphify-out/
