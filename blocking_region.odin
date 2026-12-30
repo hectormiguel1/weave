@@ -58,7 +58,7 @@ leave_blocking :: proc() {
 // returns. It releases accidental leaked accounting and reports that the task
 // returned without leaving its blocking region so the scheduler can mark the
 // task invalid.
-blocking_region_finish_task :: proc() -> bool {
+@(private) blocking_region_finish_task :: proc() -> bool {
 	if !tls_blocking_region { return false }
 	leave_blocking()
 	return true

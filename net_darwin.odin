@@ -7,9 +7,9 @@ import "core:c"
 import "core:sync"
 import posix "core:sys/posix"
 
-Net_Sockaddr :: struct #raw_union { ipv4: posix.sockaddr_in, ipv6: posix.sockaddr_in6 }
+@(private) Net_Sockaddr :: struct #raw_union { ipv4: posix.sockaddr_in, ipv6: posix.sockaddr_in6 }
 
-_net_address :: proc(ep: stdnet.Endpoint) -> (Net_Sockaddr, Error) {
+@(private) _net_address :: proc(ep: stdnet.Endpoint) -> (Net_Sockaddr, Error) {
 	a: Net_Sockaddr
 	if ep.port < 0 || ep.port > 65535 { return a, .Invalid }
 	switch x in ep.address {
@@ -27,7 +27,7 @@ _net_address :: proc(ep: stdnet.Endpoint) -> (Net_Sockaddr, Error) {
 	return a, .None
 }
 
-_net_endpoint :: proc(a: Net_Sockaddr) -> stdnet.Endpoint {
+@(private) _net_endpoint :: proc(a: Net_Sockaddr) -> stdnet.Endpoint {
 	if a.ipv4.sin_family == .INET {
 		return {address = stdnet.IP4_Address(transmute([4]u8)a.ipv4.sin_addr.s_addr), port = int(a.ipv4.sin_port)}
 	}
@@ -99,7 +99,7 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	return 0, .Failed
 }
 
-_net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+@(private) _net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
 	r := _net_scope(owner) or_return
 	sync.lock(&r.mu)
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return {}, .Closed }
@@ -111,4 +111,4 @@ _net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, 
 	return _net_endpoint(a), .None
 }
 
-_net_close :: proc(owner: u64, fd: posix.FD, gen: u64) { _net_close_tracked(owner, fd, gen) }
+@(private) _net_close :: proc(owner: u64, fd: posix.FD, gen: u64) { _net_close_tracked(owner, fd, gen) }

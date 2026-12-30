@@ -6,11 +6,11 @@ package weave
 
 import "core:sys/linux"
 
-Native_Fd :: linux.Fd
+@(private) Native_Fd :: linux.Fd
 
 // pio_stream_pair returns two connected Unix stream sockets, both nonblocking and
 // close-on-exec, set atomically at creation.
-pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
+@(private) pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	fds: [2]linux.Fd
 	// SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC.
 	if linux.socketpair(.UNIX, linux.Socket_Type(1 | 0x800 | 0x80000), .UNSPECIFIED, &fds) != .NONE { return 0, 0, false }
@@ -18,7 +18,7 @@ pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 }
 
 // pio_capture_pair is pipe2 with only the read end nonblocking. Both ends are close-on-exec.
-pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
+@(private) pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	fds: [2]linux.Fd
 	if linux.pipe2(&fds, {.CLOEXEC}) != .NONE { return 0, 0, false }
 	flags, errno := linux.fcntl_getfl(fds[0], .GETFL)
@@ -30,24 +30,24 @@ pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	return fds[0], fds[1], true
 }
 
-pio_read :: proc(fd: Native_Fd, dst: []u8) -> (int, Pio_Status) {
+@(private) pio_read :: proc(fd: Native_Fd, dst: []u8) -> (int, Pio_Status) {
 	n, errno := linux.read(fd, dst)
 	if errno == .NONE { return n, .None }
 	return 0, pio_errno_status(errno)
 }
 
 // pio_send never raises SIGPIPE: a peer that has gone yields .Closed.
-pio_send :: proc(fd: Native_Fd, src: []u8) -> (int, Pio_Status) {
+@(private) pio_send :: proc(fd: Native_Fd, src: []u8) -> (int, Pio_Status) {
 	n, errno := linux.send(fd, src, {.NOSIGNAL})
 	if errno == .NONE { return n, .None }
 	if errno == .EPIPE || errno == .ECONNRESET { return 0, .Closed }
 	return 0, pio_errno_status(errno)
 }
 
-pio_shutdown_read :: proc(fd: Native_Fd) { _ = linux.shutdown(fd, .RD) }
-pio_close :: proc(fd: Native_Fd) { _ = linux.close(fd) }
+@(private) pio_shutdown_read :: proc(fd: Native_Fd) { _ = linux.shutdown(fd, .RD) }
+@(private) pio_close :: proc(fd: Native_Fd) { _ = linux.close(fd) }
 
-pio_dup :: proc(fd: Native_Fd) -> (Native_Fd, bool) {
+@(private) pio_dup :: proc(fd: Native_Fd) -> (Native_Fd, bool) {
 	d, errno := linux.dup(fd)
 	return d, errno == .NONE
 }

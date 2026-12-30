@@ -20,8 +20,8 @@ URING_MAX_OUTSTANDING :: 32
 URING_ENTER_RETRY_LIMIT :: 64
 URING_ENTER_RETRY_DELAY :: 1 * time.Millisecond
 
-Uring_Kind :: enum { Read, Write }
-Uring_Request :: struct {
+@(private) Uring_Kind :: enum { Read, Write }
+@(private) Uring_Request :: struct {
 	batch_leader, batch_left: int, // one-based slot, remaining requests on that slot
 	used, queued, submitted: bool,
 	kind: Uring_Kind,
@@ -49,14 +49,14 @@ Ring :: struct {
 	available, closing, closed: bool,
 }
 
-uring_result :: struct { count: int, error: Error }
+@(private) uring_result :: struct { count: int, error: Error }
 
 // Uring_Enter_Proc asks the kernel to consume up to to_submit prepared entries. It returns how many
 // entries the kernel accepted. On error the kernel accepted none of them. Tests replace the seam
 // `uring_enter` to inject failures.
-Uring_Enter_Proc :: proc(fd: linux.Fd, to_submit: u32) -> (accepted: u32, err: linux.Errno)
+@(private) Uring_Enter_Proc :: proc(fd: linux.Fd, to_submit: u32) -> (accepted: u32, err: linux.Errno)
 
-uring_enter_kernel :: proc(fd: linux.Fd, to_submit: u32) -> (accepted: u32, err: linux.Errno) {
+@(private) uring_enter_kernel :: proc(fd: linux.Fd, to_submit: u32) -> (accepted: u32, err: linux.Errno) {
 	n, errno := linux.io_uring_enter(fd, to_submit, 0, {}, nil)
 	if errno != nil { return 0, errno }
 	return u32(n), nil
@@ -69,11 +69,11 @@ uring_errno :: proc(err: linux.Errno) -> Error {
 	return .IO
 }
 
-uring_read_blocking :: proc(arg: struct { fd: linux.Fd, buffer: []u8, offset: i64 }) -> uring_result {
+@(private) uring_read_blocking :: proc(arg: struct { fd: linux.Fd, buffer: []u8, offset: i64 }) -> uring_result {
 	n, err := linux.pread(arg.fd, arg.buffer, arg.offset)
 	return uring_result{n, uring_errno(err)}
 }
-uring_write_blocking :: proc(arg: struct { fd: linux.Fd, buffer: []u8, offset: i64 }) -> uring_result {
+@(private) uring_write_blocking :: proc(arg: struct { fd: linux.Fd, buffer: []u8, offset: i64 }) -> uring_result {
 	n, err := linux.pwrite(arg.fd, arg.buffer, arg.offset)
 	return uring_result{n, uring_errno(err)}
 }
@@ -101,7 +101,7 @@ ring_init :: proc(r: ^Ring, entries: u32 = URING_MAX_OUTSTANDING) -> Error {
 	return .None
 }
 
-ring_wake_fd :: proc(fd: linux.Fd) {
+@(private) ring_wake_fd :: proc(fd: linux.Fd) {
 	value: u64 = 1
 	buf := (cast([^]u8)&value)[:size_of(value)]
 	_, _ = linux.write(fd, buf)
@@ -121,7 +121,7 @@ ring_wake_fd :: proc(fd: linux.Fd) {
 // ring_expire_locked fails every queued request whose deadline has passed. It runs before any entry
 // is prepared, so an expired request never reaches the kernel. Its waiter is collected here and woken
 // by the caller after r.lock is released. Accepted requests are not touched: they always drain.
-ring_expire_locked :: proc(r: ^Ring, waits: ^[URING_MAX_OUTSTANDING]Wait_Token) -> int {
+@(private) ring_expire_locked :: proc(r: ^Ring, waits: ^[URING_MAX_OUTSTANDING]Wait_Token) -> int {
 	now := deadline_now_ns()
 	n := 0
 	for &q in r.requests {
@@ -133,7 +133,7 @@ ring_expire_locked :: proc(r: ^Ring, waits: ^[URING_MAX_OUTSTANDING]Wait_Token) 
 }
 
 // ring_next_deadline_locked returns the earliest deadline among queued requests, or 0 when none has one.
-ring_next_deadline_locked :: proc(r: ^Ring) -> i64 {
+@(private) ring_next_deadline_locked :: proc(r: ^Ring) -> i64 {
 	next: i64
 	for i in 0..<len(r.requests) {
 		q := &r.requests[i]
@@ -144,7 +144,7 @@ ring_next_deadline_locked :: proc(r: ^Ring) -> i64 {
 
 // ring_poll_timeout converts the earliest queued deadline into a poll timeout in milliseconds, rounded
 // up so the sweep runs no earlier than the deadline. Zero means no queued request has a deadline.
-ring_poll_timeout :: proc(next_ns: i64) -> i32 {
+@(private) ring_poll_timeout :: proc(next_ns: i64) -> i32 {
 	if next_ns == 0 { return -1 }
 	remain := next_ns - deadline_now_ns()
 	if remain <= 0 { return 0 }
@@ -156,7 +156,7 @@ ring_poll_timeout :: proc(next_ns: i64) -> i32 {
 // ring_worker is the only thread that touches the kernel ring. Each pass fails any expired queued
 // request, prepares the rest, hands them to the kernel, and then waits for completions or the next
 // queued deadline. Nothing is marked submitted until the kernel has accepted it.
-ring_worker :: proc(r: ^Ring) {
+@(private) ring_worker :: proc(r: ^Ring) {
 	for {
 		batch: [URING_MAX_OUTSTANDING]int
 		batch_n := 0
@@ -228,7 +228,7 @@ ring_worker :: proc(r: ^Ring) {
 // kernel refuses the rest. An accepted entry becomes active. Its completion is drained by ring_reap
 // before the caller regains its buffer. A refused entry is withdrawn from the submission queue, so the
 // kernel can never run it later, and it fails. Only the caller that queued it sees that failure.
-ring_submit_batch :: proc(r: ^Ring, batch: []int) {
+@(private) ring_submit_batch :: proc(r: ^Ring, batch: []int) {
 	accepted := 0
 	stalls := 0
 	failure := Error.None
@@ -263,7 +263,7 @@ ring_submit_batch :: proc(r: ^Ring, batch: []int) {
 	}
 }
 
-enter_error :: proc(err: linux.Errno) -> Error {
+@(private) enter_error :: proc(err: linux.Errno) -> Error {
 	#partial switch err {
 	case .EAGAIN, .EBUSY: return .Busy
 	case .ENOMEM:         return .Out_Of_Memory
@@ -271,7 +271,7 @@ enter_error :: proc(err: linux.Errno) -> Error {
 	return .IO
 }
 
-ring_mark_accepted :: proc(r: ^Ring, idxs: []int) {
+@(private) ring_mark_accepted :: proc(r: ^Ring, idxs: []int) {
 	sync.lock(&r.lock)
 	for idx in idxs {
 		r.requests[idx].submitted = true
@@ -282,7 +282,7 @@ ring_mark_accepted :: proc(r: ^Ring, idxs: []int) {
 
 // ring_withdraw removes every unconsumed submission entry. The kernel consumes entries in order, so the
 // shared head marks the first entry it did not accept. Resetting the tail to it leaves nothing for the kernel to run.
-ring_withdraw :: proc(r: ^Ring) {
+@(private) ring_withdraw :: proc(r: ^Ring) {
 	sq := &r.kernel.sq
 	head := sync.atomic_load_explicit(sq.head, .Acquire)
 	sq.sqe_head = head
@@ -290,7 +290,7 @@ ring_withdraw :: proc(r: ^Ring) {
 	sync.atomic_store_explicit(sq.tail, head, .Release)
 }
 
-ring_fail_refused :: proc(r: ^Ring, idxs: []int, err: Error) {
+@(private) ring_fail_refused :: proc(r: ^Ring, idxs: []int, err: Error) {
 	waits: [URING_MAX_OUTSTANDING]Wait_Token
 	n := 0
 	sync.lock(&r.lock)
@@ -303,7 +303,7 @@ ring_fail_refused :: proc(r: ^Ring, idxs: []int, err: Error) {
 }
 
 // ring_reap copies the ready completions and delivers each accepted request's result.
-ring_reap :: proc(r: ^Ring) {
+@(private) ring_reap :: proc(r: ^Ring) {
 	cqes: [URING_MAX_OUTSTANDING]linux.IO_Uring_CQE
 	waits: [URING_MAX_OUTSTANDING]Wait_Token
 	n := uring.copy_cqes_ready(&r.kernel, cqes[:])
@@ -344,7 +344,7 @@ ring_close :: proc(r: ^Ring) {
 // no I/O), or accepted and then run to completion. A cancellation that arrives while an accepted request runs
 // is reported only after its completion, and the transferred count stands. ring_close drains queued and accepted
 // requests and then returns. Refused requests fail with the reason.
-ring_io :: proc(
+@(private) ring_io :: proc(
 	r: ^Ring, kind: Uring_Kind, fd: linux.Fd, buffer: []u8, offset: i64, explicit_deadline_ns: i64,
 ) -> (int, Error) {
 	deadline_ns := call_deadline(explicit_deadline_ns)

@@ -31,7 +31,7 @@ Trace_Record :: struct {
 }
 
 // Caller holds rt.mutex.
-trace_locked :: proc(rt: ^Runtime, slot: u32, kind: Trace_Kind) {
+@(private) trace_locked :: proc(rt: ^Runtime, slot: u32, kind: Trace_Kind) {
 	if !rt.trace_enabled { return }
 	worker := -1
 	if tls_runtime == rt { worker = tls_worker }

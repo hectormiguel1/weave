@@ -14,9 +14,9 @@ package weave
 import "core:c"
 import "core:sys/posix"
 
-Native_Fd :: posix.FD
+@(private) Native_Fd :: posix.FD
 
-pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
+@(private) pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	fds: [2]posix.FD
 	if posix.socketpair(.UNIX, .STREAM, .IP, &fds) != .OK { return 0, 0, false }
 	for fd in fds {
@@ -29,7 +29,7 @@ pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	return fds[0], fds[1], true
 }
 
-pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
+@(private) pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	fds: [2]posix.FD
 	if posix.pipe(&fds) != .OK { return 0, 0, false }
 	if !pio_set_cloexec(fds[0]) || !pio_set_cloexec(fds[1]) || !pio_set_nonblock(fds[0]) {
@@ -40,14 +40,14 @@ pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	return fds[0], fds[1], true
 }
 
-pio_read :: proc(fd: Native_Fd, dst: []u8) -> (int, Pio_Status) {
+@(private) pio_read :: proc(fd: Native_Fd, dst: []u8) -> (int, Pio_Status) {
 	n := posix.read(fd, raw_data(dst), c.size_t(len(dst)))
 	if n >= 0 { return int(n), .None }
 	return 0, pio_errno_status(posix.errno())
 }
 
 // pio_send never raises SIGPIPE: the socket was made with SO_NOSIGPIPE.
-pio_send :: proc(fd: Native_Fd, src: []u8) -> (int, Pio_Status) {
+@(private) pio_send :: proc(fd: Native_Fd, src: []u8) -> (int, Pio_Status) {
 	n := posix.send(fd, rawptr(raw_data(src)), c.size_t(len(src)), {})
 	if n >= 0 { return int(n), .None }
 	errno := posix.errno()
@@ -55,10 +55,10 @@ pio_send :: proc(fd: Native_Fd, src: []u8) -> (int, Pio_Status) {
 	return 0, pio_errno_status(errno)
 }
 
-pio_shutdown_read :: proc(fd: Native_Fd) { _ = posix.shutdown(fd, .RD) }
-pio_close :: proc(fd: Native_Fd) { _ = posix.close(fd) }
+@(private) pio_shutdown_read :: proc(fd: Native_Fd) { _ = posix.shutdown(fd, .RD) }
+@(private) pio_close :: proc(fd: Native_Fd) { _ = posix.close(fd) }
 
-pio_dup :: proc(fd: Native_Fd) -> (Native_Fd, bool) {
+@(private) pio_dup :: proc(fd: Native_Fd) -> (Native_Fd, bool) {
 	d := posix.dup(fd)
 	return d, d != -1
 }

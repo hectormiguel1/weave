@@ -53,8 +53,8 @@ fiber_mutex_unlock :: proc(m: ^Fiber_Mutex) -> Error { return semaphore_release(
 // Use the zero value, or wait_group_init, before the first wait.
 Wait_Group :: struct { mutex: sync.Mutex, count: int, waiters: Chan_Queue(Unit) }
 
-wait_group_lock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_lock(&wg.mutex) }
-wait_group_unlock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_unlock(&wg.mutex) }
+@(private) wait_group_lock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_lock(&wg.mutex) }
+@(private) wait_group_unlock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_unlock(&wg.mutex) }
 
 wait_group_init :: proc(wg: ^Wait_Group) -> Error {
 	wg^ = {}
