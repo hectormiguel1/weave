@@ -75,6 +75,7 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
     scope_child_status: Error,
     explicit_scope_drained: bool,
     scope_deadline_ns: i64,
+    fiberless: bool,
 }
 @(private) Worker :: struct {
     index: int,
@@ -170,6 +171,10 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
     t := &rt.tasks[slot]
     t.wait_result, t.wait_state = outcome, .Woken
     if timer || t.state == .Parked { trace_locked(rt, slot, .Wake) }
+    if t.fiberless && t.state == .Parked {
+        publish_terminal_locked(rt, slot, outcome)
+        return
+    }
     if t.state == .Parked {
         t.state = .Queued
         queue_push_locked(rt, slot)
@@ -346,11 +351,22 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
     return dequeue_locked(rt, &own.pinned), true
 }
 
+@(private) promise_park_locked :: proc(rt: ^Runtime, slot: u32) -> Error {
+    t := &rt.tasks[slot]
+    if deadline_expired(effective_deadline_locked(t)) { return .Deadline }
+    if t.cancelled { return .Cancelled }
+    t.scope_parent_started = true
+    _ = wait_register_locked(rt, {rt.id, slot, t.generation}, true, .Explicit) or_return
+    t.wait_state, t.state = .Parked, .Parked
+    trace_locked(rt, slot, .Park)
+    return .None
+}
+
 // A running task is permanently pinned to the worker that first dispatches it.
 @(private)
-task_submit :: proc(entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil, owner_worker: int = -1, detached_result: bool = false, direct: Direct_Entry = nil, direct_deadline: i64 = 0, ready: bool = false, ready_result: Error = .None) -> (Task_Token, Error) {
+task_submit :: proc(entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil, owner_worker: int = -1, detached_result: bool = false, direct: Direct_Entry = nil, direct_deadline: i64 = 0, ready: bool = false, ready_result: Error = .None, fiberless: bool = false) -> (Task_Token, Error) {
     rt := tls_runtime
-    if rt == nil || entry == nil { return {}, .Invalid }
+    if rt == nil || (entry == nil && !fiberless) { return {}, .Invalid }
     sync.guard(&rt.mutex)
     parent_token := current_task()
     if !task_valid_locked(rt, parent_token) { return {}, .Invalid }
@@ -391,6 +407,16 @@ task_submit :: proc(entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil
     if ready && !t.scope_parent_held {
         t.state, t.owner, t.scope_parent_started = .Running, tls_worker, true
         publish_terminal_locked(rt, slot, ready_result)
+        return tok, .None
+    }
+    if fiberless {
+        t.fiberless = true
+        if !t.scope_parent_held {
+            t.owner = tls_worker
+            if err := promise_park_locked(rt, slot); err != .None {
+                publish_terminal_locked(rt, slot, err)
+            }
+        }
         return tok, .None
     }
     if !t.scope_parent_held && (direct == nil || !direct_submit_locked(rt, slot, direct, direct_deadline)) {
@@ -740,11 +766,13 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     // A cache hit only moves a slice. Keep this common path in one
     // critical section, but always run system calls and cleanup outside it.
     when ODIN_OS != .Windows {
-        worker := &rt.workers[t.owner]
-        if len(stack) > 0 && worker.stack_count < len(worker.stack_cache) {
-            worker.stack_cache[worker.stack_count] = stack
-            worker.stack_count += 1
-            stack = nil
+        if len(stack) > 0 {
+            worker := &rt.workers[t.owner]
+            if worker.stack_count < len(worker.stack_cache) {
+                worker.stack_cache[worker.stack_count] = stack
+                worker.stack_count += 1
+                stack = nil
+            }
         }
     }
     if detached_cleanup != nil || len(stack) > 0 || (ODIN_OS == .Windows && fiber != nil) {
@@ -963,6 +991,16 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         t := &rt.tasks[slot]
         if t.state != .Queued { sync.unlock(&rt.mutex); continue }
         if t.owner < 0 { t.owner = idx }
+        if t.fiberless {
+            if t.wait_state == .Woken {
+                t.scope_parent_started = true
+                publish_terminal_locked(rt, slot, t.wait_result)
+            } else if err := promise_park_locked(rt, slot); err != .None {
+                publish_terminal_locked(rt, slot, err)
+            }
+            sync.unlock(&rt.mutex)
+            continue
+        }
         if t.fiber == nil {
             if err := prepare_task_locked(rt, slot); err != .None {
                 publish_terminal_locked(rt, slot, err)
