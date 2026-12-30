@@ -224,10 +224,16 @@ finish :: proc(token: Task_Token) -> Error {
 	}
 	result := (^Result(T))(data)
 	value, err := result.value, result.err
+	if err == .None { err = join_err }
+	when T == []Dir_Entry {
+		if err != .None {
+			free_listing(value)
+			value = nil
+		}
+	}
 	// Transfer owned buffers and sockets before freeing their launch frames.
 	when T == []byte || T == []Dir_Entry || T == TCP_Socket || T == Blob { result.value = {} }
 	if cleanup != nil { cleanup(data) }
-	if err == .None { err = join_err }
 	return value, err
 }
 
