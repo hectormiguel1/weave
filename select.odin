@@ -130,10 +130,7 @@ chan_select_block :: proc(
 			}
 		}
 		allocated, alloc_err := make([]Chan_Waiter(T), len(cases))
-		if alloc_err != nil || len(allocated) != len(cases) {
-			if len(allocated) > 0 { delete(allocated) }
-			return -1, T{}, .Out_Of_Memory
-		}
+		if alloc_err != nil { return -1, T{}, .Out_Of_Memory }
 		heap_records = allocated
 		records = heap_records
 	}

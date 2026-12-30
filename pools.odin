@@ -85,13 +85,9 @@ pool_init :: proc(p: ^Pool, workers, capacity: int) -> Error {
 		return .Out_Of_Memory
 	}
 	jobs, jobs_err := make([]Pool_Job, capacity)
-	if jobs_err != nil || len(jobs) != capacity {
-		if len(jobs) > 0 { delete(jobs) }
-		return .Out_Of_Memory
-	}
+	if jobs_err != nil { return .Out_Of_Memory }
 	threads, threads_err := make([dynamic]^thread.Thread, 0, workers)
-	if threads_err != nil || cap(threads) < workers {
-		if cap(threads) > 0 { delete(threads) }
+	if threads_err != nil {
 		delete(jobs)
 		return .Out_Of_Memory
 	}

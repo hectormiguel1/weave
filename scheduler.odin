@@ -1072,17 +1072,11 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
         return .Out_Of_Memory
     }
     tasks, tasks_err := make([]Task_Record, max_tasks)
-    if tasks_err != nil || len(tasks) != max_tasks {
-        if len(tasks) > 0 { delete(tasks) }
-        return .Out_Of_Memory
-    }
+    if tasks_err != nil { return .Out_Of_Memory }
     rt.tasks = tasks
     defer delete(rt.tasks)
     timer_heap, timer_err := make([]Timer_Entry, max_tasks)
-    if timer_err != nil || len(timer_heap) != max_tasks {
-        if len(timer_heap) > 0 { delete(timer_heap) }
-        return .Out_Of_Memory
-    }
+    if timer_err != nil { return .Out_Of_Memory }
     rt.timer_heap = timer_heap
     defer delete(rt.timer_heap)
     for i in 0..<max_tasks { rt.tasks[i].timer_index = -1 }
@@ -1093,10 +1087,7 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     total_workers := n + options.spare_workers
     if total_workers > max(int)/size_of(Worker) { return .Out_Of_Memory }
     workers_buf, workers_err := make([]Worker, total_workers)
-    if workers_err != nil || len(workers_buf) != total_workers {
-        if len(workers_buf) > 0 { delete(workers_buf) }
-        return .Out_Of_Memory
-    }
+    if workers_err != nil { return .Out_Of_Memory }
     rt.workers = workers_buf
     defer delete(rt.workers)
     rt.base_workers = n
