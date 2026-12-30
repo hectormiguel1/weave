@@ -172,7 +172,6 @@ pool_shutdown :: proc(p: ^Pool) {
 
 pool_worker :: proc(p: ^Pool) {
 	ran_job := false
-	spin_budget := i64(SCHEDULER_IDLE_SPIN_NS)
 	for {
 		sync.mutex_lock(&p.lock)
 		if ran_job && p.spin && p.count == 0 && !p.closed {
@@ -181,7 +180,7 @@ pool_worker :: proc(p: ^Pool) {
 			p.spinning += 1
 			seen := sync.atomic_load(&p.submit_seq)
 			sync.mutex_unlock(&p.lock)
-			adaptive_spin(&p.submit_seq, seen, &spin_budget)
+			_ = scheduler_idle_spin(&p.submit_seq, seen)
 			sync.mutex_lock(&p.lock)
 			p.spinning -= 1
 		}

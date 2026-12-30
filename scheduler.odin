@@ -606,7 +606,6 @@ wait_park_status :: proc(w: Wait_Token, interruptible: bool = true) -> (result: 
 // microseconds before it sleeps. It is a little longer than a futex sleep and wake round trip,
 // and it is the most CPU time one idle transition can spend.
 SCHEDULER_IDLE_SPIN_NS :: 20_000
-SCHEDULER_ADAPTIVE_SPIN :: #config(WEAVE_ADAPTIVE_SPIN, false)
 SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
 
 // scheduler_idle_spin returns when `seq` no longer holds `seen` or the spin budget is used up.
@@ -620,20 +619,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
             sync.cpu_relax()
         }
         if i64(time.tick_since(start)) >= budget { return false }
-    }
-}
-
-// Per-thread feedback keeps repeated long jobs from paying a full spin
-// on both ends while retaining the short-job fast path for bursts.
-@(private) adaptive_spin :: proc(seq: ^u64, seen: u64, budget: ^i64) {
-    when !SCHEDULER_ADAPTIVE_SPIN {
-        _ = scheduler_idle_spin(seq,seen)
-        return
-    }
-    if scheduler_idle_spin(seq,seen,budget^) {
-        budget^ = min(i64(SCHEDULER_IDLE_SPIN_NS),budget^+4_000)
-    } else {
-        budget^ = max(i64(2_000),budget^/2)
     }
 }
 
@@ -906,8 +891,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     idx := th.user_index
     worker := &rt.workers[idx]
     tls_runtime, tls_worker = rt, idx
-    when CACHE_FRAMES { frame_cache.active = true }
-    defer { when CACHE_FRAMES { frame_cache_flush() } }
     tls_task, tls_generation = 0, 0
     context = runtime.default_context()
     context.logger = rt.logger
@@ -929,7 +912,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         }
     }
     spun := false
-    spin_budget := i64(SCHEDULER_IDLE_SPIN_NS)
     for {
         sync.lock(&rt.mutex)
         if rt.live == 0 { rt.stopping = true }
@@ -956,7 +938,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
                 spun = true
                 seen := sync.atomic_load(&worker.wake_seq)
                 sync.unlock(&rt.mutex)
-                adaptive_spin(&worker.wake_seq, seen, &spin_budget)
+                _ = scheduler_idle_spin(&worker.wake_seq, seen)
                 continue
             }
             earliest: i64 = 0

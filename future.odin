@@ -87,7 +87,6 @@ Frame1_Status :: struct($A: typeid) { result: Result(Unit), arg: A, fn: proc(A) 
 	return Future(T){ops = future_ops(T), ready_error = err, failed = true}
 }
 
-// Large and custom frames bypass the worker cache.
 frame_free :: proc(data: rawptr) {
 	free(data, runtime.heap_allocator())
 }
@@ -100,9 +99,9 @@ alloc_frame :: proc($F: typeid) -> (^F, bool) {
 // launch submits a frame. On admission failure it frees the frame here, so the
 // caller never has to clean up a frame that was not accepted.
 launch :: proc($T: typeid, frame: ^$F, entry: Task_Entry) -> Future(T) {
-	token, err := task_submit(entry, frame, task_frame_cleanup(F))
+	token, err := task_submit(entry, frame, frame_free)
 	if err != .None {
-		task_frame_cleanup(F)(frame)
+		frame_free(frame)
 		return future_launch_failed(T, err)
 	}
 	return Future(T){ops = future_ops(T), token = token}
@@ -123,7 +122,7 @@ entry0_status :: proc(data: rawptr) -> Error {
 // never needs a temporary on the launching fiber's stack.
 @(private) call_frame :: proc($F: typeid, fn: $Fn, arg: $A) -> (^F, Error) {
 	if fn == nil { return nil, .Invalid }
-	frame, ok := task_frame(F)
+	frame, ok := alloc_frame(F)
 	if !ok { return nil, .Out_Of_Memory }
 	frame.fn = fn
 	when intrinsics.type_has_field(F, "arg") { frame.arg = arg }
@@ -352,7 +351,7 @@ spawn1_void :: proc(fn: proc($A), arg: A) -> Error { return spawn_call(Frame1_Vo
 spawn1_status :: proc(fn: proc($A) -> Error, arg: A) -> Error { return spawn_call(Frame1_Status(A), fn, arg) }
 
 spawn_submit :: proc(frame: ^$F, entry: Task_Entry) -> Error {
-	_, err := task_submit(entry, frame, task_frame_cleanup(F), detached_result = true)
-	if err != .None { task_frame_cleanup(F)(frame); scope_record_admission_error(err) }
+	_, err := task_submit(entry, frame, frame_free, detached_result = true)
+	if err != .None { frame_free(frame); scope_record_admission_error(err) }
 	return err
 }
