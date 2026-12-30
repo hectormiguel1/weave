@@ -359,8 +359,10 @@ ring_io :: proc(
 		arg := struct { fd: linux.Fd, buffer: []u8, offset: i64 }{fd, buffer, offset}
 		result: uring_result
 		err: Error
-		if kind == .Read { result, err = blocking_until(uring_read_blocking, arg, deadline_ns) }
-		else { result, err = blocking_until(uring_write_blocking, arg, deadline_ns) }
+		ran: bool
+		if kind == .Read { result, err, ran = blocking_until_outcome(uring_read_blocking, arg, deadline_ns) }
+		else { result, err, ran = blocking_until_outcome(uring_write_blocking, arg, deadline_ns) }
+		if !ran { return -1, err }
 		if result.error != .None { return result.count, result.error }
 		if err != .None { return result.count, err }
 		return result.count, .None
