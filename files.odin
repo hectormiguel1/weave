@@ -213,8 +213,6 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 	return data, adopt_err
 }
 
-// ---- Internal: operation gate -------------------------------------------------
-
 // Claims the file for one operation. Pair every successful call with file_end_op.
 @(private) file_begin_op :: proc(f: ^File) -> Error {
 	if f == nil { return .Invalid }
@@ -283,7 +281,6 @@ file_transfer :: proc(
 	return res
 }
 
-// ---- Internal: blocking jobs ---------------------------------------------------
 // Each job runs on a worker thread. It receives and returns plain values and never
 // touches a task's context allocator or temporary storage.
 
@@ -334,8 +331,6 @@ file_transfer :: proc(
 		err   = map_os_error(err),
 	}
 }
-
-// ---- Internal: error mapping -----------------------------------------------------
 
 // Maps an os error onto weave's Error. Names with no direct equivalent fall back to .IO.
 @(private) map_os_error :: proc(err: os.Error) -> Error {

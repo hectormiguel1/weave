@@ -20,40 +20,24 @@ Read_Range :: struct { path: string, dst: []byte, offset: i64 }
 
 @(private) Batch_Read_Outcome :: struct { completed: int, err: Error }
 
-// read_files_at performs a batch of positional reads in request order and stores request i's result in
-// results[i]. It returns how many requests were processed, and an aggregate error for the batch.
+// read_files_at runs a batch of positional reads in request order, storing request i's result in
+// results[i], and returns the processed count with an aggregate error.
 //
-// Result semantics:
-//   - completed is the length of the processed prefix. Those requests were each invoked, or refused as
-//     invalid, and their results are written. Requests at index >= completed are not touched. The results
-//     slice is written only in that prefix.
-//   - An errored request still counts toward completed. Its error is in results[i].err, and its progress
-//     is in results[i].n. The aggregate err never reports a per-request failure.
-//   - The aggregate err describes only dispatch and timing: .Invalid (bad arguments), .Unsupported (partial FS),
-//     .No_Scope (called outside a task, with work to do), .Cancelled, .Deadline, or a pool error such as
-//     .Closed or .Capacity. It is .None when every request was processed.
-//   - A request whose offset is negative gets .Invalid in its result, and it is never dispatched. Every other
-//     request, including one with an empty path, goes to the backend in order, which owns its own errors.
+// completed is the processed-prefix length: only results[:completed] is written, each invoked or
+// refused as invalid. An errored request still counts; its error and progress sit in results[i],
+// never in the aggregate err. The aggregate covers only dispatch and timing: .Invalid, .Unsupported,
+// .No_Scope (outside a task with work to do), .Cancelled, .Deadline, or a pool error; .None means all
+// ran. A negative offset yields .Invalid without dispatch; every other request, empty path included,
+// runs in order under backend-owned errors. An empty batch returns (0, .None) with no pool trip.
 //
-// Dispatch and cancellation:
-//   - A zero-length request list does nothing and returns (0, .None). It takes no pool trip.
-//   - Custom callbacks (fs.read_at != nil): the whole batch runs in one pool trip on a blocking worker.
-//     Requests run in order on that worker. Before each request the worker checks the caller's current
-//     cancel flag, the caller's current effective deadline (its own or the one it inherited), and the explicit
-//     deadline_ns. A cancel or deadline is seen only between callbacks. A callback that has started is
-//     never interrupted, so a cancel or deadline that arrives during a call takes effect after that call
-//     returns. A batch that is still queued when its deadline passes is skipped as a whole, and completed is 0.
-//   - Native reads use one pool trip for the batch, with an independent open and close per path.
-//     With io_uring enabled, retain the staged path to submit eligible reads to the ring.
-//     Interruptions during a native request keep its progress and stop the batch.
-//   - A FS with any field set but read_at nil is rejected with .Unsupported before anything runs. A missing
-//     read_at never falls back to the host.
+// One pool trip serves the batch. Custom callbacks run in order on one blocking worker, which checks
+// the caller's cancel flag and effective deadline (own or inherited) between callbacks only: a started
+// callback runs to completion, and an already-expired queued batch skips whole with completed 0.
+// Native reads open and close per path (ring-staged when io_uring is on), keeping progress and
+// stopping the batch on interruption. Fields set with read_at nil is .Unsupported; never host fallback.
 //
-// Rules for custom callbacks: a callback runs on a blocking pool worker with no task context. It must not
-// call any weave blocking, file, or pool operation, because that would nest a pool trip inside the worker
-// and can deadlock. It must not wait on another task. It is a plain synchronous function.
-//
-// deadline_ns is an absolute deadline on the deadline_now_ns clock. 0 means none.
+// A callback runs on a blocking worker with no task context: no weave blocking/file/pool calls and no
+// waiting on tasks, or it can deadlock. deadline_ns is absolute on deadline_now_ns; 0 is none.
 read_files_at :: proc(
 	requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0,
 ) -> (completed: int, err: Error) {
