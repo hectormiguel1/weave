@@ -6,6 +6,10 @@ Every agent, coordinator and reviewer. Use Caveman Ultra for replies, progress a
 
 Keep diffs small, complete and readable. No code golf. Preserve required tests, ownership rules and public documentation. Pass this rule to every delegate.
 
+## Pull requests
+
+Start feature, fix, documentation and version bump branches from `origin/next`. Open their PRs against `next`. Only release PRs go from `next` to `main`. Never push directly to either protected branch. See [Releases](CONTRIBUTING.md#releases).
+
 ## Graphify
 
 Before coding, work from this checkout's root. This applies to coordinators and delegated agents.
