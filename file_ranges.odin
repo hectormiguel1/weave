@@ -54,13 +54,12 @@ file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadlin
 			}
 		}
 	}
-	res, ran, err := pool_run(.Blocking, file_ranges_job, job, true, deadline)
+	pool_job :: proc(j: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(j, nil) }
+	res, ran, err := pool_run(.Blocking, pool_job, job, true, deadline)
 	if !ran { return 0, err }
 	if res.err != .None { return res.completed, res.err }
 	return res.completed, err
 }
-
-@(private) file_ranges_job :: proc(job: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(job, nil) }
 
 @(private) file_ranges_loop :: proc(job: File_Ranges_Job, ring: ^Pools_Ring_State) -> Batch_Read_Outcome {
 	for req, i in job.ranges {

@@ -164,7 +164,7 @@ fs_read_file_with :: proc(path: string, fs: FS, deadline_ns: i64, dst, scratch: 
 	if a.req.offset < 0 { return {err = .Invalid} }
 	if fs_is_native(a.fs) {
 		job := Batch_Read_Job{rt = a.rt, slot = a.slot, deadline_ns = a.deadline}
-		if stop := batch_read_worker_stop(job); stop != .None { return {err = stop} }
+		if stop := io_worker_stop(job.rt, job.slot, job.deadline_ns); stop != .None { return {err = stop} }
 		return batch_read_native(job, a.req)
 	}
 	if a.fs.read_at == nil { return {err = .Unsupported} }

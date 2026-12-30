@@ -65,12 +65,9 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 		out := batch_read(job, true)
 		return out.completed, out.err
 	}
-	out, _, gate := pool_run(.Blocking, batch_read_pool_job, job, true, deadline_ns, true)
+	pool_job :: proc(j: Batch_Read_Job) -> Batch_Read_Outcome { return batch_read(j, false) }
+	out, _, gate := pool_run(.Blocking, pool_job, job, true, deadline_ns, true)
 	return out.completed, out.err != .None ? out.err : gate
-}
-
-@(private) batch_read_pool_job :: proc(job: Batch_Read_Job) -> Batch_Read_Outcome {
-	return batch_read(job, false)
 }
 
 // Only native interruptions stop a batch. A provider owns its per-request
@@ -78,7 +75,7 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 @(private) batch_read :: proc(job: Batch_Read_Job, $ring: bool) -> Batch_Read_Outcome {
 	native := fs_is_native(job.fs)
 	for req, i in job.requests {
-		if stop := batch_read_worker_stop(job); stop != .None { return {i, stop} }
+		if stop := io_worker_stop(job.rt, job.slot, job.deadline_ns); stop != .None { return {i, stop} }
 		t: Transfer
 		if req.offset < 0 {
 			t.err = .Invalid
@@ -95,20 +92,16 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 	return {len(job.requests), .None}
 }
 
-@(private) batch_read_worker_stop :: proc(job: Batch_Read_Job) -> Error {
-	return io_worker_stop(job.rt, job.slot, job.deadline_ns)
-}
-
 // Resolve each path independently so a change of file between reads remains
 // visible. Keep the handle on this worker, including on EOF and cancellation.
 @(private) batch_read_native :: proc(job: Batch_Read_Job, req: Read_Range) -> (t: Transfer) {
 	opened := open_job({path = req.path, flags = {.Read}, perm = os.Permissions_Default_File})
 	if opened.value == nil { return {err = opened.err} }
 	t.err = opened.err
-	if t.err == .None { t.err = batch_read_worker_stop(job) }
+	if t.err == .None { t.err = io_worker_stop(job.rt, job.slot, job.deadline_ns) }
 	if t.err == .None && len(req.dst) > 0 {
 		t = transfer_job({handle = opened.value, p = req.dst, offset = req.offset, positional = true})
-		if t.err == .None { t.err = batch_read_worker_stop(job) }
+		if t.err == .None { t.err = io_worker_stop(job.rt, job.slot, job.deadline_ns) }
 	}
 	cerr := close_job(opened.value)
 	if t.err == .None { t.err = cerr }

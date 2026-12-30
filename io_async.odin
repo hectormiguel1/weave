@@ -96,7 +96,7 @@ async_read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS 
 		if !fs_is_native(a.fs) && a.fs.read_at==nil {return 0,.Unsupported}
 		job := a
 		job.rt, job.slot, job.deadline_ns = rt,slot,d
-		r := batch_read_pool_job(job)
+		r := batch_read(job, false)
 		return r.completed,r.err
 	}, batch_fallback, use_pool = !fs_is_native(fs) || !whole_file_ring_enabled())
 }
