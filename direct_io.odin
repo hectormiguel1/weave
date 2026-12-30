@@ -89,16 +89,7 @@ owned_async :: proc(
 	cleanup := proc(p: rawptr) {
 		f := (^Frame)(p)
 		if f.retire != nil {f.retire(f.arg)}
-		// take_result clears transferred values before calling cleanup.
-		when T == []byte {
-			release_unclaimed_bytes(f.result.value)
-		} else when T == Blob {
-			blob_release(f.result.value)
-		} else when T == []Dir_Entry {
-			free_listing(f.result.value)
-		} else when T == TCP_Socket {
-			if f.result.value.generation != 0 { close(f.result.value) }
-		}
+		release_result(f.result.value)
 		frame_free(p)
 	}
 	frame.arg, frame.deadline = arg, deadline

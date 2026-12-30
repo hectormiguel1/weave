@@ -200,6 +200,18 @@ finish :: proc(token: Task_Token) -> Error {
 	return join_err
 }
 
+@(private) release_result :: proc(value: $T) {
+	when T == []byte {
+		release_unclaimed_bytes(value)
+	} else when T == Blob {
+		blob_release(value)
+	} else when T == []Dir_Entry {
+		free_listing(value)
+	} else when T == TCP_Socket {
+		if value.generation != 0 { close(value) }
+	}
+}
+
 // Once detached from its slot the frame is private to the consumer. Copy
 // potentially large payloads and run cleanup without holding the scheduler lock.
 @(private) take_result :: proc($T: typeid, data: rawptr, cleanup: Task_Cleanup, join_err: Error) -> (T, Error) {

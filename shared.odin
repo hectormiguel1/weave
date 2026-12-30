@@ -148,7 +148,7 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
 	}
 	cleanup := proc(data: rawptr) {
 		a := (^Continuation(A, B, C, F))(data)
-		when B == Blob {blob_release(a.result.value)}
+		when B == Blob {release_result(a.result.value)}
 		shared_release(a.input)
 		frame_free(data)
 	}
