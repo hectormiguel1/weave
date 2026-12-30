@@ -92,8 +92,10 @@ ring_init :: proc(r: ^Ring, entries: u32 = URING_MAX_OUTSTANDING) -> Error {
 	r.available = true
 	r.worker = thread.create_and_start_with_poly_data(r, ring_worker, name = "weave-uring")
 	if r.worker == nil {
-		linux.close(r.notify); r.notify = -1
-		uring.destroy(&r.kernel); r.available = false
+		linux.close(r.notify)
+		r.notify = -1
+		uring.destroy(&r.kernel)
+		r.available = false
 		return .Out_Of_Memory
 	}
 	return .None

@@ -27,7 +27,7 @@ before `resolve` returns.
 
 Errors: .Invalid for a malformed name or port, .IO when the lookup fails or no address exists,
 .Out_Of_Memory on allocation failure, and blocking errors as reported by `blocking`. Use resolve_until
-to bound the wait by an absolute deadline; see its notes on .Deadline.
+to bound the wait by an absolute deadline. See its notes on .Deadline.
 */
 resolve :: proc(hostname_and_maybe_port: string) -> (Resolved_Addresses, Error) {
 	return resolve_until(hostname_and_maybe_port, 0)

@@ -58,7 +58,9 @@ Net_Entry :: struct #align(64) {
 	r.wake = wake_fd
 	wev := linux.EPoll_Event{events = {.IN}, data = {u64 = 0}}
 	if linux.epoll_ctl(r.epoll, .ADD, r.wake, &wev) != .NONE {
-		linux.close(r.wake); linux.close(r.epoll); return .IO
+		linux.close(r.wake)
+		linux.close(r.epoll)
+		return .IO
 	}
 	return .None
 }
@@ -353,7 +355,8 @@ _net_close :: proc(owner: u64, fd: linux.Fd, gen: u64) {
 }
 
 _net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner); if serr != .None { return {}, serr }
+	r, serr := _net_scope(owner)
+	if serr != .None { return {}, serr }
 	e := _net_pin(r, fd, gen)
 	if e == nil { return {}, .Closed }
 	a: linux.Sock_Addr_Any

@@ -23,7 +23,9 @@ pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	if linux.pipe2(&fds, {.CLOEXEC}) != .NONE { return 0, 0, false }
 	flags, errno := linux.fcntl_getfl(fds[0], .GETFL)
 	if errno != .NONE || linux.fcntl_setfl(fds[0], .SETFL, flags + {.NONBLOCK}) != .NONE {
-		_ = linux.close(fds[0]); _ = linux.close(fds[1]); return 0, 0, false
+		_ = linux.close(fds[0])
+		_ = linux.close(fds[1])
+		return 0, 0, false
 	}
 	return fds[0], fds[1], true
 }

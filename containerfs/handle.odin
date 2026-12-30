@@ -34,7 +34,12 @@ open_lease :: proc(lease: w.Byte_Lease) -> w.Open_File {
 	return {data = lease.user, read = proc(p: rawptr, buf: []byte, offset: i64) -> w.Transfer {
 			if len(buf) == 0 { return {} }
 			return read_view_at((^View)(p)^, buf, offset)
-		}, close = proc(p: rawptr) -> w.Error {view_drop(p, nil);return .None}}
+		},
+		close = proc(p: rawptr) -> w.Error {
+			view_drop(p, nil)
+			return .None
+		},
+	}
 }
 
 catalog_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (w.Open_File, w.Error) {
@@ -59,7 +64,10 @@ tree_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (w.Open_File, w
 	defer if !succeeded {unpin(c)}
 	h, ae := new(Edit_Handle)
 	if ae != nil {return {}, .Out_Of_Memory}
-	defer if !succeeded {delete(h.path);free(h)}
+	defer if !succeeded {
+		delete(h.path)
+		free(h)
+	}
 	h.c = c
 	h.path, ae = strings.clone(path)
 	if ae != nil {return {}, .Out_Of_Memory}

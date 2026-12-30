@@ -43,7 +43,8 @@ dispatcher_init :: proc(d: ^Dispatcher, capacity: int, wake: Dispatcher_Wake = n
 // Binds pumping to the calling OS thread. Pumping requires attachment. Closing does not, and attaching after close returns .Closed.
 dispatcher_attach :: proc(d: ^Dispatcher) -> Error {
 	if d == nil { return .Invalid }
-	dispatcher_lock(d); defer dispatcher_unlock(d)
+	dispatcher_lock(d)
+	defer dispatcher_unlock(d)
 	if err := dispatcher_storage_error(d); err != .None { return err }
 	if d.attached { return .Busy }
 	d.owner_thread = sync.current_thread_id()
@@ -110,7 +111,8 @@ dispatcher_pop_locked :: #force_inline proc(d: ^Dispatcher) -> Dispatcher_Item {
 // Reserves a slot so close and destroy cannot race with publish. Pair each
 // reservation with exactly one publish or unreserve.
 @(private) dispatcher_reserve :: proc(d: ^Dispatcher) -> Error {
-	dispatcher_lock(d); defer dispatcher_unlock(d)
+	dispatcher_lock(d)
+	defer dispatcher_unlock(d)
 	if err := dispatcher_storage_error(d); err != .None { return err }
 	if d.count+d.reserved == len(d.items) { return .Capacity }
 	d.reserved += 1

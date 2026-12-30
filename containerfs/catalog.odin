@@ -109,7 +109,10 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 		c.records = records
 		publish_mount(c, context.allocator, .Archive)
 	}
-	defer if i < 0 && !published { _ = unmount(c); free(c) }
+	defer if i < 0 && !published {
+		_ = unmount(c)
+		free(c)
+	}
 	_ = open_tree(c, true) or_return
 	defer close_tree(c, true)
 	idx, ok := lookup(&c.tree, path, .Archive)
@@ -169,7 +172,10 @@ catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
 resolve_source :: proc(t: ^Catalog, path: string, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
 	catalog_read(t) or_return
 	defer sync.atomic_sub(&t.access, 1)
-	defer if err != .None { drop_blob(blob); blob = nil }
+	defer if err != .None {
+		drop_blob(blob)
+		blob = nil
+	}
 	best: Source
 	for src in t.sources {
 		if !wins(src, best) { continue }

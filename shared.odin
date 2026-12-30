@@ -42,7 +42,10 @@ shared :: proc(f: Future($T)) -> (s: Shared_Future(T)) {
 	t := &rt.tasks[f.token.slot]
 	if t.parent != current_task() ||
 	   t.completion != nil ||
-	   t.shared_result != nil {s.err = .Invalid_Future;return}
+	   t.shared_result != nil {
+		s.err = .Invalid_Future
+		return
+	}
 	p.token, p.frame, p.cleanup, p.refs = f.token, t.data, t.cleanup, 2
 	t.shared_result, t.observed = p, true
 	if t.state == .Complete {shared_publish_locked(rt, t)}

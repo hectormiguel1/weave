@@ -141,7 +141,8 @@ register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback
 	if s == nil || d == nil || callback == nil || batch <= 0 { return .Invalid }
 	c := &s.channel
 	{
-		chan_lock(c); defer chan_unlock(c)
+		chan_lock(c)
+		defer chan_unlock(c)
 		listener_status(s) or_return
 		dispatcher_reserve(d) or_return
 	}
@@ -152,9 +153,11 @@ register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback
 	b.allocator, b.capture, b.callback = d.allocator, capture, callback
 	defer if err != .None { dispatcher_completion_free(b) }
 	{
-		chan_lock(c); defer chan_unlock(c)
+		chan_lock(c)
+		defer chan_unlock(c)
 		listener_status(s) or_return
-		dispatcher_lock(d); defer dispatcher_unlock(d)
+		dispatcher_lock(d)
+		defer dispatcher_unlock(d)
 		d.listeners += 1
 		s.listener = {
 			dispatcher = d, user = b, batch = batch,

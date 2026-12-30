@@ -52,7 +52,8 @@ Pipe_Writer :: struct { handle: win.HANDLE, open: bool }
 	}
 	// The client already connected, so this returns at once with ERROR_PIPE_CONNECTED.
 	if !win.ConnectNamedPipe(server, nil) && win.GetLastError() != win.ERROR_PIPE_CONNECTED {
-		_ = win.CloseHandle(client); _ = win.CloseHandle(server)
+		_ = win.CloseHandle(client)
+		_ = win.CloseHandle(server)
 		return nil, nil, .IO
 	}
 	return server, client, .None
@@ -194,7 +195,8 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 	read, write: win.HANDLE
 	if !win.CreatePipe(&read, &write, &sa, PIPE_BUFFER_BYTES) { return {}, {}, .IO }
 	if !win.SetHandleInformation(read, win.HANDLE_FLAG_INHERIT, 0) {
-		_ = win.CloseHandle(read); _ = win.CloseHandle(write)
+		_ = win.CloseHandle(read)
+		_ = win.CloseHandle(write)
 		return {}, {}, .IO
 	}
 	return Pipe_Reader{handle=read, open=true}, Pipe_Writer{write, true}, .None

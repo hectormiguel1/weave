@@ -12,7 +12,7 @@ closes it, the same as `close(s^)`. `io.destroy` does nothing.
 
 Mapping: weave errors with no io.Error equivalent (for example .Busy, .Cancelled, .Deadline)
 become io.Error.Unknown. Call the socket API directly when the exact cause matters. Flush is a
-no-op because sockets are unbuffered. The stream has no deadline; use recv/send_all directly
+no-op because sockets are unbuffered. The stream has no deadline, so use recv/send_all directly
 with a deadline_ns for bounded waits.
 */
 tcp_stream :: proc(s: ^TCP_Socket) -> io.Stream {
