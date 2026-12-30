@@ -30,14 +30,16 @@ capture_bound_app :: proc(args: Capture_Run) -> w.Error {
 	return w.capture(id, Capture_On{model = args.model})->then_on(args.d, capture_callback)
 }
 
+capture_scale :: proc(c: Capture_State, v: int) -> (string, w.Error) {
+	if v * c.scale != 42 { return "wrong", .Invalid }
+	return "scaled", .None
+}
 capture_unit :: proc(c: int, _: w.Unit) -> (int, w.Error) { return c, .None }
 
 @(test)
 capture_then_type_change_and_unit :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.run(proc() -> w.Error {
-		r := w.then(w.ready_future(14), Capture_State{3}, proc(c: Capture_State, v: int) -> (string, w.Error) {
-			return "scaled" if v * c.scale == 42 else "wrong", .None if v * c.scale == 42 else .Invalid
-		})->await() or_return
+		r := w.then(w.ready_future(14), Capture_State{3}, capture_scale)->await() or_return
 		u := w.then(w.ready_future(w.Unit{}), 19, capture_unit)->await() or_return
 		return .None if r == "scaled" && u == 19 else .Invalid
 	}), w.Error.None)
