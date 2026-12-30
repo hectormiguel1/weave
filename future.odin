@@ -191,13 +191,11 @@ async :: proc{async0_value, async0_error, async0_void, async1_value, async1_erro
 owned_data :: proc(token: Task_Token) -> (rawptr, Error) { return task_data(token) }
 
 // finish joins a validated child without interruption and releases its frame
-// exactly once. The frame is released only when the join completed (joined is
-// true), so a join that did not finish never frees a live frame.
+// exactly once. The frame is released only when the join completed, so a join
+// that did not finish never frees a live frame.
 finish :: proc(token: Task_Token) -> Error {
-	join_err, joined := task_join_internal(token, false, true)
-	if !joined { return join_err }
-	_ = task_release(token)
-	return join_err
+	_, err, _ := future_consume(Future(Unit){token = token}, false, false, 0, take_value = false)
+	return err
 }
 
 @(private) release_result :: proc(value: $T) {
@@ -214,7 +212,13 @@ finish :: proc(token: Task_Token) -> Error {
 
 // Once detached from its slot the frame is private to the consumer. Copy
 // potentially large payloads and run cleanup without holding the scheduler lock.
-@(private) take_result :: proc($T: typeid, data: rawptr, cleanup: Task_Cleanup, join_err: Error) -> (T, Error) {
+@(private) take_result :: proc(
+	$T: typeid, data: rawptr, cleanup: Task_Cleanup, join_err: Error, take_value := true,
+) -> (T, Error) {
+	if !take_value {
+		if cleanup != nil { cleanup(data) }
+		return T{}, join_err
+	}
 	result := (^Result(T))(data)
 	value, err := result.value, result.err
 	// Transfer owned buffers and sockets before freeing their launch frames.
@@ -272,7 +276,9 @@ try_await :: proc(f: Future($T)) -> (value: T, err: Error, completed: bool) {
 // observe the result and release the slot in a single critical section.
 // A pending child stays owned by this task while the join parks.
 @(private)
-future_consume :: proc(f: Future($T), poll, interruptible: bool, deadline_ns: i64) -> (value: T, err: Error, completed: bool) {
+future_consume :: proc(
+	f: Future($T), poll, interruptible: bool, deadline_ns: i64, take_value := true,
+) -> (value: T, err: Error, completed: bool) {
 	if f.failed { return T{}, f.ready_error, false }
 	if blocking_region_active() { return T{}, .Invalid, false }
 	rt := tls_runtime
@@ -290,7 +296,7 @@ future_consume :: proc(f: Future($T), poll, interruptible: bool, deadline_ns: i6
 		err = t.result
 		cleanup, data = task_release_locked(rt, f.token.slot)
 	}
-	value, err = take_result(T, data, cleanup, err)
+	value, err = take_result(T, data, cleanup, err, take_value)
 	return value, err, true
 }
 
@@ -339,7 +345,8 @@ cancel_and_join :: proc(f: Future($T)) -> Error {
 	if f.failed { return f.ready_error }
 	if blocking_region_active() { return .Invalid }
 	cancel(f) or_return
-	return finish(f.token)
+	_, err, _ := future_consume(f, false, false, 0, take_value = false)
+	return err
 }
 
 // spawn takes a result-free child. Its token is not returned, so the scheduler
