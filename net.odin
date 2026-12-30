@@ -251,10 +251,12 @@ _net_address :: proc(ep: stdnet.Endpoint) -> (linux.Sock_Addr_Any, Error) {
 	switch x in ep.address {
 	case stdnet.IP4_Address:
 		a.ipv4 = linux.Sock_Addr_In{sin_family=.INET, sin_port=u16be(ep.port), sin_addr=([4]u8)(x)}
+		return a, .None
 	case stdnet.IP6_Address:
 		a.ipv6 = linux.Sock_Addr_In6{sin6_family=.INET6, sin6_port=u16be(ep.port), sin6_addr=transmute([16]u8)x}
+		return a, .None
 	}
-	return a, .None
+	return a, .Invalid
 }
 
 _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {

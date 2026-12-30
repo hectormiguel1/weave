@@ -18,13 +18,15 @@ _net_address :: proc(ep: stdnet.Endpoint) -> (Net_Sockaddr, Error) {
 			sin_len = u8(size_of(posix.sockaddr_in)), sin_family = .INET,
 			sin_port = u16be(u16(ep.port)), sin_addr = posix.in_addr{ s_addr = transmute(u32be)x },
 		}
+		return a, .None
 	case stdnet.IP6_Address:
 		a.ipv6 = posix.sockaddr_in6{
 			sin6_len = u8(size_of(posix.sockaddr_in6)), sin6_family = .INET6,
 			sin6_port = u16be(u16(ep.port)), sin6_addr = transmute(posix.in6_addr)x,
 		}
+		return a, .None
 	}
-	return a, .None
+	return a, .Invalid
 }
 
 _net_endpoint :: proc(a: Net_Sockaddr) -> stdnet.Endpoint {

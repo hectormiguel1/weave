@@ -168,6 +168,33 @@ net_tcp_loopback_delayed_client :: proc(t: ^testing.T) {
 }
 
 @(test)
+net_tcp_rejects_missing_address :: proc(t: ^testing.T) {
+	_, missing_err := _net_address({})
+	testing.expect_value(t, missing_err, Error.Invalid)
+	_, ip4_err := _net_address(net_loopback_endpoint())
+	testing.expect_value(t, ip4_err, Error.None)
+	_, ip6_err := _net_address(stdnet.Endpoint{address = stdnet.IP6_Loopback, port = 0})
+	testing.expect_value(t, ip6_err, Error.None)
+
+	errs: [2]Error
+	err := run_with_data(proc(out: ^[2]Error) -> Error {
+		listener, listen_err := listen_tcp({})
+		if listen_err == .None {
+			close(listener)
+		}
+		client, dial_err := dial_tcp({})
+		if dial_err == .None {
+			close(client)
+		}
+		out^ = {listen_err, dial_err}
+		return .None
+	}, &errs, Options{workers = 1, max_tasks = 8})
+	testing.expect_value(t, err, Error.None)
+	testing.expect_value(t, errs[0], Error.Invalid)
+	testing.expect_value(t, errs[1], Error.Invalid)
+}
+
+@(test)
 net_tcp_cancel_and_close_during_wait :: proc(t: ^testing.T) {
 	err := run(proc() -> Error {
 		listener, listen_err := listen_tcp(net_loopback_endpoint())
