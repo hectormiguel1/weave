@@ -5,8 +5,7 @@ import "core:mem"
 import "core:os"
 import "core:testing"
 
-// Focused tests for the two-trip whole-file read in files_whole.odin. They compare it with the staged
-// path, check ownership and error mapping, and check that no descriptor is left behind.
+// Compare heap and staged reads, including ownership, errors and descriptor cleanup.
 
 @(private)
 test_whole_in_dir :: proc(t: ^testing.T, $body: proc(dir: string) -> Error, loc := #caller_location) {
@@ -45,7 +44,7 @@ whole_matches_staged_body :: proc(dir: string) -> Error {
 		if string(got) != string(want) {
 			delete(got)
 			delete(want)
-			return whole_fail("two-trip result differs from staged")
+			return whole_fail("heap result differs from staged")
 		}
 		delete(got)
 		delete(want)

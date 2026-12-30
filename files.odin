@@ -198,14 +198,13 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 		// io_uring is enabled explicitly: keep the staged shape so positional reads still use the ring.
 		return read_entire_file_staged(path, deadline)
 	}
-	if context.allocator == runtime.heap_allocator() {
-		job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
-		result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
-		if !ran { return nil, err }
-		if result.err != .None { return result.value, result.err }
-		return result.value, err
-	}
-	return read_entire_file_two_trip(path, deadline)
+	job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
+	result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
+	if !ran { return nil, err }
+	data, adopt_err := fs_adopt(result.value, runtime.heap_allocator(), context.allocator)
+	if result.err != .None { return data, result.err }
+	if err != .None { return data, err }
+	return data, adopt_err
 }
 
 // ---- Internal: operation gate -------------------------------------------------
