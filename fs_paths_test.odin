@@ -109,3 +109,88 @@ generic_borrowed_listing_survives_error :: proc(t: ^testing.T) {
 	err := batch_test_run(borrowed_listing_app)
 	testing.expect_value(t, err, Error.None)
 }
+
+@(private)
+shared_async_ls_late_stop_case :: proc(deadline: bool) -> Error {
+	test: Async_LS_Late_Stop
+	ops := FS_Ops{list = async_ls_late_stop_list}
+	f := async_ls(".", FS{data = &test, ops = &ops})
+	limit := deadline_after(5 * time.Second)
+	for sync.atomic_load(&test.started) == 0 {
+		if deadline_expired(limit) {
+			sync.atomic_store(&test.release, 1)
+			_ = cancel_and_join(f)
+			return .Deadline
+		}
+		yield()
+	}
+	s := shared(f)
+	if s.err != .None {
+		sync.atomic_store(&test.release, 1)
+		_ = cancel_and_join(f)
+		return .Invalid
+	}
+	s2 := s->retain()
+	defer s->release()
+	defer s2->release()
+	if deadline {
+		sync.lock(&tls_runtime.mutex)
+		tls_runtime.tasks[f.token.slot].task_deadline_ns = 1
+		sync.unlock(&tls_runtime.mutex)
+	} else {
+		_ = task_cancel(f.token)
+	}
+	sync.atomic_store(&test.release, 1)
+	wait := deadline_after(5 * time.Second)
+	want: Error = .Deadline if deadline else .Cancelled
+	entries, err := shared_await(s, wait)
+	if entries != nil || err != want { return .Invalid }
+	entries2, err2 := shared_await(s2, wait)
+	if entries2 != nil || err2 != want { return .Invalid }
+	return .None
+}
+
+@(private)
+shared_async_ls_late_stop_app :: proc() -> Error {
+	cancel_err := shared_async_ls_late_stop_case(false)
+	deadline_err := shared_async_ls_late_stop_case(true)
+	if cancel_err != .None || deadline_err != .None { return .Invalid }
+	return .None
+}
+
+@(test)
+shared_async_ls_discards_listing_after_late_stop :: proc(t: ^testing.T) {
+	err := batch_test_run(shared_async_ls_late_stop_app)
+	testing.expect_value(t, err, Error.None)
+}
+
+@(private)
+shared_borrowed_listing_app :: proc() -> Error {
+	heap := runtime.heap_allocator()
+	entries, merr := make([]Dir_Entry, 1, heap)
+	if merr != nil { return .Out_Of_Memory }
+	entries[0].name, merr = strings.clone("borrowed", heap)
+	if merr != nil { delete(entries, heap); return .Out_Of_Memory }
+	orig := rawptr(raw_data(entries))
+	f := async(proc(e: []Dir_Entry) -> ([]Dir_Entry, Error) { return e, .Invalid }, entries)
+	s := shared(f)
+	if s.err != .None {
+		_ = cancel_and_join(f)
+		free_listing(entries)
+		return .Invalid
+	}
+	defer s->release()
+	got, gerr := shared_await(s, deadline_after(5 * time.Second))
+	if !borrowed_listing_check(got, orig, .Invalid, gerr) {
+		if got != nil { free_listing(got) } else { free_listing(entries) }
+		return .Invalid
+	}
+	free_listing(got)
+	return .None
+}
+
+@(test)
+shared_generic_borrowed_listing_survives_error :: proc(t: ^testing.T) {
+	err := batch_test_run(shared_borrowed_listing_app)
+	testing.expect_value(t, err, Error.None)
+}

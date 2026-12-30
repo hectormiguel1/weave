@@ -116,7 +116,13 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (out: T, err
 	result := (^Result(T))(p.frame)
 	value := result.value
 	when T == Blob { value = blob_retain(value) }
-	return value, result.err != .None ? result.err : p.err
+	err = result.err != .None ? result.err : p.err
+	when T == []Dir_Entry {
+		// Owned async_ls listings read nil on error. The frame still owns
+		// the storage until the last release runs the producer cleanup.
+		if err != .None && p.cleanup == async_ls_cleanup { return nil, err }
+	}
+	return value, err
 }
 
 @(private) Continuation :: struct($A, $B, $C, $F: typeid) {
