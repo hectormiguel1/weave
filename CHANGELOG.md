@@ -7,6 +7,7 @@
 ### Tasks
 
 - Tasks run ordinary Odin procedures on their own stacks. Collect results through typed futures or a completion queue.
+- Tasks and pool jobs inherit the caller's [logger](docs/API.md#logging) when the runtime starts.
 - Control child failures with six scope policies. Limit concurrency, inherit deadlines and drain children on exit.
 - Pass messages through bounded channels, select across operations, or deliver results to a host thread with a dispatcher.
 - Pass a typed capture to `then`, `then_on` or `listen`, or bind it with `capture` on a future.

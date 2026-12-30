@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import "core:testing"
 import "core:thread"
@@ -519,9 +520,15 @@ pools_test_external_shutdown_waits_for_direct_callers :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, Error.None)
 }
 
-Pool_Test_Multi :: struct { result: Error }
+Pool_Test_Multi :: struct { result: Error, logged_thread: int }
 
-pools_test_multi_app :: proc() -> Error {
+pools_test_log :: proc(data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location) {
+	if .Thread_Id in options {
+		sync.atomic_store(&(^Pool_Test_Multi)(data).logged_thread, sync.current_thread_id())
+	}
+}
+
+pools_test_multi_app :: proc(m: ^Pool_Test_Multi) -> Error {
 	sum := 0
 	for i in 0..<400 {
 		v, err := blocking(pools_test_add, i)
@@ -529,11 +536,21 @@ pools_test_multi_app :: proc() -> Error {
 		sum += v
 	}
 	if sum != 400*399/2 + 400*7 || !pools_test_runtime_quiet() { return .Invalid }
+	log.info("task")
+	if sync.atomic_load(&m.logged_thread) != sync.current_thread_id() { return .Invalid }
+	worker, err := blocking(proc(_: int) -> int {
+		log.info("pool")
+		return sync.current_thread_id()
+	}, 0)
+	if err != .None || worker == sync.current_thread_id() || sync.atomic_load(&m.logged_thread) != worker {
+		return .Invalid
+	}
 	return .None
 }
 
 pools_test_multi_thread :: proc(m: ^Pool_Test_Multi) {
-	m.result = run(pools_test_multi_app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
+	context.logger = {procedure = pools_test_log, data = m, options = {.Thread_Id}}
+	m.result = run_with_data(pools_test_multi_app, m, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
 }
 
 // Several runtimes run pool calls at the same time. Each call stays inside its own runtime's pools

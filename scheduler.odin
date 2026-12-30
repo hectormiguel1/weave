@@ -124,6 +124,7 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
     pools_users: int,
     use_uring: bool, // immutable after startup
     ring_requested: bool, // immutable after startup
+    logger: runtime.Logger,
 }
 
 @(thread_local) tls_runtime: ^Runtime
@@ -707,7 +708,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         t.temp.arena.minimum_block_size = 64*1024
         t.temp.arena.backing_allocator = runtime.heap_allocator()
     }
-    context = runtime.default_context()
+    context.logger = rt.logger
     context.temp_allocator = runtime.default_temp_allocator(&t.temp)
     seed := rt.id * 0x9e3779b97f4a7c15 ~ u64(slot) ~ u64(t.generation)
     t.rng.state = seed
@@ -909,6 +910,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     defer { when CACHE_FRAMES { frame_cache_flush() } }
     tls_task, tls_generation = 0, 0
     context = runtime.default_context()
+    context.logger = rt.logger
     worker.ctx = context
     when ODIN_OS == .Windows {
         base_fiber, initialized := fiber_worker_open()
@@ -1047,6 +1049,7 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     if rt == nil { return .Out_Of_Memory }
     defer free(rt)
     rt.id = allocate_runtime_id()
+    rt.logger = context.logger
     rt.stack_size = options.stack_size
     if rt.stack_size < 64*1024 { rt.stack_size = 256*1024 }
     if u64(max_tasks) > u64(max(u32)) || max_tasks > max(int)/size_of(Task_Record) || max_tasks > max(int)/size_of(Timer_Entry) {

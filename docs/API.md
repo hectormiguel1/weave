@@ -684,6 +684,21 @@ err := w.run(app, w.Options{workers = 4, stack_size = 256 * 1024, max_tasks = 40
 - A nested `run` returns `.Invalid`.
 - Each `run` starts its own threads. The scheduler registry holds 128 runtimes at once, and the pool registry holds 32.
 
+### Logging
+
+Set `context.logger` before calling `run` or `run_with_data`. Weave copies that logger at startup for the root task, child tasks and both the `cpu` and `blocking` pools. The logger can receive concurrent calls. Keep its backing data alive until the run returns.
+
+Odin's console and file loggers can print the calling OS thread ID. Enable it once on the application logger before starting Weave.
+
+```odin
+context.logger.options += {.Thread_Id}
+err := w.run(app)
+```
+
+For a custom asynchronous logger, read `os.get_current_thread_id()` in the logging callback and queue it with a copy of the message. Several tasks can share a worker thread.
+
+Reassigning `context.logger` inside a task affects only that task's scope, including across yields. New tasks and pool jobs still use the startup logger. Dispatcher callbacks use the logger of the thread calling `dispatcher_pump`.
+
 ## Scheduling
 
 - New tasks are distributed across workers. An idle worker can take an unstarted task from another worker. Started tasks stay on their first worker.

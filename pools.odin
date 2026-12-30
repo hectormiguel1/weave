@@ -4,6 +4,7 @@ import "core:os"
 import "core:thread"
 import "core:sync"
 import "core:time"
+import "base:runtime"
 
 POOL_WORKERS_DEFAULT :: 2
 POOL_QUEUE_CAPACITY_DEFAULT :: 64
@@ -100,7 +101,7 @@ pool_init :: proc(p: ^Pool, workers, capacity: int) -> Error {
 	p.closed = false
 	p.spin = SCHEDULER_SPIN_ENABLED && os.get_processor_core_count() > 1
 	for _ in 0..<workers {
-		worker := thread.create_and_start_with_poly_data(p, pool_worker, name = "weave-pool")
+		worker := thread.create_and_start_with_poly_data2(p, context.logger, pool_worker_start, name = "weave-pool")
 		if worker == nil {
 			pool_shutdown(p)
 			return .Out_Of_Memory
@@ -162,6 +163,11 @@ pool_shutdown :: proc(p: ^Pool) {
 	if p.spinning > 0 { sync.atomic_add(&p.submit_seq, 1) }
 	if p.waiting > 0 && p.count > p.spinning { sync.cond_signal(&p.ready) }
 	return .None
+}
+
+@(private) pool_worker_start :: proc(p: ^Pool, logger: runtime.Logger) {
+	context.logger = logger
+	pool_worker(p)
 }
 
 pool_worker :: proc(p: ^Pool) {
