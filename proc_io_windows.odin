@@ -11,7 +11,6 @@ package weave
 // signal handlers, and no shell is involved.
 
 import "base:intrinsics"
-import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -113,7 +112,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Err
 		case .Failed: return 0, .IO
 		case .Empty:
 		}
-		if deadline_ns != 0 && deadline_now_ns() >= deadline_ns { return 0, .Deadline }
+		if deadline_expired(deadline_ns) { return 0, .Deadline }
 		if err := sleep(time.Millisecond); err != .None { return 0, err }
 	}
 }
@@ -133,7 +132,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Err
 		code = win.GetLastError()
 		if code != ERR_IO_INCOMPLETE { return int(n), write_error(code) }
 		if err := check_cancel(); err != .None { return cancel_overlapped(h, &ov, err) }
-		if deadline_ns != 0 && deadline_now_ns() >= deadline_ns { return cancel_overlapped(h, &ov, .Deadline) }
+		if deadline_expired(deadline_ns) { return cancel_overlapped(h, &ov, .Deadline) }
 		if err := sleep(time.Millisecond); err != .None { return cancel_overlapped(h, &ov, err) }
 	}
 }

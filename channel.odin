@@ -1,9 +1,15 @@
 package weave
 
+import "base:runtime"
 import "core:sync"
 
 // Chan is a typed FIFO channel. Capacity zero selects rendezvous behavior.
 // A channel is safe to use from multiple Weave workers.
+//
+// A buffered channel with a non-zero-sized T retains context.allocator from
+// chan_init/chan_make solely to free its buffer in chan_destroy. The caller must
+// keep that allocator alive and safe to use on the thread calling chan_destroy.
+// Zero-sized and rendezvous channels do not allocate or retain an allocator.
 //
 // Invariants, maintained under the channel lock:
 //   - A receiver waits only while the buffer is empty, so a sender that finds a
@@ -19,8 +25,10 @@ import "core:sync"
 Chan :: struct($T: typeid) {
 	capacity:  int,
 	buffer:    []T,
+	allocator: runtime.Allocator,
 	head, count: int,
-	closed, locked: bool,
+	closed:    bool,
+	mutex:     sync.Mutex,
 	senders:   Chan_Queue(T),
 	receivers: Chan_Queue(T),
 }
@@ -44,9 +52,15 @@ chan_init :: proc($T: typeid, capacity: int) -> (Chan(T), Error) {
 	// addressable element exists for Unit channels.
 	when size_of(T) != 0 {
 		if capacity > 0 {
-			buf, err := make([]T, capacity)
-			if err != nil { return {}, .Out_Of_Memory }
+			if capacity > max(int)/size_of(T) { return {}, .Out_Of_Memory }
+			allocator := context.allocator
+			buf, err := make([]T, capacity, allocator)
+			if err != nil || len(buf) != capacity {
+				if len(buf) > 0 { delete(buf, allocator) }
+				return {}, .Out_Of_Memory
+			}
 			c.buffer = buf
+			c.allocator = allocator
 		}
 	}
 	return c, .None
@@ -54,13 +68,8 @@ chan_init :: proc($T: typeid, capacity: int) -> (Chan(T), Error) {
 
 chan_make :: proc($T: typeid, capacity: int) -> (Chan(T), Error) { return chan_init(T, capacity) }
 
-@(private) spin_lock :: #force_inline proc(locked: ^bool) {
-	for sync.atomic_compare_exchange_strong(locked, false, true) { sync.cpu_relax() }
-}
-@(private) spin_unlock :: #force_inline proc(locked: ^bool) { sync.atomic_store(locked, false) }
-
-chan_lock :: #force_inline proc(c: ^Chan($T)) { spin_lock(&c.locked) }
-chan_unlock :: #force_inline proc(c: ^Chan($T)) { spin_unlock(&c.locked) }
+chan_lock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_lock(&c.mutex) }
+chan_unlock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_unlock(&c.mutex) }
 
 // The waiter lives in the suspended select frame. Link it directly to
 // keep FIFO enqueue, dequeue and timeout removal constant-time without
@@ -208,10 +217,15 @@ chan_closed :: proc(c: ^Chan($T)) -> bool {
 
 chan_destroy :: proc(c: ^Chan($T)) -> Error {
 	chan_lock(c)
-	defer chan_unlock(c)
-	if !c.closed || c.senders.first != nil || c.receivers.first != nil { return .Busy }
-	delete(c.buffer)
+	if !c.closed || c.senders.first != nil || c.receivers.first != nil {
+		chan_unlock(c)
+		return .Busy
+	}
+	buf, allocator := c.buffer, c.allocator
 	c.buffer = nil
+	c.allocator = {}
 	c.capacity, c.head, c.count = 0, 0, 0
+	chan_unlock(c)
+	if buf != nil { delete(buf, allocator) }
 	return .None
 }

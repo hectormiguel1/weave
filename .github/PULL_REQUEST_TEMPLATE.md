@@ -8,4 +8,4 @@
 
 - [ ] I reviewed and tested the full patch, including generated code, and can explain the changes.
 
-[Contributing to Weave](https://github.com/hectormiguel1/weave/blob/main/CONTRIBUTING.md)
+[Contributing to Weave](https://github.com/hectormiguel1/weave/blob/next/CONTRIBUTING.md)

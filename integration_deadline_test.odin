@@ -50,7 +50,7 @@ integration_deadline_cancel_and_drain :: proc() -> Error {
 	// Let the child enter recv before launching unrelated timer work.
 	reader_start_deadline := deadline_after(time.Second)
 	for sync.atomic_load(&probe.reader_started) == 0 {
-		if deadline_passed(reader_start_deadline) {
+		if deadline_expired(reader_start_deadline) {
 			_ = cancel_and_join(reader)
 			return .Deadline
 		}
@@ -76,7 +76,7 @@ integration_deadline_cancel_and_drain :: proc() -> Error {
 	if busy.failed { return busy.ready_error }
 	job_start_deadline := deadline_after(2 * time.Second)
 	for sync.atomic_load(&borrowed.started) == 0 {
-		if deadline_passed(job_start_deadline) {
+		if deadline_expired(job_start_deadline) {
 			sync.sema_post(&borrowed.gate)
 			_ = cancel_and_join(busy)
 			return .Deadline

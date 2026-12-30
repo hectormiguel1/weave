@@ -3,7 +3,7 @@ package weave
 import "base:runtime"
 import stdnet "core:net"
 import "core:sync"
-import "core:thread"
+@require import "core:thread"
 
 // TCP_Socket and UDP_Socket are generation checked handles. Copying a handle is
 // permitted; close invalidates every copy. A handle is usable only inside the runtime

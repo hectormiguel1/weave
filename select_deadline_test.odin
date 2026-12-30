@@ -3,6 +3,7 @@ package weave
 // Deadline tests for channel and select operations, run through the real scheduler.
 // Run with ODIN_TEST_THREADS=1, because run() is process-exclusive.
 
+import "core:sync"
 import "core:testing"
 import "core:time"
 
@@ -14,7 +15,9 @@ dl_close :: proc(c: ^Chan(int)) {
 
 // A channel with no registrations and no lock held, as required after any expiry.
 dl_idle :: proc(c: ^Chan($T)) -> bool {
-	return c.senders.first == nil && c.receivers.first == nil && !c.locked
+	if !sync.mutex_try_lock(&c.mutex) { return false }
+	defer sync.mutex_unlock(&c.mutex)
+	return c.senders.first == nil && c.receivers.first == nil
 }
 
 dl_timeout_recv_app :: proc() -> Error {

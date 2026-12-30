@@ -47,11 +47,10 @@
 
 set -uo pipefail
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly ARM_DIR="$REPO_ROOT/.tools/arm64"
 readonly VERSION_FILE="$REPO_ROOT/odin-version.txt"
-readonly ODIN_BIN="${WEAVE_ODIN:-$HOME/Development/SDK/Odin/odin}"
 readonly CLANG_BIN="${WEAVE_CLANG:-clang}"
 readonly OBJDUMP_BIN="${WEAVE_OBJDUMP:-llvm-objdump}"
 readonly TARGET=linux_arm64
@@ -70,6 +69,7 @@ readonly ROOT_TEST_THREADS="${WEAVE_ARM64_ROOT_THREADS:-4}"
 
 WORK=""
 FAILURES=0
+STRICT_TESTS=1
 declare -a RESULTS=()
 SR_DIR=""
 QEMU_BIN=""
@@ -173,24 +173,8 @@ install_emulator() {
 
 # ---------------------------------------------------------------------------
 
-verify_compiler() {
-	[[ -f "$ODIN_BIN" && -x "$ODIN_BIN" ]] || die "compiler not executable: $ODIN_BIN"
-	[[ -f "$VERSION_FILE" ]] || die "missing $VERSION_FILE"
-
-	local expected actual root_reported root_expected
-	expected="$(head -n 1 "$VERSION_FILE")"
-	actual="$("$ODIN_BIN" version 2>/dev/null | awk '{print $NF}')"
-	[[ "$actual" == "$expected" ]] ||
-		die "version mismatch: compiler reports '$actual', odin-version.txt pins '$expected'"
-
-	root_reported="$("$ODIN_BIN" root 2>/dev/null)" || die "'odin root' failed"
-	root_expected="$(realpath -m -- "$(dirname -- "$ODIN_BIN")")"
-	[[ "$(realpath -m -- "$root_reported")" == "$root_expected" ]] ||
-		die "root mismatch: compiler root '$root_reported' is not '$root_expected'"
-
-	echo "compiler: $ODIN_BIN"
-	echo "version:  $actual (matches odin-version.txt)"
-}
+[[ -r "$SCRIPT_DIR/check-common.sh" ]] || die "missing compiler helper: $SCRIPT_DIR/check-common.sh"
+source "$SCRIPT_DIR/check-common.sh"
 
 # Locate the emulator and sysroot. Each is optional; missing ones only skip steps.
 locate_emulator() {
@@ -255,34 +239,25 @@ check_assembly() {
 	fi
 }
 
-# Run one step with a timeout. Output goes to a log that is shown only on failure.
-run_step() {
-	local name="$1" secs="$2"
-	shift 2
-	local log="$WORK/logs/${name//[^A-Za-z0-9_.-]/_}.log" rc=0
-	mkdir -p -- "$WORK/logs"
-
-	echo "==> $name (timeout ${secs}s)"
-	timeout --kill-after=10 "$secs" "$@" >"$log" 2>&1 || rc=$?
-
-	if (( rc == 0 )); then
-		RESULTS+=("PASS  $name")
-	elif (( rc == 124 || rc == 137 )); then
-		RESULTS+=("FAIL  $name (timed out after ${secs}s)")
-		FAILURES=$((FAILURES + 1))
-		tail -n 40 "$log"
-	else
-		RESULTS+=("FAIL  $name (exit $rc)")
-		FAILURES=$((FAILURES + 1))
-		tail -n 40 "$log"
-	fi
-}
-
 skip_step() {
 	RESULTS+=("SKIP  $1 ($2)")
 	if [[ "${WEAVE_ARM64_REQUIRE_RUN:-0}" == "1" ]]; then
 		FAILURES=$((FAILURES + 1))
 	fi
+}
+
+# Build both profiles and record the executables for the QEMU loop in the same order.
+arm_tests() {
+	local label=$1 root=$2 pkg=$3 prefix=$4 mode flag bin
+	shift 4
+	for mode in debug speed; do
+		flag=-debug
+		[[ $mode == speed ]] && flag=-o:speed
+		bin="${prefix}_test_$mode"
+		test_bins+=("$bin")
+		odin_step "arm64 ${label}test build $mode" "$T_TEST_BUILD" "$root" build "$pkg" \
+			-build-mode:test "-target:$TARGET" "$flag" -linker:lld "-extra-linker-flags:$link_flags" "$@" "-out:$out/$bin"
+	done
 }
 
 main() {
@@ -309,27 +284,18 @@ main() {
 		"$REPO_ROOT/fiber_linux_arm64.asm" "$src/" || die "subset copy failed"
 	cp -r -- "$REPO_ROOT/tests/abi_arm64" "$src/tests/" || die "subset copy failed"
 
-	run_step "arm64 check subset" "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check . -no-entry-point -target:'"$TARGET" _ "$src" "$ODIN_BIN"
-
-	run_step "arm64 build subset obj" "$T_BUILD" \
-		bash -c 'cd "$1" && exec "$2" build . -build-mode:obj -no-entry-point -target:'"$TARGET"' -out:"$3/fiber.o"' \
-		_ "$src" "$ODIN_BIN" "$out"
-
-	run_step "arm64 check tests/abi_arm64" "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check tests/abi_arm64 -no-entry-point -target:'"$TARGET" _ "$src" "$ODIN_BIN"
+	odin_step "arm64 check subset" "$T_CHECK" "$src" check . -no-entry-point "-target:$TARGET"
+	odin_step "arm64 build subset obj" "$T_BUILD" "$src" build . -build-mode:obj -no-entry-point "-target:$TARGET" "-out:$out/fiber.o"
+	odin_step "arm64 check tests/abi_arm64" "$T_CHECK" "$src" check tests/abi_arm64 -no-entry-point "-target:$TARGET"
 
 	# Full snapshot of the tree without .git and .tools. The root package, its tests
 	# and the examples are built from here, so every result describes one set of files.
 	tar -C "$REPO_ROOT" --exclude=./.git --exclude=./.tools -cf - . | tar -C "$full" -xf - ||
 		die "root snapshot failed"
 
-	run_step "arm64 check root package" "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check . -no-entry-point -target:'"$TARGET" _ "$full" "$ODIN_BIN"
-	run_step "arm64 check containerfs" "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check containerfs -no-entry-point -target:'"$TARGET" _ "$full" "$ODIN_BIN"
-	run_step "arm64 check archivefs" "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check archivefs -no-entry-point -target:'"$TARGET" _ "$full" "$ODIN_BIN"
+	odin_step "arm64 check root package" "$T_CHECK" "$full" check . -no-entry-point "-target:$TARGET"
+	odin_step "arm64 check containerfs" "$T_CHECK" "$full" check containerfs -no-entry-point "-target:$TARGET"
+	odin_step "arm64 check archivefs" "$T_CHECK" "$full" check archivefs -no-entry-point "-target:$TARGET"
 
 	# Examples: each subdirectory of examples/ that holds .odin files. Checking them
 	# needs no linker, so this runs even without the sysroot.
@@ -340,8 +306,7 @@ main() {
 		compgen -G "$dir*.odin" >/dev/null || continue
 		name="$(basename -- "$dir")"
 		EXAMPLES+=("$name")
-		run_step "arm64 example check $name" "$T_EXAMPLE" \
-			bash -c 'cd "$1" && exec "$2" check . -target:'"$TARGET" _ "$dir" "$ODIN_BIN"
+		odin_step "arm64 example check $name" "$T_EXAMPLE" "$dir" check . "-target:$TARGET"
 	done
 	(( ${#EXAMPLES[@]} > 0 )) || RESULTS+=("SKIP  examples (no subdirectories with .odin files)")
 
@@ -359,40 +324,15 @@ main() {
 		# keeps clang from adding libgcc, which this sysroot does not provide.
 		local link_flags="--target=$CLANG_TARGET --sysroot=$SR_DIR -nodefaultlibs -nostartfiles -L$SR_DIR/lib $SR_DIR/lib/Scrt1.o $SR_DIR/lib/crti.o $SR_DIR/lib/crtn.o"
 
-		run_step "arm64 test build debug" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build tests/abi_arm64 -build-mode:test -target:'"$TARGET"' -debug -linker:lld -extra-linker-flags:"$4" -define:ODIN_TEST_THREADS=1 -out:"$3/abi_test_debug"' \
-			_ "$src" "$ODIN_BIN" "$out" "$link_flags"
-		run_step "arm64 test build speed" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build tests/abi_arm64 -build-mode:test -target:'"$TARGET"' -o:speed -linker:lld -extra-linker-flags:"$4" -define:ODIN_TEST_THREADS=1 -out:"$3/abi_test_speed"' \
-			_ "$src" "$ODIN_BIN" "$out" "$link_flags"
-
-		# The whole root package's tests, debug and speed, as check.sh runs them on amd64.
-		run_step "arm64 root test build debug" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build . -build-mode:test -target:'"$TARGET"' -debug -linker:lld -extra-linker-flags:"$4" -define:ODIN_TEST_THREADS="$5" -out:"$3/root_test_debug"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags" "$ROOT_TEST_THREADS"
-		run_step "arm64 root test build speed" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build . -build-mode:test -target:'"$TARGET"' -o:speed -linker:lld -extra-linker-flags:"$4" -define:ODIN_TEST_THREADS="$5" -out:"$3/root_test_speed"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags" "$ROOT_TEST_THREADS"
-
-		# The containerfs test package, debug and speed, as check.sh runs it on amd64.
-		run_step "arm64 containerfs test build debug" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build containerfs -build-mode:test -target:'"$TARGET"' -debug -linker:lld -extra-linker-flags:"$4" -out:"$3/containerfs_test_debug"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags"
-		run_step "arm64 containerfs test build speed" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build containerfs -build-mode:test -target:'"$TARGET"' -o:speed -linker:lld -extra-linker-flags:"$4" -out:"$3/containerfs_test_speed"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags"
-		# The archivefs test package, debug and speed, as check.sh runs it on amd64.
-		run_step "arm64 archivefs test build debug" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build archivefs -build-mode:test -target:'"$TARGET"' -debug -linker:lld -extra-linker-flags:"$4" -out:"$3/archivefs_test_debug"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags"
-		run_step "arm64 archivefs test build speed" "$T_TEST_BUILD" \
-			bash -c 'cd "$1" && exec "$2" build archivefs -build-mode:test -target:'"$TARGET"' -o:speed -linker:lld -extra-linker-flags:"$4" -out:"$3/archivefs_test_speed"' \
-			_ "$full" "$ODIN_BIN" "$out" "$link_flags"
+		local -a test_bins=()
+		arm_tests "" "$src" tests/abi_arm64 abi -define:ODIN_TEST_THREADS=1
+		arm_tests "root " "$full" . root "-define:ODIN_TEST_THREADS=$ROOT_TEST_THREADS"
+		arm_tests "containerfs " "$full" containerfs containerfs
+		arm_tests "archivefs " "$full" archivefs archivefs
 
 		for name in "${EXAMPLES[@]}"; do
-			run_step "arm64 example build $name" "$T_EXAMPLE" \
-				bash -c 'cd "$1" && exec "$2" build . -target:'"$TARGET"' -linker:lld -extra-linker-flags:"$4" -out:"$3/example_$5"' \
-				_ "$full/examples/$name" "$ODIN_BIN" "$out" "$link_flags" "$name"
+			odin_step "arm64 example build $name" "$T_EXAMPLE" "$full/examples/$name" build . \
+				"-target:$TARGET" -linker:lld "-extra-linker-flags:$link_flags" "-out:$out/example_$name"
 		done
 
 		if [[ -z "$QEMU_BIN" ]]; then
@@ -402,7 +342,7 @@ main() {
 			# The emulator's own shared library (capstone) is found through
 			# LD_LIBRARY_PATH for this process only.
 			local bin
-			for bin in abi_test_debug abi_test_speed root_test_debug root_test_speed containerfs_test_debug containerfs_test_speed archivefs_test_debug archivefs_test_speed; do
+			for bin in "${test_bins[@]}"; do
 				run_step "arm64 test run $bin (qemu)" "$T_TEST_RUN" \
 					bash -c 'cd "$1" && exec env LD_LIBRARY_PATH="$2" "$3" -L "$4" "$5"' \
 					_ "$out" "$QEMU_LIBDIR" "$QEMU_BIN" "$SR_DIR" "$out/$bin"

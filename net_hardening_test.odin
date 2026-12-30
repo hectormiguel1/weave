@@ -55,22 +55,16 @@ net_send_pattern_deadline :: proc(a: Net_Deadline_Send_Args) -> (int, Error) {
 
 @(test)
 net_partial_recv_sizes_preserve_stream :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		server, client, perr := net_connected_pair()
-		if perr != .None { return perr }
-		defer close(server)
-		defer close(client)
-
+	net_test_pair(t, {workers = 2, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
 		total := 1 << 20
 		sender := async(net_pump_send, Net_Pump_Args{sock = server, bytes = total, seed = 11})
 		got, rerr := net_recv_pattern_sizes(client, total, 11, []int{1, 7, 4096, 3, 65537})
 		if rerr != .None { close(server) }
-		sent, serr := net_wait_future(sender)
+		sent, serr := await(sender)
 		if rerr != .None || got != total { return .Invalid }
 		if serr != .None || sent != total { return .Invalid }
 		return .None
-	}, Options{workers = 2, max_tasks = 16})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // A send with a deadline stops with a partial count. Every byte it counted must reach the peer, in
@@ -87,7 +81,7 @@ net_send_deadline_partial_count_matches_peer :: proc(t: ^testing.T) {
 
 		// The helper starts its deadline after filling the payload. The peer does not
 		// read until the sender times out, so this check cannot stall waiting for a prefix.
-		sent, serr := net_wait_future(sender)
+		sent, serr := await(sender)
 		if serr != .Deadline { close(server); return .Invalid }
 		if sent <= 0 || sent >= total { close(server); return .Invalid }
 
@@ -129,12 +123,7 @@ net_cancel_parked_send_keeps_progress :: proc(t: ^testing.T) {
 // disturb the write, which then completes with every byte delivered.
 @(test)
 net_cancel_read_leaves_parked_write_running :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		server, client, perr := net_connected_pair()
-		if perr != .None { return perr }
-		defer close(server)
-		defer close(client)
-
+	net_test_pair(t, {workers = 2, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
 		total := 64 << 20
 		reader := async(net_recv_one, server)
 		net_wait_parked(server, true)
@@ -145,11 +134,10 @@ net_cancel_read_leaves_parked_write_running :: proc(t: ^testing.T) {
 
 		got, rerr := net_recv_pattern_sizes(client, total, 19, []int{65536})
 		if rerr != .None || got != total { return .Invalid }
-		sent, werr := net_wait_future(writer)
+		sent, werr := await(writer)
 		if werr != .None || sent != total { return .Invalid }
 		return .None
-	}, Options{workers = 2, max_tasks = 16})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 Net_Churn_Args :: struct { id, rounds: int }
@@ -188,7 +176,7 @@ net_rapid_close_reuse_across_workers :: proc(t: ^testing.T) {
 		}
 		result := Error.None
 		for f in futures {
-			value, status := net_wait_future(f)
+			value, status := await(f)
 			if status != .None && result == .None { result = status }
 			if value != .None && result == .None { result = value }
 		}
@@ -210,12 +198,7 @@ net_ticker_task :: proc(a: Net_Ticker_Args) {
 
 @(test)
 net_send_all_yields_to_other_tasks :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		server, client, perr := net_connected_pair()
-		if perr != .None { return perr }
-		defer close(server)
-		defer close(client)
-
+	net_test_pair(t, {workers = 1, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
 		total := 16 << 20
 		finished: i32
 		ticks := 0
@@ -223,15 +206,14 @@ net_send_all_yields_to_other_tasks :: proc(t: ^testing.T) {
 		sender := async(net_pump_send, Net_Pump_Args{sock = server, bytes = total, seed = 23})
 		got, rerr := net_pump_recv(Net_Pump_Args{sock = client, bytes = total, seed = 23})
 		if rerr != .None { close(server) }
-		sent, serr := net_wait_future(sender)
+		sent, serr := await(sender)
 		sync.atomic_store(&finished, 1)
-		_, _ = net_wait_future(ticker)
+		_, _ = await(ticker)
 		if rerr != .None || got != total { return .Invalid }
 		if serr != .None || sent != total { return .Invalid }
 		if ticks == 0 { return .Invalid }
 		return .None
-	}, Options{workers = 1, max_tasks = 16})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 Net_Ping_Args :: struct {
@@ -300,7 +282,7 @@ net_ping_pong_repeated_edge_waits :: proc(t: ^testing.T) {
 		}
 		result := Error.None
 		for f in futs {
-			v, status := net_wait_future(f)
+			v, status := await(f)
 			if status != .None && result == .None { result = status }
 			if v != .None && result == .None { result = v }
 		}
@@ -313,19 +295,14 @@ net_ping_pong_repeated_edge_waits :: proc(t: ^testing.T) {
 // subsequent parked operations on the same socket.
 @(test)
 net_deadline_and_cancel_preserve_subsequent_waits :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		server, client, perr := net_connected_pair()
-		if perr != .None { return perr }
-		defer close(server)
-		defer close(client)
-
+	net_test_pair(t, {workers = 2, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
 		// 1. Deadline expiry on recv, followed by a parked recv that is woken by peer send.
 		buf: [4]u8
 		if _, derr := recv(server, buf[:], deadline_after(15 * time.Millisecond)); derr != .Deadline { return .Invalid }
 		reader := async(net_recv_one, server)
 		net_wait_parked(server, true)
 		if sent, serr := send_all(client, []u8{0x11, 0x22, 0x33, 0x44}); serr != .None || sent != 4 { return .Invalid }
-		if n, rerr := net_wait_future(reader); rerr != .None || n != 4 { return .Invalid }
+		if n, rerr := await(reader); rerr != .None || n != 4 { return .Invalid }
 
 		// 2. Cancelled parked recv, followed by another parked recv woken by peer send.
 		cancelled_reader := async(net_recv_one, server)
@@ -334,7 +311,7 @@ net_deadline_and_cancel_preserve_subsequent_waits :: proc(t: ^testing.T) {
 		reader2 := async(net_recv_one, server)
 		net_wait_parked(server, true)
 		if sent, serr := send_all(client, []u8{0x55, 0x66}); serr != .None || sent != 2 { return .Invalid }
-		if n, rerr := net_wait_future(reader2); rerr != .None || n != 2 { return .Invalid }
+		if n, rerr := await(reader2); rerr != .None || n != 2 { return .Invalid }
 
 		// 3. Cancelled parked write, followed by draining peer and a fresh send_all that completes.
 		total := 64 << 20
@@ -350,8 +327,7 @@ net_deadline_and_cancel_preserve_subsequent_waits :: proc(t: ^testing.T) {
 		tail_buf: [4]u8
 		if n, rerr := recv(client, tail_buf[:]); rerr != .None || n != 4 || tail_buf[0] != 0xAA || tail_buf[3] != 0xDD { return .Invalid }
 		return .None
-	}, Options{workers = 2, max_tasks = 16})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 Net_Close_Race_Args :: struct { sock: TCP_Socket, ready: ^i32 }
@@ -415,9 +391,9 @@ net_concurrent_io_and_close_race :: proc(t: ^testing.T) {
 			fresh, ferr := udp_socket(net_loopback_endpoint())
 			if ferr != .None { close(client); return ferr }
 
-			rv, rs := net_wait_future(rf)
-			wv, ws := net_wait_future(wf)
-			lv, ls := net_wait_future(lf)
+			rv, rs := await(rf)
+			wv, ws := await(wf)
+			lv, ls := await(lf)
 			close(client)
 			defer close(fresh)
 			if rs != .None || ws != .None || ls != .None { return .Invalid }
@@ -437,16 +413,11 @@ net_concurrent_io_and_close_race :: proc(t: ^testing.T) {
 @(test)
 net_sequential_runtimes_refresh_lookup :: proc(t: ^testing.T) {
 	for _ in 0..<4 {
-		err := run(proc() -> Error {
-			server, client, perr := net_connected_pair()
-			if perr != .None { return perr }
-			defer close(server)
-			defer close(client)
+		net_test_pair(t, {workers = 2, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
 			if sent, serr := send_all(client, []u8{0x42, 0x43}); serr != .None || sent != 2 { return .Invalid }
 			buf: [2]u8
 			if n, rerr := recv(server, buf[:]); rerr != .None || n != 2 || buf[0] != 0x42 || buf[1] != 0x43 { return .Invalid }
 			return .None
-		}, Options{workers = 2, max_tasks = 16})
-		testing.expect_value(t, err, .None)
+		})
 	}
 }

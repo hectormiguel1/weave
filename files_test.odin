@@ -14,29 +14,32 @@ import "core:time"
 run_lock: sync.Mutex
 
 @(private)
-run_serialised :: proc(app: proc() -> Error) -> Error {
-	sync.mutex_lock(&run_lock)
-	defer sync.mutex_unlock(&run_lock)
-	return run(app)
+run_serialised :: proc(app: proc() -> Error, options := Options{}) -> Error {
+	sync.guard(&run_lock)
+	return run(app, options)
 }
 
-// fail logs a failed check and returns the error it was given, or .Invalid when there was none.
 @(private)
-fail :: proc(what: string, err: Error = .None, loc := #caller_location) -> Error {
-	fmt.eprintfln("weave test: %s (%v) at %s:%d", what, err, loc.file_path, loc.line)
+test_in_dir :: proc(t: ^testing.T, $body: proc(dir: string) -> Error, options := Options{}, loc := #caller_location) {
+	err := run_serialised(proc() -> Error { return in_temp_dir(body) }, options)
+	testing.expect_value(t, err, Error.None, loc)
+}
+
+// fail logs a failed check under `label` and returns the error it was given, or .Invalid when there was none.
+@(private)
+fail :: proc(what: string, err: Error = .None, label := "weave test", loc := #caller_location) -> Error {
+	fmt.eprintfln("%s: %s (%v) at %s:%d", label, what, err, loc.file_path, loc.line)
 	if err != .None {
 		return err
 	}
 	return .Invalid
 }
 
-// in_temp_dir creates a fresh directory, runs `body` inside it, and removes the directory afterwards.
+// in_temp_dir creates a fresh directory matching `pattern`, runs `body` inside it, and removes the directory afterwards.
 @(private)
-in_temp_dir :: proc(body: proc(dir: string) -> Error) -> Error {
-	dir, merr := os.make_directory_temp("", "weave-test-*", context.allocator)
-	if merr != nil {
-		return fail("make temp directory", .IO)
-	}
+in_temp_dir :: proc(body: proc(dir: string) -> Error, label := "weave test", pattern := "weave-test-*", loc := #caller_location) -> Error {
+	dir, merr := os.make_directory_temp("", pattern, context.allocator)
+	if merr != nil do return fail("make temp directory", .IO, label, loc)
 	defer {
 		_ = os.remove_all(dir)
 		delete(dir)
@@ -46,47 +49,29 @@ in_temp_dir :: proc(body: proc(dir: string) -> Error) -> Error {
 
 @(test)
 test_file_roundtrip :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(roundtrip_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, roundtrip_body)
 }
 
 @(test)
 test_file_roundtrip_with_runtime_ring :: proc(t: ^testing.T) {
-	sync.mutex_lock(&run_lock)
-	err := run(proc() -> Error { return in_temp_dir(roundtrip_body) }, Options{enable_uring = true})
-	sync.mutex_unlock(&run_lock)
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, roundtrip_body, {enable_uring = true})
 }
 
 @(private)
 roundtrip_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/roundtrip.bin", dir)
 	f, err := open_file(path, {.Read, .Write, .Create, .Trunc})
-	if err != .None {
-		return fail("open for write", err)
-	}
+	if err != .None do return fail("open for write", err)
 
 	w1 := write_at(&f, transmute([]byte)string("hello "), 0)
-	if w1.err != .None || w1.n != 6 {
-		return fail("write_at head", w1.err)
-	}
+	if w1.err != .None || w1.n != 6 do return fail("write_at head", w1.err)
 	w2 := write_at(&f, transmute([]byte)string("weave"), 6)
-	if w2.err != .None || w2.n != 5 {
-		return fail("write_at tail", w2.err)
-	}
+	if w2.err != .None || w2.n != 5 do return fail("write_at tail", w2.err)
 
 	info, serr := file_stat(&f)
-	if serr != .None {
-		return fail("file_stat", serr)
-	}
-	if info.size != 11 {
-		return fail("file_stat size")
-	}
-	if e := file_sync(&f); e != .None {
-		return fail("file_sync", e)
-	}
+	if serr != .None do return fail("file_stat", serr)
+	if info.size != 11 do return fail("file_stat size")
+	if e := file_sync(&f); e != .None do return fail("file_sync", e)
 
 	buf: [11]byte
 	r1 := read_at(&f, buf[:], 0)
@@ -101,55 +86,34 @@ roundtrip_body :: proc(dir: string) -> Error {
 	}
 
 	r3 := read_at(&f, tail[:], 11)
-	if r3.n != 0 || r3.err != .EOF {
-		return fail("read_at at end of file", r3.err)
-	}
+	if r3.n != 0 || r3.err != .EOF do return fail("read_at at end of file", r3.err)
 
 	// Partial progress is kept when the file ends before the buffer is full.
 	r4 := read_full_at(&f, tail[:], 6)
-	if r4.n != 5 || r4.err != .EOF {
-		return fail("read_full_at short", r4.err)
-	}
+	if r4.n != 5 || r4.err != .EOF do return fail("read_full_at short", r4.err)
 
-	if r5 := read_at(&f, tail[:], -1); r5.err != .Invalid {
-		return fail("negative offset", r5.err)
-	}
+	if r5 := read_at(&f, tail[:], -1); r5.err != .Invalid do return fail("negative offset", r5.err)
 
 	// An operation already in flight blocks a second one with .Busy.
 	f.busy = 1
 	rb := read_at(&f, tail[:], 0)
 	f.busy = 0
-	if rb.err != .Busy {
-		return fail("busy gate", rb.err)
-	}
+	if rb.err != .Busy do return fail("busy gate", rb.err)
 
-	if e := close_file(&f); e != .None {
-		return fail("close_file", e)
-	}
-	if e := close_file(&f); e != .Closed {
-		return fail("second close_file", e)
-	}
-	if r6 := read_at(&f, buf[:], 0); r6.err != .Closed {
-		return fail("read_at after close", r6.err)
-	}
+	if e := close_file(&f); e != .None do return fail("close_file", e)
+	if e := close_file(&f); e != .Closed do return fail("second close_file", e)
+	if r6 := read_at(&f, buf[:], 0); r6.err != .Closed do return fail("read_at after close", r6.err)
 
 	data, derr := read_entire_file(path)
 	defer delete(data)
-	if derr != .None {
-		return fail("read_entire_file", derr)
-	}
-	if string(data) != "hello weave" {
-		return fail("read_entire_file contents")
-	}
+	if derr != .None do return fail("read_entire_file", derr)
+	if string(data) != "hello weave" do return fail("read_entire_file contents")
 	return .None
 }
 
 @(test)
 test_file_large_and_empty :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(large_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, large_body)
 }
 
 @(private)
@@ -162,117 +126,71 @@ large_body :: proc(dir: string) -> Error {
 
 	path := fmt.tprintf("%s/large.bin", dir)
 	f, err := open_file(path, {.Read, .Write, .Create, .Trunc})
-	if err != .None {
-		return fail("open large file", err)
-	}
+	if err != .None do return fail("open large file", err)
 	w := write_at(&f, content, 0)
 	if w.err != .None || w.n != len(content) {
 		_ = close_file(&f)
 		return fail("write large file", w.err)
 	}
-	if e := close_file(&f); e != .None {
-		return fail("close large file", e)
-	}
+	if e := close_file(&f); e != .None do return fail("close large file", e)
 
 	data, derr := read_entire_file(path)
 	defer delete(data)
-	if derr != .None {
-		return fail("read large file", derr)
-	}
-	if string(data) != string(content) {
-		return fail("large file contents differ")
-	}
+	if derr != .None do return fail("read large file", derr)
+	if string(data) != string(content) do return fail("large file contents differ")
 
 	empty := fmt.tprintf("%s/empty.bin", dir)
 	ef, eerr := open_file(empty, {.Read, .Write, .Create, .Trunc})
-	if eerr != .None {
-		return fail("open empty file", eerr)
-	}
-	if e := close_file(&ef); e != .None {
-		return fail("close empty file", e)
-	}
+	if eerr != .None do return fail("open empty file", eerr)
+	if e := close_file(&ef); e != .None do return fail("close empty file", e)
 	empty_data, edata_err := read_entire_file(empty)
 	defer delete(empty_data)
-	if edata_err != .None || len(empty_data) != 0 {
-		return fail("read empty file", edata_err)
-	}
+	if edata_err != .None || len(empty_data) != 0 do return fail("read empty file", edata_err)
 	return .None
 }
 
 @(test)
 test_file_missing_reports_io :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(missing_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, missing_body)
 }
 
 @(private)
 missing_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/absent.bin", dir)
-	if _, oerr := open_file(path); oerr != .IO {
-		return fail("open missing file", oerr)
-	}
+	if _, oerr := open_file(path); oerr != .IO do return fail("open missing file", oerr)
 	data, derr := read_entire_file(path)
 	defer delete(data)
-	if derr != .IO || data != nil {
-		return fail("read_entire_file missing file", derr)
-	}
+	if derr != .IO || data != nil do return fail("read_entire_file missing file", derr)
 	return .None
 }
 
 @(test)
 test_file_stream_adapter :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(stream_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, stream_body)
 }
 
 @(private)
 stream_body :: proc(dir: string) -> Error {
-	if file_stream(nil).procedure != nil {
-		return fail("nil file gives a non-nil stream")
-	}
+	if file_stream(nil).procedure != nil do return fail("nil file gives a non-nil stream")
 
 	path := fmt.tprintf("%s/stream.bin", dir)
 	f, err := open_file(path, {.Read, .Write, .Create, .Trunc})
-	if err != .None {
-		return fail("open stream file", err)
-	}
+	if err != .None do return fail("open stream file", err)
 
 	s := file_stream(&f)
-	if _, werr := io.write_string(s, "stream "); werr != .None {
-		return fail("stream write 1")
-	}
-	if _, werr := io.write_string(s, "data"); werr != .None {
-		return fail("stream write 2")
-	}
-	if pos, serr := io.seek(s, 0, .Start); serr != .None || pos != 0 {
-		return fail("stream seek to start")
-	}
+	if _, werr := io.write_string(s, "stream "); werr != .None do return fail("stream write 1")
+	if _, werr := io.write_string(s, "data"); werr != .None do return fail("stream write 2")
+	if pos, serr := io.seek(s, 0, .Start); serr != .None || pos != 0 do return fail("stream seek to start")
 
 	buf: [16]byte
 	n, rerr := io.read(s, buf[:])
-	if rerr != .None || n != 11 || string(buf[:n]) != "stream data" {
-		return fail("stream read")
-	}
-	if size, serr := io.size(s); serr != .None || size != 11 {
-		return fail("stream size")
-	}
-	if n2, rerr2 := io.read(s, buf[:]); n2 != 0 || rerr2 != .EOF {
-		return fail("stream read at end")
-	}
+	if rerr != .None || n != 11 || string(buf[:n]) != "stream data" do return fail("stream read")
+	if size, serr := io.size(s); serr != .None || size != 11 do return fail("stream size")
+	if n2, rerr2 := io.read(s, buf[:]); n2 != 0 || rerr2 != .EOF do return fail("stream read at end")
 
-	if cerr := io.close(s); cerr != .None {
-		return fail("stream close")
-	}
-	if e := close_file(&f); e != .Closed {
-		return fail("file already closed by stream close", e)
-	}
-	if _, werr := io.write_string(s, "x"); werr != .Closed {
-		return fail("write after stream close")
-	}
+	if cerr := io.close(s); cerr != .None do return fail("stream close")
+	if e := close_file(&f); e != .Closed do return fail("file already closed by stream close", e)
+	if _, werr := io.write_string(s, "x"); werr != .Closed do return fail("write after stream close")
 	return .None
 }
 
@@ -292,57 +210,36 @@ file_test_close :: proc(f: ^File) { _ = close_file(f) }
 
 @(test)
 test_file_cancelled_caller_takes_no_descriptor :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(cancelled_caller_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, cancelled_caller_body)
 }
 
 @(private)
 cancelled_caller_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/cancelled.bin", dir)
 	seed, serr := open_file(path, {.Read, .Write, .Create, .Trunc})
-	if serr != .None {
-		return fail("seed open", serr)
-	}
-	if e := close_file(&seed); e != .None {
-		return fail("seed close", e)
-	}
+	if serr != .None do return fail("seed open", serr)
+	if e := close_file(&seed); e != .None do return fail("seed close", e)
 
 	before, _ := count_fds_under(dir)
 	f, oerr := open_file(path, {.Read, .Write})
-	if oerr != .None {
-		return fail("open before cancel", oerr)
-	}
-	if err := task_cancel(current_task()); err != .None {
-		return fail("cancel self", err)
-	}
+	if oerr != .None do return fail("open before cancel", oerr)
+	if err := task_cancel(current_task()); err != .None do return fail("cancel self", err)
 
 	// A gated close is refused while cancelled, and the file stays open.
-	if e := close_file(&f); e != .Cancelled || f.handle == nil {
-		return fail("cancelled close_file", e)
-	}
+	if e := close_file(&f); e != .Cancelled || f.handle == nil do return fail("cancelled close_file", e)
 	// The cleanup release still closes it, even though the caller is cancelled. It reports the
 	// cancellation because the close ran while the caller was cancelled.
 	if e := close_file_cleanup(&f); e != .Cancelled || f.handle != nil {
 		return fail("cleanup release after cancel", e)
 	}
-	if fd_count_changed(dir, before) {
-		return fail("descriptor leaked after cancelled close")
-	}
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after cancelled close")
 
 	// A cancelled caller cannot open or read, and it takes no descriptor.
-	if _, e := open_file(path); e != .Cancelled {
-		return fail("cancelled open_file", e)
-	}
+	if _, e := open_file(path); e != .Cancelled do return fail("cancelled open_file", e)
 	data, derr := read_entire_file(path)
 	defer delete(data)
-	if derr != .Cancelled || data != nil {
-		return fail("cancelled read_entire_file", derr)
-	}
-	if fd_count_changed(dir, before) {
-		return fail("descriptor leaked after cancelled read")
-	}
+	if derr != .Cancelled || data != nil do return fail("cancelled read_entire_file", derr)
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after cancelled read")
 	return .None
 }
 
@@ -353,10 +250,7 @@ cancelled_caller_body :: proc(dir: string) -> Error {
 
 @(test)
 test_file_deadlines :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(deadline_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, deadline_body)
 }
 
 // An expired deadline refuses each operation before any I/O, so no descriptor, byte or size changes.
@@ -370,9 +264,7 @@ deadline_body :: proc(dir: string) -> Error {
 	if _, e := open_file_until(path, expired, {.Read, .Write, .Create, .Trunc}); e != .Deadline {
 		return fail("expired open_file_until", e)
 	}
-	if fd_count_changed(dir, before) {
-		return fail("descriptor taken by an expired open")
-	}
+	if fd_count_changed(dir, before) do return fail("descriptor taken by an expired open")
 
 	f, err := open_file_until(path, deadline_after(10 * time.Second), {.Read, .Write, .Create, .Trunc})
 	if err != .None { return fail("open with deadline", err) }
@@ -385,9 +277,7 @@ deadline_body :: proc(dir: string) -> Error {
 	if info, e := file_stat_until(&f, expired); e != .Deadline || info.size != 0 {
 		return fail("expired file_stat_until", e)
 	}
-	if e := file_sync_until(&f, expired); e != .Deadline {
-		return fail("expired file_sync_until", e)
-	}
+	if e := file_sync_until(&f, expired); e != .Deadline do return fail("expired file_sync_until", e)
 	if w := write_at_until(&f, data, 0, deadline_after(10 * time.Second)); w.err != .None || w.n != len(data) {
 		return fail("write_at_until with deadline", w.err)
 	}
@@ -411,9 +301,7 @@ deadline_body :: proc(dir: string) -> Error {
 	if eerr != .Deadline || expired_data != nil { return fail("expired read_entire_file_until", eerr) }
 
 	if e := close_file(&f); e != .None { return fail("close after deadlines", e) }
-	if fd_count_changed(dir, before) {
-		return fail("descriptor leaked after deadlines")
-	}
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after deadlines")
 	return .None
 }
 
@@ -432,10 +320,7 @@ cleanup_past_deadline_child :: proc(path: string) -> (int, Error) {
 
 @(test)
 test_file_cleanup_runs_past_deadline :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(cleanup_past_deadline_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, cleanup_past_deadline_body)
 }
 
 @(private)
@@ -459,10 +344,7 @@ cleanup_past_deadline_body :: proc(dir: string) -> Error {
 // and a partial read keeps the bytes it found.
 @(test)
 test_file_positional_leaves_cursor :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(positional_cursor_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, positional_cursor_body)
 }
 
 @(private)
@@ -495,13 +377,9 @@ positional_cursor_body :: proc(dir: string) -> Error {
 	}
 
 	// The stream cursor is still at the end, so a stream read there reports EOF.
-	if n, rerr := io.read(s, tail[:]); n != 0 || rerr != .EOF {
-		return fail("stream read at cursor end")
-	}
+	if n, rerr := io.read(s, tail[:]); n != 0 || rerr != .EOF do return fail("stream read at cursor end")
 
-	if pos, serr := io.seek(s, 0, .Start); serr != .None || pos != 0 {
-		return fail("stream seek to start")
-	}
+	if pos, serr := io.seek(s, 0, .Start); serr != .None || pos != 0 do return fail("stream seek to start")
 	whole: [6]byte
 	if n, rerr := io.read(s, whole[:]); rerr != .None || n != 6 || string(whole[:]) != "XYcdef" {
 		return fail("stream read after positional writes")

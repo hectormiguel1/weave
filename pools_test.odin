@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import "core:testing"
 import "core:thread"
@@ -18,6 +19,11 @@ pools_test_cancel_child :: proc(gate: ^Pool_Test_Gate) -> (int, Error) {
 	return blocking(pools_test_gate_job, gate)
 }
 
+pools_test_expect_locked :: proc(t: ^testing.T, app: proc() -> Error, options := Options{}, loc := #caller_location) {
+	err := run_serialised(app, options)
+	testing.expect_value(t, err, Error.None, loc)
+}
+
 pools_test_work_app :: proc() -> Error {
 	value, err := blocking(pools_test_add, 35)
 	if err != .None || value != 42 { return .Invalid }
@@ -25,11 +31,10 @@ pools_test_work_app :: proc() -> Error {
 	if err != .None || value != 42 { return .Invalid }
 
 	full := Pool{jobs = make([]Pool_Job, 1), count = 1}
+	defer delete(full.jobs)
 	if pool_submit_wait(&full, nil, nil, nil) != .Capacity {
-		delete(full.jobs)
 		return .Invalid
 	}
-	delete(full.jobs)
 
 	// Cancellation arrives while the job runs. The noninterruptible wait keeps the job's storage
 	// alive, the completed result (73) is kept, and the caller learns of the cancellation.
@@ -49,8 +54,7 @@ pools_test_work_app :: proc() -> Error {
 
 @(test)
 pools_test_work :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_work_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_work_app)
 }
 
 // A caller that is cancelled before submitting is refused and its job never runs. A cleanup job,
@@ -67,8 +71,7 @@ pools_test_refused_app :: proc() -> Error {
 
 @(test)
 pools_test_refused_when_cancelled :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_refused_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_refused_app)
 }
 
 @(test)
@@ -163,6 +166,12 @@ pools_test_join_workers :: proc(h: ^Pool_Test_Hold) {
 	_, _ = await(h.fb)
 }
 
+// pools_test_join_held_child joins the held workers and then the deadline child if it is still unjoined.
+pools_test_join_held_child :: proc(h: ^Pool_Test_Hold, child: Future(Pool_Test_Outcome), child_joined: ^bool) {
+	pools_test_join_workers(h)
+	if !child_joined^ { _, _ = await(child) }
+}
+
 // pools_test_wait_queued waits until exactly one job is queued and returns that job's absolute deadline.
 // It gives up after a long bound, so a pool that never queues fails the test rather than hanging it.
 pools_test_wait_queued :: proc(bp: ^Pool) -> (deadline: i64, ok: bool) {
@@ -188,6 +197,15 @@ pools_test_set_queued_deadline :: proc(bp: ^Pool, deadline_ns: i64) -> bool {
 	return true
 }
 
+// pools_test_rewrite_queued_deadline waits for the single queued job, checks its absolute
+// deadline, and replaces it under the pool lock.
+pools_test_rewrite_queued_deadline :: proc(expected, rewritten: i64) -> bool {
+	pool := pools_find(runtime_id())
+	if pool == nil { return false }
+	queued_deadline, ok := pools_test_wait_queued(&pool.blocking)
+	return ok && queued_deadline == expected && pools_test_set_queued_deadline(&pool.blocking, rewritten)
+}
+
 // Refused: an expired call never queues, and a completed call reports ran and its result.
 pools_test_outcome_basic_app :: proc() -> Error {
 	count: int
@@ -202,8 +220,7 @@ pools_test_outcome_basic_app :: proc() -> Error {
 
 @(test)
 pools_test_outcome_basic :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_outcome_basic_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_outcome_basic_app)
 }
 
 // Queued, then skipped: the job's deadline is moved into the past while it is still queued, so the worker
@@ -217,16 +234,9 @@ pools_test_queued_skip_app :: proc() -> Error {
 	deadline := deadline_after(60 * time.Second) // a sentinel: this test never lets it pass by time
 	child := async(pools_test_outcome_count_child, Pool_Test_Count_Arg{count = &count, deadline = deadline})
 	child_joined := false
-	defer {
-		pools_test_join_workers(&h)
-		if !child_joined { _, _ = await(child) }
-	}
+	defer pools_test_join_held_child(&h, child, &child_joined)
 
-	pool := pools_find(runtime_id())
-	if pool == nil { return .Invalid }
-	queued_deadline, ok := pools_test_wait_queued(&pool.blocking)
-	if !ok || queued_deadline != deadline { return .Invalid }
-	if !pools_test_set_queued_deadline(&pool.blocking, 1) { return .Invalid }
+	if !pools_test_rewrite_queued_deadline(deadline, 1) { return .Invalid }
 
 	pools_test_join_workers(&h)
 	out, err := await(child)
@@ -237,8 +247,7 @@ pools_test_queued_skip_app :: proc() -> Error {
 
 @(test)
 pools_test_queued_skip :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_queued_skip_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_queued_skip_app)
 }
 
 // Inherited: the child's own task deadline is shorter than the explicit one it passes. The queued job must
@@ -253,16 +262,9 @@ pools_test_inherited_skip_app :: proc() -> Error {
 	explicit := deadline_after(60 * time.Second)
 	child := async(pools_test_inherit_child, Pool_Test_Inherit_Arg{count = &count, inherited = inherited, explicit = explicit})
 	child_joined := false
-	defer {
-		pools_test_join_workers(&h)
-		if !child_joined { _, _ = await(child) }
-	}
+	defer pools_test_join_held_child(&h, child, &child_joined)
 
-	pool := pools_find(runtime_id())
-	if pool == nil { return .Invalid }
-	queued_deadline, ok := pools_test_wait_queued(&pool.blocking)
-	if !ok || queued_deadline != inherited { return .Invalid }
-	if !pools_test_set_queued_deadline(&pool.blocking, 1) { return .Invalid }
+	if !pools_test_rewrite_queued_deadline(inherited, 1) { return .Invalid }
 
 	pools_test_join_workers(&h)
 	out, err := await(child)
@@ -273,8 +275,7 @@ pools_test_inherited_skip_app :: proc() -> Error {
 
 @(test)
 pools_test_inherited_deadline_skips_queued :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_inherited_skip_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_inherited_skip_app)
 }
 
 // Started, then late: the job is queued with a deadline two seconds away. Its queued deadline is cleared,
@@ -292,15 +293,10 @@ pools_test_started_late_app :: proc() -> Error {
 	defer {
 		// The job spins on job_gate, so it must be released before the child is awaited.
 		sync.atomic_store(&job_gate.release, 1)
-		pools_test_join_workers(&h)
-		if !child_joined { _, _ = await(child) }
+		pools_test_join_held_child(&h, child, &child_joined)
 	}
 
-	pool := pools_find(runtime_id())
-	if pool == nil { return .Invalid }
-	queued_deadline, ok := pools_test_wait_queued(&pool.blocking)
-	if !ok || queued_deadline != deadline { return .Invalid }
-	if !pools_test_set_queued_deadline(&pool.blocking, 0) { return .Invalid }
+	if !pools_test_rewrite_queued_deadline(deadline, 0) { return .Invalid }
 	if d := deadline - deadline_now_ns(); d > 0 {
 		if err := sleep(time.Duration(d) + 5 * time.Millisecond); err != .None { return .Invalid }
 	}
@@ -315,8 +311,7 @@ pools_test_started_late_app :: proc() -> Error {
 
 @(test)
 pools_test_started_late_keeps_result :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_started_late_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_started_late_app)
 }
 
 // A typed nil procedure has nothing to call. It is refused, and no worker runs it.
@@ -331,8 +326,7 @@ pools_test_typed_nil_app :: proc() -> Error {
 
 @(test)
 pools_test_typed_nil_refused :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_typed_nil_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_typed_nil_app)
 }
 
 // A large job must keep using the heap path, even on a small fiber stack.
@@ -408,10 +402,7 @@ pools_test_fanout_app :: proc() -> Error {
 // exact and every counter returns to rest.
 @(test)
 pools_test_fanout_keeps_results_and_counters :: proc(t: ^testing.T) {
-	sync.mutex_lock(&run_lock)
-	err := run(pools_test_fanout_app, Options{workers = 4, blocking_workers = 2, cpu_workers = 2, pool_capacity = 64})
-	sync.mutex_unlock(&run_lock)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_fanout_app, Options{workers = 4, blocking_workers = 2, cpu_workers = 2, pool_capacity = 64})
 }
 
 // Each call arrives after the pool workers and the scheduler worker have gone past their spin and
@@ -428,10 +419,7 @@ pools_test_idle_wake_app :: proc() -> Error {
 
 @(test)
 pools_test_sleeping_workers_are_woken :: proc(t: ^testing.T) {
-	sync.mutex_lock(&run_lock)
-	err := run(pools_test_idle_wake_app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
-	sync.mutex_unlock(&run_lock)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_idle_wake_app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
 }
 
 pools_test_task_deadline_child :: proc(count: ^int) -> (int, Error) {
@@ -467,8 +455,7 @@ pools_test_task_deadline_app :: proc() -> Error {
 
 @(test)
 pools_test_gate_and_task_deadline_in_one_section :: proc(t: ^testing.T) {
-	err := run_serialised(pools_test_task_deadline_app)
-	testing.expect_value(t, err, Error.None)
+	pools_test_expect_locked(t, pools_test_task_deadline_app)
 }
 
 Pool_Test_Detach :: struct { id: u64, entered, done: int }
@@ -485,8 +472,9 @@ pools_test_detach_thread :: proc(d: ^Pool_Test_Detach) {
 }
 
 // The pools of a live runtime are shut down from outside while a task is inside a job. The shutdown
-// waits for that task, whose worker wakes it without the registry lock the shutdown is holding. The
-// job's result stands. Later calls are refused with .Closed, and the runtime still exits cleanly.
+// clears the pools shortcut and waits for that task without holding the registry lock. The test
+// waits until the shortcut is cleared and the lock is free, then releases the job. The job's result
+// stands. Later calls are refused with .Closed, and the runtime still exits cleanly.
 pools_test_detach_app :: proc() -> Error {
 	gate: Pool_Test_Gate
 	future := async(pools_test_cancel_child, &gate)
@@ -501,8 +489,18 @@ pools_test_detach_app :: proc() -> Error {
 	}
 	defer { thread.join(th); thread.destroy(th) }
 	for sync.atomic_load(&d.entered) == 0 { yield() }
-	_ = sleep(20 * time.Millisecond)
-	held := sync.atomic_load(&d.done) == 0 // the job is still running, so shutdown must still wait
+	// Wait until shutdown has cleared the shortcut and released the registry lock. The gate is still closed.
+	deadline := deadline_now_ns() + i64(2 * time.Second)
+	detached := false
+	for !detached && deadline_now_ns() < deadline {
+		if sync.atomic_load(&tls_runtime.pools) == nil && sync.mutex_try_lock(&scheduler_registry_mutex) {
+			sync.mutex_unlock(&scheduler_registry_mutex)
+			detached = true
+		} else {
+			yield()
+		}
+	}
+	held := detached && sync.atomic_load(&d.done) == 0 // the job is still running, so shutdown must still wait
 	sync.atomic_store(&gate.release, 1)
 	value, err := await(future)
 	for sync.atomic_load(&d.done) == 0 { _ = sleep(time.Millisecond) }
@@ -522,9 +520,15 @@ pools_test_external_shutdown_waits_for_direct_callers :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, Error.None)
 }
 
-Pool_Test_Multi :: struct { result: Error }
+Pool_Test_Multi :: struct { result: Error, logged_thread: int }
 
-pools_test_multi_app :: proc() -> Error {
+pools_test_log :: proc(data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location) {
+	if .Thread_Id in options {
+		sync.atomic_store(&(^Pool_Test_Multi)(data).logged_thread, sync.current_thread_id())
+	}
+}
+
+pools_test_multi_app :: proc(m: ^Pool_Test_Multi) -> Error {
 	sum := 0
 	for i in 0..<400 {
 		v, err := blocking(pools_test_add, i)
@@ -532,19 +536,28 @@ pools_test_multi_app :: proc() -> Error {
 		sum += v
 	}
 	if sum != 400*399/2 + 400*7 || !pools_test_runtime_quiet() { return .Invalid }
+	log.info("task")
+	if sync.atomic_load(&m.logged_thread) != sync.current_thread_id() { return .Invalid }
+	worker, err := blocking(proc(_: int) -> int {
+		log.info("pool")
+		return sync.current_thread_id()
+	}, 0)
+	if err != .None || worker == sync.current_thread_id() || sync.atomic_load(&m.logged_thread) != worker {
+		return .Invalid
+	}
 	return .None
 }
 
 pools_test_multi_thread :: proc(m: ^Pool_Test_Multi) {
-	m.result = run(pools_test_multi_app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
+	context.logger = {procedure = pools_test_log, data = m, options = {.Thread_Id}}
+	m.result = run_with_data(pools_test_multi_app, m, Options{workers = 2, blocking_workers = 1, cpu_workers = 1})
 }
 
 // Several runtimes run pool calls at the same time. Each call stays inside its own runtime's pools
 // and each waiter is woken in its own runtime.
 @(test)
 pools_test_parallel_runtimes_stay_separate :: proc(t: ^testing.T) {
-	sync.mutex_lock(&run_lock)
-	defer sync.mutex_unlock(&run_lock)
+	sync.guard(&run_lock)
 	runs: [4]Pool_Test_Multi
 	threads: [4]^thread.Thread
 	for i in 0..<len(runs) {

@@ -4,6 +4,7 @@ import "core:os"
 import "core:thread"
 import "core:sync"
 import "core:time"
+import "base:runtime"
 
 POOL_WORKERS_DEFAULT :: 2
 POOL_QUEUE_CAPACITY_DEFAULT :: 64
@@ -79,15 +80,33 @@ pools: [32]^Pools_Runtime
 pools_count: int
 
 pool_init :: proc(p: ^Pool, workers, capacity: int) -> Error {
-	if workers <= 0 || capacity <= 0 { return .Invalid }
-	p.jobs = make([]Pool_Job, capacity)
+	if p == nil || workers <= 0 || capacity <= 0 { return .Invalid }
+	if capacity > max(int)/size_of(Pool_Job) || workers > max(int)/size_of(^thread.Thread) {
+		return .Out_Of_Memory
+	}
+	jobs, jobs_err := make([]Pool_Job, capacity)
+	if jobs_err != nil || len(jobs) != capacity {
+		if len(jobs) > 0 { delete(jobs) }
+		return .Out_Of_Memory
+	}
+	threads, threads_err := make([dynamic]^thread.Thread, 0, workers)
+	if threads_err != nil || cap(threads) < workers {
+		if cap(threads) > 0 { delete(threads) }
+		delete(jobs)
+		return .Out_Of_Memory
+	}
+	p.jobs = jobs
+	p.threads = threads
+	p.head, p.count = 0, 0
+	p.closed = false
 	p.spin = SCHEDULER_SPIN_ENABLED && os.get_processor_core_count() > 1
 	for _ in 0..<workers {
-		worker := thread.create_and_start_with_poly_data(p, pool_worker, name = "weave-pool")
+		worker := thread.create_and_start_with_poly_data2(p, context.logger, pool_worker_start, name = "weave-pool")
 		if worker == nil {
 			pool_shutdown(p)
 			return .Out_Of_Memory
 		}
+		// Preallocated to workers above, so append does not allocate here.
 		append(&p.threads, worker)
 	}
 	return .None
@@ -128,6 +147,8 @@ pool_shutdown :: proc(p: ^Pool) {
 	}
 	delete(p.threads)
 	delete(p.jobs)
+	p.threads = nil
+	p.jobs = nil
 	p.head, p.count = 0, 0
 }
 
@@ -142,6 +163,11 @@ pool_shutdown :: proc(p: ^Pool) {
 	if p.spinning > 0 { sync.atomic_add(&p.submit_seq, 1) }
 	if p.waiting > 0 && p.count > p.spinning { sync.cond_signal(&p.ready) }
 	return .None
+}
+
+@(private) pool_worker_start :: proc(p: ^Pool, logger: runtime.Logger) {
+	context.logger = logger
+	pool_worker(p)
 }
 
 pool_worker :: proc(p: ^Pool) {
@@ -173,8 +199,8 @@ pool_worker :: proc(p: ^Pool) {
 		ran_job = true
 		if job.direct != nil { direct_execute(job); continue }
 		if deadline_expired(job.deadline_ns) {
-			// The deadline passed while the job waited in the queue. Skip the invocation entirely, so
-			// the job's effect never happens. The caller reads the state before it is woken.
+			// The deadline passed while the job waited in the queue. Skip the invocation entirely, then
+			// publish expiration before waking the caller.
 			if job.finished != nil { sync.atomic_store(job.finished, POOL_FINISHED_EXPIRED) }
 		} else {
 			job.invoke(job.data)
@@ -287,6 +313,16 @@ pools_release :: proc(runtime: ^Pools_Runtime) {
 	sync.mutex_unlock(&pools_lock)
 }
 
+// Tasks borrow directly. Other callers take a registry reference.
+@(private) current_pools :: proc() -> (^Pools_Runtime, bool) {
+	if p := scheduler_pools_enter(); p != nil { return cast(^Pools_Runtime)p, true }
+	return pools_acquire(runtime_id()), false
+}
+
+@(private) release_current_pools :: proc(p: ^Pools_Runtime, direct: bool) {
+	if direct { scheduler_pools_leave() } else { pools_release(p) }
+}
+
 Pool_Call :: struct($A: typeid, $R: typeid) {
 	fn: proc(A) -> R,
 	arg: A,
@@ -303,25 +339,14 @@ pool_invoke :: proc($A: typeid, $R: typeid) -> proc(rawptr) {
 	return invoke
 }
 
-// pool_submit_wait queues one job and parks the calling task until a worker has finished with it.
+// pool_submit_wait queues one job and parks the calling task until a worker finishes with it.
 //
-// The wait is noninterruptible, so task_cancel never wakes it. The argument storage therefore
-// stays valid until the worker has published its state. The park is awaited once. If it returns
-// an error after the job was queued, the call still spins on `finished`, because the worker still
-// holds that storage. `gate` refuses a caller that is already cancelled before anything is queued.
-// Cleanup passes gate = false so that a release reaches the pool even after cancellation.
-//
-// `deadline_ns` is an absolute deadline on the deadline_now_ns clock (0 = none). It is checked in
-// three places, and only the first two stop an invocation:
-//   - before queueing: an expired call returns .Deadline and is never queued;
-//   - when a worker dequeues the job: an expired job is skipped, so it is never invoked;
-//   - after the job ran: the result stands, and .Deadline is reported with it.
-// A job that has started always runs to completion, so the caller never returns a borrowed buffer
-// while a worker still uses it. Because of that, a deadline cannot end the caller's park early:
-// the caller returns as soon as a worker reaches the job, whether to skip or to finish it.
-//
-// Once a job has run, its result stands. A cancellation that arrived while it ran is reported
-// as .Cancelled after the result is complete, never in place of it.
+// The noninterruptible park keeps argument storage valid until the worker publishes `finished`,
+// even if parking reports an error after enqueue. `gate` rejects callers that are already cancelled
+// before enqueue, and cleanup disables it. A queued job can still run after cancellation.
+// `deadline_ns` is absolute on the deadline_now_ns clock, and 0 means none. The caller checks it
+// before enqueue and after the job returns, and the worker checks it on dequeue. The worker skips
+// expired queued jobs. Started jobs finish, and their result stays valid with .Deadline or .Cancelled.
 pool_submit_wait :: proc(pool: ^Pool, invoke: proc(rawptr), data: rawptr, finished: ^int, gate := true, deadline_ns: i64 = 0, inherit_deadline := false) -> Error {
 	// One runtime critical section covers the gate, the deadline (with inherit_deadline, the shorter
 	// of deadline_ns and the task's own, as call_deadline) and the wait registration.
@@ -345,27 +370,19 @@ pool_submit_wait :: proc(pool: ^Pool, invoke: proc(rawptr), data: rawptr, finish
 
 // pool_run runs fn on a pool worker and parks the caller until the job finishes or is skipped.
 //
-// `ran` reports whether the job was invoked. When it was, `result` is the job's own result and is
-// valid even when `err` is .Cancelled or .Deadline. When `ran` is false the job never started, and
-// `err` says why (.Deadline for an expired call or queued job, .Cancelled, .Capacity, .Closed, ...).
-// `gate` is passed to pool_submit_wait. `deadline_ns` is absolute; 0 means none. With
-// `inherit_deadline` the call also works to the calling task's deadline, as if deadline_ns had been
-// passed through call_deadline, but without a separate lock for it.
+// `ran` reports whether `fn` was invoked. If true, `result` is valid even with .Cancelled or
+// .Deadline. If false, `err` explains why it never started, such as .Deadline, .Cancelled,
+// .Capacity, or .Closed. `gate`, absolute `deadline_ns`, and `inherit_deadline` go to
+// pool_submit_wait. Zero means no deadline. Inherited task deadlines are read in the same critical
+// section as the gate.
 pool_run :: proc(kind: Pool_Kind, fn: proc($A) -> $R, arg: A, gate: bool, deadline_ns: i64 = 0, inherit_deadline := false) -> (result: R, ran: bool, err: Error) {
-	// A nil procedure, including a typed nil variable, has nothing to run. Refuse it here, because a
-	// worker would otherwise call it and crash the process.
+	// Refuse a nil proc here. A worker would call it and crash the process.
 	if fn == nil { return {}, false, .Invalid }
-	// A task reaches its own runtime's pools through the runtime. Anything else, and a runtime
-	// whose pools are closing, goes through the registry.
-	pool_runtime := cast(^Pools_Runtime)scheduler_pools_enter()
-	direct := pool_runtime != nil
-	if !direct {
-		pool_runtime = pools_acquire(runtime_id())
-		if pool_runtime == nil { return {}, false, .Closed }
-	}
-	defer if direct { scheduler_pools_leave() } else { pools_release(pool_runtime) }
-	// The non-interruptible wait keeps this fiber's stack alive until the
-	// worker publishes finished. Bound the stack cost for large user types.
+	pool_runtime, direct := current_pools()
+	if pool_runtime == nil { return {}, false, .Closed }
+	defer release_current_pools(pool_runtime, direct)
+	// The noninterruptible wait keeps this frame live until the worker publishes finished.
+	// The heap choice uses the size of the whole Pool_Call, including its argument and result.
 	Call :: Pool_Call(A, R)
 	pool := &pool_runtime.blocking
 	if kind == .CPU { pool = &pool_runtime.cpu }
@@ -390,9 +407,9 @@ pool_call_wait :: proc(pool: ^Pool, call: ^Pool_Call($A, $R), gate: bool, deadli
 }
 
 // pool_run_cleanup runs a job whose effect must happen, such as closing a descriptor. It ignores
-// cancellation and has no deadline, so the effect is not skipped because the caller ran out of
-// time. When the queue is full it yields and tries again, so the effect is never skipped for
-// capacity reasons. It gives up only when the pool is closed or the call is outside a task.
+// cancellation and has no deadline, so the caller's timeout cannot skip the effect. On .Capacity it
+// yields and retries. A refused job was never queued, so the retry is safe. Other errors, such as
+// .Closed during shutdown, return without retrying.
 pool_run_cleanup :: proc(kind: Pool_Kind, fn: proc($A) -> $R, arg: A) -> (result: R, ran: bool, err: Error) {
 	for {
 		result, ran, err = pool_run(kind, fn, arg, false)

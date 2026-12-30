@@ -117,34 +117,37 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
 	return value, result.err != .None ? result.err : p.err
 }
 
-@(private) Continuation :: struct($A: typeid, $B: typeid) {
+@(private) Continuation :: struct($A, $B, $C, $F: typeid) {
 	result:    Result(B),
 	input:     Shared_Future(A),
-	transform: proc(_: A) -> (B, Error),
+	capture:   C,
+	transform: F,
 }
 
-// The input of a transform is borrowed until the callback returns.
-// A Blob returned from the callback must own its own lease.
-then :: proc(f: Future($A), transform: proc(_: A) -> ($B, Error)) -> Future(B) {
+@(private) launch_transform :: proc($B: typeid, f: Future($A), capture: $C, transform: $F) -> Future(B) {
 	if transform == nil {return future_launch_failed(B, .Invalid)}
-	frame, ok := alloc_frame(Continuation(A, B))
+	frame, ok := alloc_frame(Continuation(A, B, C, F))
 	if !ok {return future_launch_failed(B, .Out_Of_Memory)}
-	frame.input, frame.transform = shared(f), transform
+	frame.input, frame.capture, frame.transform = shared(f), capture, transform
 	if frame.input.err != .None {
 		err := frame.input.err
 		frame_free(frame)
 		return future_launch_failed(B, err)
 	}
 	entry := proc(data: rawptr) -> Error {
-		a := (^Continuation(A, B))(data)
+		a := (^Continuation(A, B, C, F))(data)
 		v, e := shared_await(a.input)
 		defer {when A == Blob {blob_release(v)}}
 		if e != .None {return e}
-		a.result.value, a.result.err = a.transform(v)
+		when F == (proc(A) -> (B, Error)) {
+			a.result.value, a.result.err = a.transform(v)
+		} else {
+			a.result.value, a.result.err = a.transform(a.capture, v)
+		}
 		return a.result.err
 	}
 	cleanup := proc(data: rawptr) {
-		a := (^Continuation(A, B))(data)
+		a := (^Continuation(A, B, C, F))(data)
 		when B == Blob {blob_release(a.result.value)}
 		shared_release(a.input)
 		frame_free(data)
@@ -163,4 +166,16 @@ then :: proc(f: Future($A), transform: proc(_: A) -> ($B, Error)) -> Future(B) {
 		return future_launch_failed(B, err)
 	}
 	return {ops = future_ops(B), token = token}
+}
+
+// The input of a transform is borrowed until the callback returns.
+// A Blob returned from the callback must own its own lease.
+then :: proc{then_plain, then_captured}
+
+@(private) then_plain :: proc(f: Future($A), transform: proc(_: A) -> ($B, Error)) -> Future(B) {
+	return launch_transform(B, f, Unit{}, transform)
+}
+
+@(private) then_captured :: proc(f: Future($A), capture: $C, transform: proc(C, A) -> ($B, Error)) -> Future(B) {
+	return launch_transform(B, f, capture, transform)
 }

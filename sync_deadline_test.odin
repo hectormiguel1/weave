@@ -3,6 +3,7 @@ package weave
 // Deadline tests for wait groups, semaphores and fiber mutexes, run through the
 // scheduler. Run with ODIN_TEST_THREADS=1, because run() is process-exclusive.
 
+import "core:sync"
 import "core:testing"
 import "core:time"
 
@@ -10,7 +11,10 @@ wg_deadline_timeout_app :: proc() -> Error {
 	wg: Wait_Group
 	if err := wait_group_add(&wg, 1); err != .None { return err }
 	if werr := wait_group_wait_deadline(&wg, deadline_after(2 * time.Millisecond)); werr != .Deadline { return .Invalid }
-	if wg.waiters.first != nil || wg.waiters.last != nil || wg.locked { return .Invalid }
+	if !sync.mutex_try_lock(&wg.mutex) { return .Invalid }
+	idle := wg.waiters.first == nil && wg.waiters.last == nil
+	sync.mutex_unlock(&wg.mutex)
+	if !idle { return .Invalid }
 	if wg.count != 1 { return .Invalid }
 	// The count is still outstanding, so the group cannot be destroyed yet.
 	if derr := wait_group_destroy(&wg); derr != .Busy { return .Invalid }

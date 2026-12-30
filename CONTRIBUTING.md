@@ -8,11 +8,17 @@ For a hang or race, include the worker count, runtime options, any deadlines and
 
 ## Send a patch
 
-Start a branch from `main` and keep the change focused. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
+Start a branch from `next` and keep the change focused. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
 
 We welcome AI-generated code, documentation and bug reports. If you submit a patch, you're responsible for it. Review the entire diff, run the tests yourself and be ready to explain your choices, including what happens on failure and who owns any new resources. We may review unverified patches more closely or decline them pending validation.
 
-Open the pull request against `main`. Include the commands you ran, the results and anything you couldn't check.
+Open the pull request against `next`. We merge releases into `main` by pull request. Include the commands you ran, the results and anything you couldn't check.
+
+## Package boundaries
+
+The scheduler owns the task and wait queues. Keep operations that need those queues with the runtime. Add the corresponding public aliases to [tasks](tasks/), [streams](streams/), [files](files/) or [net](net/) so a caller can use either import path.
+
+The [memory](memory/) package owns byte leases and buffer pools. Filesystem metadata and change requests live in [fsmodel](fsmodel/). Both can be used without starting a runtime. Keep interoperability tests in [tests/consumer](tests/consumer/).
 
 ## Testing
 

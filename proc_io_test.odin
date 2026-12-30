@@ -5,51 +5,13 @@ package weave
 import "core:testing"
 import "core:time"
 
-pipe_reader_job :: proc(r: ^Pipe_Reader) -> (int, Error) {
-	buf: [128*1024]u8
-	total := 0
-	for {
-		n, err := pipe_read(r, buf[total:])
-		if err == .EOF { return total, .None }
-		if err != .None { return total, err }
-		total += n
-		if total == len(buf) { return total, .None }
-	}
-}
-
 process_sleep_job :: proc() -> (Process_Result, Error) { return process_run([]string{"/bin/sleep", "10"}) }
-
-@(test)
-proc_io_pipe_moves_more_than_kernel_capacity :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		r, w, e := pipe_make(); if e != .None { return e }
-		defer pipe_reader_close(&r); defer pipe_writer_close(&w)
-		reader := async(pipe_reader_job, &r)
-		payload := make([]u8, 128*1024); defer delete(payload)
-		for i in 0..<len(payload) { payload[i] = u8(i) }
-		n, write_err := pipe_write(&w, payload, deadline_after(2*time.Second))
-		if write_err != .None { _, _ = await(reader); return write_err }
-		pipe_writer_close(&w)
-		got, read_err := await(reader)
-		if read_err != .None || got != n || got != len(payload) { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
-}
 
 // A write after the reader closed must return .Closed. With SIGPIPE raised
 // instead, the test process would die before reaching the expectation.
 @(test)
 proc_io_pipe_write_after_reader_close_is_not_sigpipe :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		r, w, e := pipe_make(); if e != .None { return e }
-		defer pipe_writer_close(&w)
-		pipe_reader_close(&r)
-		n, write_err := pipe_write(&w, []u8{1, 2, 3}, deadline_after(time.Second))
-		if write_err != .Closed || n != 0 { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	proc_io_run(t, pipe_write_after_reader_close_check)
 }
 
 // Shutdown must reach the socket endpoint even if a descriptor copy exists.
@@ -57,82 +19,74 @@ proc_io_pipe_write_after_reader_close_is_not_sigpipe :: proc(t: ^testing.T) {
 // start forks before its CLOEXEC descriptors have been closed by exec.
 @(test)
 proc_io_pipe_reader_shutdown_reaches_duplicate :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		r, w, e := pipe_make(); if e != .None { return e }
 		defer pipe_writer_close(&w)
 		duplicate, dup_ok := pio_dup(r.fd)
 		if !dup_ok { pipe_reader_close(&r); return .IO }
 		defer pio_close(duplicate)
 		pipe_reader_close(&r)
-		n, write_err := pipe_write(&w, []u8{1, 2, 3}, deadline_after(time.Second))
-		if write_err != .Closed || n != 0 { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+		return pipe_write_expects_closed(&w)
+	})
 }
 
 @(test)
 proc_io_process_echo_and_separate_stderr :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		result, e := process_run([]string{"/bin/sh", "-c", "printf out; printf err 1>&2"})
 		if e != .None { return e }
 		defer delete(result.stdout); defer delete(result.stderr)
 		if string(result.stdout[:]) != "out" || string(result.stderr[:]) != "err" || !result.state.success { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Output several times the pipe capacity must be drained while the child runs.
 @(test)
 proc_io_process_output_larger_than_pipe :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		result, e := process_run([]string{"/bin/sh", "-c", "head -c 300000 /dev/zero"}, deadline_after(5*time.Second))
 		if e != .None { return e }
 		defer delete(result.stdout); defer delete(result.stderr)
 		if len(result.stdout) != 300000 || len(result.stderr) != 0 { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Memory is bounded by output_limit; exceeding it returns .Capacity.
 @(test)
 proc_io_process_output_limit_is_enforced :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		_, e := process_run([]string{"/bin/sh", "-c", "head -c 4096 /dev/zero"}, deadline_after(5*time.Second), 1024)
 		if e != .Capacity { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 @(test)
 proc_io_process_deadline_kills_and_reaps :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		_, e := process_run([]string{"/bin/sleep", "10"}, deadline_after(20*time.Millisecond))
 		if e != .Deadline { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 @(test)
 proc_io_process_cancellation_kills_and_reaps :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		future := async(process_sleep_job)
 		if e := sleep(20*time.Millisecond); e != .None { _ = cancel_and_join(future); return e }
 		e := cancel_and_join(future)
 		if e != .Cancelled { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // A grandchild holding stdout open must not delay return once the child is reaped.
 @(test)
 proc_io_process_inherited_descriptor_does_not_hang_exit :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		start := time.tick_now()
 		result, e := process_run([]string{"/bin/sh", "-c", "sleep 3 & printf done"}, deadline_after(10*time.Second))
 		if e != .None { return e }
@@ -140,15 +94,14 @@ proc_io_process_inherited_descriptor_does_not_hang_exit :: proc(t: ^testing.T) {
 		if string(result.stdout[:]) != "done" { return .Invalid }
 		if time.tick_since(start) > 2*time.Second { return .Deadline }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Cancellation kills and reaps the child without waiting for a grandchild that
 // still holds the output descriptors.
 @(test)
 proc_io_process_cancel_with_inherited_descriptor_returns_promptly :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		future := async(proc() -> (Process_Result, Error) {
 			return process_run([]string{"/bin/sh", "-c", "sleep 3 & sleep 3"})
 		})
@@ -157,8 +110,7 @@ proc_io_process_cancel_with_inherited_descriptor_returns_promptly :: proc(t: ^te
 		if e := cancel_and_join(future); e != .Cancelled { return .Invalid }
 		if time.tick_since(start) > time.Second { return .Deadline }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 @(test)

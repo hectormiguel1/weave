@@ -445,44 +445,57 @@ run_future_app :: proc(t: ^testing.T, app: proc() -> Error, options := Options{w
 	}
 }
 
-@(test)
-test_future_variants :: proc(t: ^testing.T) {
+run_future_test :: proc(t: ^testing.T, app: proc() -> Error, options := Options{workers = 1, max_tasks = 64}, loc := #caller_location, reset_hits := false) {
+	sync.guard(&future_test_mutex)
+	if reset_hits { sync.atomic_store(&future_hits, 0) }
+	run_future_app(t, app, options, loc)
+}
+
+run_future_hits_test :: proc(t: ^testing.T, app: proc() -> Error, expected_hits: int, options := Options{workers = 1, max_tasks = 64}, loc := #caller_location) {
 	sync.guard(&future_test_mutex)
 	sync.atomic_store(&future_hits, 0)
-	run_future_app(t, app_variants)
+	run_future_app(t, app, options, loc)
+	testing.expect_value(t, sync.atomic_load(&future_hits), expected_hits, loc)
+}
+
+run_blocked_sibling_test :: proc(t: ^testing.T, app: proc() -> Error, loc := #caller_location) {
+	sync.guard(&future_test_mutex)
+	start := time.tick_now()
+	err := run(app, Options{workers = 2, max_tasks = 64})
+	elapsed := time.tick_since(start)
+	testing.expect_value(t, err, Error.IO, loc)
+	testing.expectf(t, elapsed < 2 * time.Second, "scope exit took %v; blocked sibling was not cancelled", elapsed, loc = loc)
+}
+
+@(test)
+test_future_variants :: proc(t: ^testing.T) {
+	run_future_test(t, app_variants, reset_hits = true)
 }
 
 @(test)
 test_future_copied_and_consumed :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_copied_consumed)
+	run_future_test(t, app_copied_consumed)
 }
 
 @(test)
 test_future_cancel :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_cancel)
+	run_future_test(t, app_cancel)
 }
 
 @(test)
 test_future_cross_task_rejected :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_cross_task)
+	run_future_test(t, app_cross_task)
 }
 
 @(test)
 test_future_capacity_failure :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_capacity, Options{workers = 1, max_tasks = 2})
+	run_future_test(t, app_capacity, Options{workers = 1, max_tasks = 2})
 }
 
 @(test)
 test_future_spawn :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	sync.atomic_store(&future_hits, 0)
-	run_future_app(t, app_spawn, Options{workers = 2, max_tasks = 64})
 	// run() returns only after every spawned child finishes: 1 + 3 + 1.
-	testing.expect_value(t, sync.atomic_load(&future_hits), 5)
+	run_future_hits_test(t, app_spawn, 5, Options{workers = 2, max_tasks = 64})
 }
 
 @(test)
@@ -496,16 +509,12 @@ test_future_spawn_error_propagates :: proc(t: ^testing.T) {
 
 @(test)
 test_future_unjoined_child_finishes :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	sync.atomic_store(&future_hits, 0)
-	run_future_app(t, app_no_join)
-	testing.expect_value(t, sync.atomic_load(&future_hits), 10)
+	run_future_hits_test(t, app_no_join, 10)
 }
 
 @(test)
 test_future_fanout_workers :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_fanout, Options{workers = 4, max_tasks = 64})
+	run_future_test(t, app_fanout, Options{workers = 4, max_tasks = 64})
 }
 
 @(test)
@@ -527,54 +536,42 @@ test_future_unobserved_failure :: proc(t: ^testing.T) {
 
 @(test)
 test_future_blocked_sibling_cancelled_at_exit :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	start := time.tick_now()
-	err := run(app_blocked_sibling, Options{workers = 2, max_tasks = 64})
-	elapsed := time.tick_since(start)
-	testing.expect_value(t, err, Error.IO)
-	testing.expectf(t, elapsed < 2 * time.Second, "scope exit took %v; blocked sibling was not cancelled", elapsed)
+	run_blocked_sibling_test(t, app_blocked_sibling)
 }
 
 @(test)
 test_future_observed_errors :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_observed_errors)
+	run_future_test(t, app_observed_errors)
 }
 
 @(test)
 test_future_invalid_payload_releases :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_invalid_payload_releases, Options{workers = 1, max_tasks = 3})
+	run_future_test(t, app_invalid_payload_releases, Options{workers = 1, max_tasks = 3})
 }
 
 @(test)
 test_future_timed_wait_then_repeat :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_timed_wait, Options{workers = 2, max_tasks = 64})
+	run_future_test(t, app_timed_wait, Options{workers = 2, max_tasks = 64})
 }
 
 @(test)
 test_future_deadline_payload_is_result :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_deadline_payload)
+	run_future_test(t, app_deadline_payload)
 }
 
 @(test)
 test_future_cancelled_waiter_drains :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_cancelled_waiter, Options{workers = 2, max_tasks = 64})
+	run_future_test(t, app_cancelled_waiter, Options{workers = 2, max_tasks = 64})
 }
 
 @(test)
 test_future_blocking_region_rejects :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_blocking_region_rejects, Options{workers = 1, spare_workers = 1, max_tasks = 64})
+	run_future_test(t, app_blocking_region_rejects, Options{workers = 1, spare_workers = 1, max_tasks = 64})
 }
 
 @(test)
 test_future_zero_deadline_waits :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_zero_deadline_waits, Options{workers = 2, max_tasks = 64})
+	run_future_test(t, app_zero_deadline_waits, Options{workers = 2, max_tasks = 64})
 }
 
 @(test)
@@ -586,20 +583,17 @@ test_future_methods_and_outcomes :: proc(t: ^testing.T) {
 
 @(test)
 test_future_nil_callback_rejected :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_nil_future)
+	run_future_test(t, app_nil_future)
 }
 
 @(test)
 test_future_status_transitions :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_future_status_transitions, Options{workers = 2, max_tasks = 64})
+	run_future_test(t, app_future_status_transitions, Options{workers = 2, max_tasks = 64})
 }
 
 @(test)
 test_future_then_on_method :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	run_future_app(t, app_future_then_on)
+	run_future_test(t, app_future_then_on)
 }
 
 // Same as app_blocked_sibling with the sibling created first, so the failure is
@@ -612,10 +606,5 @@ app_blocked_sibling_reversed :: proc() -> Error {
 
 @(test)
 test_future_blocked_sibling_reversed :: proc(t: ^testing.T) {
-	sync.guard(&future_test_mutex)
-	start := time.tick_now()
-	err := run(app_blocked_sibling_reversed, Options{workers = 2, max_tasks = 64})
-	elapsed := time.tick_since(start)
-	testing.expect_value(t, err, Error.IO)
-	testing.expectf(t, elapsed < 2 * time.Second, "scope exit took %v; blocked sibling was not cancelled", elapsed)
+	run_blocked_sibling_test(t, app_blocked_sibling_reversed)
 }

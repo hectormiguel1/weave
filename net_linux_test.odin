@@ -85,7 +85,7 @@ net_linux_entry_layout_and_lazy_et_registration :: proc(t: ^testing.T) {
 			net_wait_parked(server, true)
 			if !se.registered { return .Invalid }
 			if sent, serr := send_all(client, []u8{u8(round)}); serr != .None || sent != 1 { return .Invalid }
-			if n, rerr := net_wait_future(fut); rerr != .None || n != 1 { return .Invalid }
+			if n, rerr := await(fut); rerr != .None || n != 1 { return .Invalid }
 		}
 		if se.read_seq < 5 { return .Invalid }
 		return .None

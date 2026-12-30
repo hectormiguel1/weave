@@ -50,6 +50,21 @@ main :: proc() {
 
 To use Weave in your own project, put the checkout alongside your application directory and change the import to `import w "../weave"`. Run `odin run app` from the directory that contains both `app/` and `weave/`.
 
+## Choosing an import
+
+The root package includes the task and I/O APIs used in the examples. If a file only handles one part of the job, you can import that package directly. For example, a progress panel can import `"../weave/streams"` and accept a `streams.Source(Progress)` from a producer that uses `w.source`.
+
+| Package | Use it for |
+| --- | --- |
+| [tasks](tasks/) | Starting work and collecting results |
+| [streams](streams/) | Bounded channels, stream endpoints and host callbacks |
+| [files](files/) | Reading files and working with filesystem providers |
+| [net](net/) | Network connections and data transfers |
+| [memory](memory/) | Sharing byte leases and reusing buffers |
+| [containerfs](containerfs/) and [archivefs](archivefs/) | Mounting containers and archives |
+
+The first four packages refer to the same procedures and types as the root. Splitting imports across files doesn't create a second runtime. A future still has one result to consume, and a copy of a blob still shares the original lease.
+
 ## Overlap two file reads
 
 Launch both reads before waiting for either result. The [read_pair example](examples/read_pair/main.odin) uses one scheduler worker and runs the file jobs on the blocking pool. It adds `import "base:runtime"` and `import "core:time"` to the imports above.
@@ -124,9 +139,25 @@ odin build examples/scopes -out:build/scopes
 
 A decision can trigger cancellation immediately. The scope still joins the children before it returns. See [scope lifetime](docs/API.md#scope-lifetime) for timeouts, limits and nested scopes.
 
+## Pass events between tasks
+
+Use a [stream](docs/API.md#event-streams) when a task produces a series of values. Pass a `Sink(T)` to each producer and a `Source(T)` to each consumer. A full stream parks the sending task and leaves its worker free. Consumers share the work. Each event goes to one of them in the order the stream accepts it.
+
+The [events example](examples/events/main.odin) has two producers. A Weave task turns their results into progress updates. The UI thread applies each update when it pumps its dispatcher.
+
+```odin
+// In the task that starts the producers
+listener := w.listen(w.source(&input), Forward{&input, out}, forward)
+
+// On the UI thread
+w.listen(w.source(&updates), &dispatcher, &progress, on_event, batch = 4) or_return
+```
+
+Both calls pass a typed capture as the callback's first argument. The worker can park while the UI catches up. Close the input after the producers finish, then await `listener` before freeing it.
+
 ## Working with a host loop
 
-For a UI, attach a dispatcher to the UI thread and run Weave on a background thread. Submit work with `chan_try_send`, handle `.Busy` on the host, and call `then_on` from the task that owns the future. The callback runs when the UI thread pumps the dispatcher. The [host loop](examples/host_loop/README.md) shows how to handle backpressure and shut down the runner.
+For a single result, pass the model to [`then_on`](docs/API.md#typed-captures) in the task that owns the future. With `w.then_on(f, &dispatcher, &counter, on_result)`, the UI thread calls `on_result(&counter, value, err)` when it pumps the dispatcher. Keep the counter alive until delivery. The [host loop](examples/host_loop/README.md) shows how to handle a full queue and shut down the runner.
 
 In a threaded Bifröst window, the dispatcher's wake callback should call `desktop.render_notify(render)`. Pump the dispatcher on the UI thread before building the affected widgets. For a single-threaded GLFW loop, see [requesting a frame](https://github.com/hectormiguel1/bifrost/tree/main/desktop#requesting-a-frame).
 

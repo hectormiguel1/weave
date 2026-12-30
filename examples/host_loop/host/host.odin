@@ -89,10 +89,8 @@ Job :: struct {
 
 @(private = "file")
 Result :: struct {
-	id:      int,
 	value:   int,
 	worker:  int,
-	session: ^Session,
 }
 
 @(private = "file")
@@ -302,15 +300,14 @@ run_job :: proc(job: Job) {
 	s := job.session
 	future := w.async(work, job)
 	if future.failed {
-		// The child never started, so its value is zero and carries no session.
-		// Record the failure here and never hand a zero value to the callback.
+		// A failed launch has no worker result to deliver.
 		o := &s.outcomes[job.id]
 		o.state, o.err = .Failed, future.ready_error
 		sync.atomic_add(&s.failed_total, 1)
 		return
 	}
 	for {
-		err := w.then_on(future, &s.dispatcher, on_complete)
+		err := w.then_on(future, &s.dispatcher, job, on_complete)
 		if err == .None { return }
 		if err == .Capacity && !sync.atomic_load(&s.abort) {
 			_ = w.sleep(time.Millisecond)
@@ -351,9 +348,9 @@ work :: proc(job: Job) -> (Result, w.Error) {
 		remaining -= step
 	}
 	if sync.atomic_load(&s.abort) {
-		return Result{id = job.id, session = s}, .Cancelled
+		return Result{}, .Cancelled
 	}
-	return Result{id = job.id, value = job.id * job.id, worker = sync.current_thread_id(), session = s}, .None
+	return Result{value = job.id * job.id, worker = sync.current_thread_id()}, .None
 }
 
 @(private = "file")
@@ -367,18 +364,15 @@ record_max :: proc(s: ^Session, n: int) {
 
 // Runs on the UI thread, inside dispatcher_pump, never inside a Weave task.
 @(private = "file")
-on_complete :: proc(r: Result, err: w.Error) {
-	// A launched job always returns its session. A nil session means a zero value
-	// reached us; leave the job Pending so verify reports it as unaccounted.
-	s := r.session
-	if s == nil { return }
+on_complete :: proc(job: Job, r: Result, err: w.Error) {
+	s := job.session
 	if sync.current_thread_id() != s.ui_thread { s.off_main += 1 }
-	o := &s.outcomes[r.id]
+	o := &s.outcomes[job.id]
 	o.deliveries += 1
 	if o.state == .Pending { o.state = .Delivered }
 	o.value, o.worker, o.err = r.value, r.worker, err
 	sync.atomic_add(&s.delivered_total, 1)
-	if s.cfg.observe != nil { s.cfg.observe(s.cfg.observe_data, r.id, r.value, err) }
+	if s.cfg.observe != nil { s.cfg.observe(s.cfg.observe_data, job.id, r.value, err) }
 }
 
 @(private = "file")

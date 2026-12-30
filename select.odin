@@ -62,16 +62,6 @@ chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error
 	return chan_recv_step_locked(cs.chan)
 }
 
-@(private) deadline_passed :: proc(deadline_ns: i64) -> bool { return deadline_expired(deadline_ns) }
-
-// Reports why a blocking operation must not wait: .Cancelled, or .Deadline when the
-// task inherits a deadline that has passed. Otherwise .None, including outside a task.
-@(private) blocking_interrupt :: proc() -> Error {
-	e := check_cancel()
-	if e == .Cancelled || e == .Deadline { return e }
-	return .None
-}
-
 // Blocks until one case completes, the deadline passes, or the task is cancelled.
 // Returns the index of the completed case and, for a receive, its value. The index is
 // -1 when no case completed. Cancellation returns .Cancelled and an expired deadline
@@ -128,22 +118,32 @@ chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wa
 	if len(cases) <= SELECT_INLINE_CASES {
 		records = inline_records[:len(cases)]
 	} else {
-		heap_records = make([]Chan_Waiter(T), len(cases))
+		when size_of(Chan_Waiter(T)) > 0 {
+			if len(cases) > max(int)/size_of(Chan_Waiter(T)) {
+				return -1, T{}, .Out_Of_Memory
+			}
+		}
+		allocated, alloc_err := make([]Chan_Waiter(T), len(cases))
+		if alloc_err != nil || len(allocated) != len(cases) {
+			if len(allocated) > 0 { delete(allocated) }
+			return -1, T{}, .Out_Of_Memory
+		}
+		heap_records = allocated
 		records = heap_records
 	}
 	defer if heap_records != nil { delete(heap_records) }
 
 	for {
-		interrupt := blocking_interrupt()
+		interrupt := check_cancel()
 		if interrupt == .Cancelled { return -1, T{}, .Cancelled }
 		if i, v, e, done := chan_poll_all(cases); done { return i, v, e }
-		if interrupt == .Deadline || deadline_passed(deadline_ns) { return -1, T{}, .Deadline }
+		if interrupt == .Deadline || deadline_expired(deadline_ns) { return -1, T{}, .Deadline }
 
 		w, werr := wait_begin(task, reason = reason, deadline = deadline_ns)
 		if werr != .None { return -1, T{}, werr }
 		// A deadline that passed while the wait was begun is not published. The next
 		// pass polls once more and then reports .Deadline.
-		if deadline_passed(deadline_ns) {
+		if deadline_expired(deadline_ns) {
 			wait_abort(w)
 			continue
 		}
@@ -169,13 +169,9 @@ chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wa
 			}
 		}
 
-		// A cancel or an expired deadline that arrived before this point is not
-		// delivered by a park, so the wait is abandoned instead of parked.
-		pre_park := blocking_interrupt()
-		cancelled := pre_park == .Cancelled
-		timed_out := !cancelled && (pre_park == .Deadline || deadline_passed(deadline_ns))
-		park_err: Error
-		if cancelled || timed_out {
+		// Check cancellation and both deadlines together before parking.
+		park_err := io_worker_stop(tls_runtime, tls_task, deadline_ns)
+		if park_err != .None {
 			wait_abort(w)
 		} else {
 			park_err = wait_park(w)
@@ -198,8 +194,6 @@ chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wa
 			if cases[winner].op == .Recv { return winner, records[winner].value, records[winner].outcome }
 			return winner, T{}, records[winner].outcome
 		}
-		if cancelled { return -1, T{}, .Cancelled }
-		if timed_out { return -1, T{}, .Deadline }
 		if park_err != .None { return -1, T{}, park_err }
 		// No winner and no error: a case became ready while publishing, or the wake was
 		// not for this operation. The next pass polls and checks the deadline again.

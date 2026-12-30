@@ -117,6 +117,7 @@ test_launch_failures_are_reported_not_delivered :: proc(t: ^testing.T) {
 	})
 	defer host.destroy_report(&report)
 
+	if !testing.expect_value(t, err, w.Error.None) do return
 	testing.expect_value(t, report.run_error, w.Error.None)
 	testing.expect(t, report.failed > 0, "task slots were not exhausted; the launch-failure path was not exercised")
 	testing.expect_value(t, obs.calls, report.delivered)
