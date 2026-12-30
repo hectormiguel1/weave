@@ -8,11 +8,19 @@ For a hang or race, include the worker count, runtime options, any deadlines and
 
 ## Send a patch
 
-Start a branch from `next` and keep the change focused. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
+Start a focused branch such as `feat/stream-metrics` from the latest `next`. Discuss public API changes in an issue first. For a bug fix, add a test that fails on the old code. For documentation, check the links and run any examples you change.
 
 We welcome AI-generated code, documentation and bug reports. If you submit a patch, you're responsible for it. Review the entire diff, run the tests yourself and be ready to explain your choices, including what happens on failure and who owns any new resources. We may review unverified patches more closely or decline them pending validation.
 
-Open the pull request against `next`. We merge releases into `main` by pull request. Include the commands you ran, the results and anything you couldn't check.
+Open your pull request against `next`, including for fixes and documentation. Include the commands you ran, the results and anything you couldn't check.
+
+## Releases
+
+`next` stages the next release. Both `next` and `main` require pull requests, including for administrators.
+
+1. Once the release changes land on `next`, branch from it and open a version bump PR against `next`. Update [CHANGELOG.md](CHANGELOG.md) with the version, date and release notes.
+2. After the bump merges, verify the exact `next` commit and open the release PR from `next` to `main`. Repeat verification if the head changes.
+3. Use a merge commit for the release so `main` retains the history of `next`. Keep `next` for the following release.
 
 ## Package boundaries
 
