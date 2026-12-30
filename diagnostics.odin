@@ -67,6 +67,43 @@ task_info_locked :: proc(rt: ^Runtime, slot: u32, t: ^Task_Record) -> Task_Info 
 	return info
 }
 
+@(private) Task_Counts :: struct {
+	tasks_in_use, runnable, held, running: int,
+	interruptible_waits, noninterruptible_waits, complete, cancelled, draining: int,
+	root_cancelled, caller_cancelled: bool,
+}
+
+// Caller holds rt.mutex.
+@(private) count_tasks_locked :: proc(rt: ^Runtime, out: []Task_Info = nil) -> (counts: Task_Counts, written: int) {
+	for i in 1..<len(rt.tasks) {
+		t := &rt.tasks[i]
+		switch t.state {
+		case .Free: continue
+		case .Queued:
+			if t.scope_parent_held { counts.held += 1 } else { counts.runnable += 1 }
+		case .Running: counts.running += 1
+		case .Parked:
+			if t.wait_interruptible { counts.interruptible_waits += 1 } else { counts.noninterruptible_waits += 1 }
+		case .Complete: counts.complete += 1
+		}
+		counts.tasks_in_use += 1
+		if t.cancelled {
+			if i == 1 && t.generation == 1 { counts.root_cancelled = true }
+			if i == int(tls_task) && t.generation == tls_generation { counts.caller_cancelled = true }
+			counts.cancelled += 1
+		}
+		explicit_draining := t.explicit_scope_owner && t.explicit_scope != nil && t.explicit_scope.body_done
+		if t.state != .Complete && (t.scope_closing || explicit_draining) {
+			counts.draining += 1
+		}
+		if written < len(out) {
+			out[written] = task_info_locked(rt, u32(i), t)
+			written += 1
+		}
+	}
+	return counts, written
+}
+
 // Fills out with the tasks in use, in slot order, and returns the counters.
 // Entries past len(out) are counted but not copied. Returns .Invalid when no live
 // runtime has the given id, for example before run starts or after it returns.
@@ -82,22 +119,13 @@ runtime_snapshot :: proc(runtime_id: u64, out: []Task_Info) -> (info: Runtime_In
 		stack_allocations = rt.stack_allocations, stack_reuses = rt.stack_reuses,
 		trace_enabled = rt.trace_enabled, trace_records = rt.trace.next,
 	}
-	for i in 1..<len(rt.tasks) {
-		t := &rt.tasks[i]
-		status := task_status_of(t.state)
-		switch status {
-		case .Free:     continue
-		case .Queued:   info.queued += 1
-		case .Running:  info.running += 1
-		case .Parked:   info.parked += 1
-		case .Complete: info.complete += 1
-		}
-		info.tasks_in_use += 1
-		if info.written < len(out) {
-			out[info.written] = task_info_locked(rt, u32(i), t)
-			info.written += 1
-		}
-	}
+	counts, written := count_tasks_locked(rt, out)
+	info.tasks_in_use = counts.tasks_in_use
+	info.queued = counts.runnable + counts.held
+	info.running = counts.running
+	info.parked = counts.interruptible_waits + counts.noninterruptible_waits
+	info.complete = counts.complete
+	info.written = written
 	return info, .None
 }
 

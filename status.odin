@@ -116,39 +116,19 @@ runtime_status :: proc() -> (Runtime_Status, Error) {
 		status.ring_requested = rt.ring_requested
 		ring_enabled = rt.use_uring
 
-		for i in 1..<len(rt.tasks) {
-			t := &rt.tasks[i]
-			switch t.state {
-			case .Free:
-				continue
-			case .Queued:
-				if t.scope_parent_held {
-					status.held_tasks += 1
-				} else {
-					status.runnable_tasks += 1
-				}
-			case .Running:
-				status.active_tasks += 1
-			case .Parked:
-				status.waiting_tasks += 1
-				if t.wait_interruptible {
-					status.interruptible_waits += 1
-				} else {
-					status.noninterruptible_waits += 1
-				}
-			case .Complete:
-				status.completed_unconsumed += 1
-			}
-			status.tasks_in_use += 1
-			if t.cancelled {
-				if i == 1 && t.generation == 1 { status.root_cancelled = true }
-				if i == int(tls_task) && t.generation == tls_generation { status.caller_cancelled = true }
-				status.cancelled_tasks += 1
-			}
-			if t.state != .Complete && (t.scope_closing || (t.explicit_scope_owner && t.explicit_scope != nil && t.explicit_scope.body_done)) {
-				status.draining_tasks += 1
-			}
-		}
+		counts, _ := count_tasks_locked(rt)
+		status.tasks_in_use = counts.tasks_in_use
+		status.runnable_tasks = counts.runnable
+		status.held_tasks = counts.held
+		status.active_tasks = counts.running
+		status.interruptible_waits = counts.interruptible_waits
+		status.noninterruptible_waits = counts.noninterruptible_waits
+		status.waiting_tasks = counts.interruptible_waits + counts.noninterruptible_waits
+		status.completed_unconsumed = counts.complete
+		status.cancelled_tasks = counts.cancelled
+		status.draining_tasks = counts.draining
+		status.root_cancelled = counts.root_cancelled
+		status.caller_cancelled = counts.caller_cancelled
 	}
 
 	status.free_tasks = status.task_capacity - status.tasks_in_use
