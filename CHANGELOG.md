@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 · 2026-12-30
 
-- Import [tasks, streams, files, networking or memory](README.md#choosing-an-import) separately. Existing `weave` imports continue to work.
+Import [the packages you need](README.md#choosing-an-import) or keep using the root `weave` package.
 
 ### Tasks
 
@@ -11,8 +11,9 @@
 - Control child failures with six scope policies. Limit concurrency, inherit deadlines and drain children on exit.
 - Pass messages through bounded channels, select across operations, or deliver results to a host thread with a dispatcher.
 - Pass a typed capture to `then`, `then_on` or `listen`, or bind it with `capture` on a future.
+- Use [`then_on_owned`](docs/API.md#dispatcher-lifetime-and-backpressure) to handle delivery or discard of a resource-owning result on a host dispatcher.
 - Share a typed event stream across producers and consumers. Read batches, process events in a cooperative task or deliver them on a host thread.
-- Inspect parked tasks and trace scheduler events. Hosts can request shutdown and wait for a runtime to retire.
+- Inspect worker activity, task capacity, waits and I/O backend state with `runtime_status()`. Trace scheduler events and request shutdown from a host thread.
 
 ### I/O
 

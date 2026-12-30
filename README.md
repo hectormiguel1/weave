@@ -15,7 +15,7 @@ Weave is a cooperative task runtime for Odin. Start work with `async` and collec
 Use the [pinned compiler](odin-version.txt) and its matching SDK. On Linux amd64, install NASM. Other targets have their own [build instructions](#platform-support).
 
 ```sh
-git clone --branch next https://github.com/hectormiguel1/weave.git
+git clone https://github.com/hectormiguel1/weave.git
 cd weave
 odin version
 odin run examples/hello
