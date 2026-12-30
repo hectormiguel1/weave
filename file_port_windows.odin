@@ -94,7 +94,11 @@ file_port_transfer :: proc(a: Handle_Request, explicit: i64) -> (n: int, err: Er
 		op.over.OffsetFull = u64(a.offset) + u64(n)
 		b := a.bytes[n:n + min(WIN_MAX_RW, len(a.bytes) - n)]
 		ok: win.BOOL
-		if a.write {ok = win.WriteFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)} else {ok = win.ReadFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)}
+		if a.write {
+			ok = win.WriteFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)
+		} else {
+			ok = win.ReadFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)
+		}
 		if !ok {
 			code := win.GetLastError()
 			if code != win.ERROR_IO_PENDING {

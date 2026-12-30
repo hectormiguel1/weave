@@ -41,7 +41,10 @@ View_Completion :: struct { ticket: u64, view: View, err: w.Error }
 
 // Use fresh, zero-initialized storage. The optional wake hook runs outside
 // locks on the loop task. It should notify the host and return promptly.
-view_ring_init :: proc(r: ^View_Ring, c: ^Container, capacity: int, wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {}) -> w.Error {
+view_ring_init :: proc(
+	r: ^View_Ring, c: ^Container, capacity: int,
+	wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {},
+) -> w.Error {
 	if options.parallelism < 0 || options.parallelism > 32 { return .Invalid }
 	if r == nil || c == nil || capacity <= 0 || capacity > max(int)/size_of(View_Slot) { return .Invalid }
 	if r.container != nil { return .Busy }

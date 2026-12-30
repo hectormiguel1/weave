@@ -265,7 +265,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 	attr := rawptr(&attr_store[0])
 	if !win.InitializeProcThreadAttributeList(attr, 1, 0, &attr_bytes) { return {err=.IO} }
 	defer win.DeleteProcThreadAttributeList(attr)
-	if !win.UpdateProcThreadAttribute(attr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles[0], size_of(handles), nil, nil) {
+	if !win.UpdateProcThreadAttribute(attr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles[0],
+	   size_of(handles), nil, nil) {
 		return {err=.IO}
 	}
 	si: win.STARTUPINFOEXW
@@ -277,7 +278,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 	si.lpAttributeList = attr
 	pi: win.PROCESS_INFORMATION
 	flags: win.DWORD = win.EXTENDED_STARTUPINFO_PRESENT | win.CREATE_NO_WINDOW
-	if !win.CreateProcessW(nil, cast(win.LPCWSTR)raw_data(a.cmdline), nil, nil, true, flags, nil, nil, &si.StartupInfo, &pi) {
+	if !win.CreateProcessW(nil, cast(win.LPCWSTR)raw_data(a.cmdline), nil, nil, true, flags, nil, nil,
+	   &si.StartupInfo, &pi) {
 		return {err=.IO}
 	}
 	_ = win.CloseHandle(pi.hThread)
@@ -318,7 +320,8 @@ capture_start :: proc(argv: []string, out_w, err_w: ^Pipe_Writer, deadline: i64)
 	cmdline := windows_command_line(argv, context.allocator) or_return
 	defer delete(cmdline)
 	sa := win.SECURITY_ATTRIBUTES{nLength=size_of(win.SECURITY_ATTRIBUTES), bInheritHandle=true}
-	nul := win.CreateFileW(win.utf8_to_wstring("NUL"), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	nul := win.CreateFileW(win.utf8_to_wstring("NUL"), win.GENERIC_READ,
+		win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 	if nul == win.INVALID_HANDLE_VALUE { return {}, .IO }
 	defer win.CloseHandle(nul)
 	args := Spawn_Args{cmdline, {nul, out_w.handle, err_w.handle}}

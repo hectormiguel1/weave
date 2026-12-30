@@ -54,7 +54,9 @@ Read_Range :: struct { path: string, dst: []byte, offset: i64 }
 // and can deadlock. It must not wait on another task. It is a plain synchronous function.
 //
 // deadline_ns is an absolute deadline on the deadline_now_ns clock. 0 means none.
-read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0) -> (completed: int, err: Error) {
+read_files_at :: proc(
+	requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0,
+) -> (completed: int, err: Error) {
 	if len(results) < len(requests) { return 0, .Invalid }
 	native := fs_is_native(fs)
 	if !native && fs.read_at == nil { return 0, .Unsupported }

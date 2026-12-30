@@ -34,7 +34,10 @@ Catalog :: struct {
 
 // This synchronous operation can map files and decode the parent member.
 // For children, path is the parent's logical member name.
-catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry, options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil) -> (container: ^Container, err: w.Error) {
+catalog_mount :: proc(
+	t: ^Catalog, layer: Layer, path: string, entries: []Entry,
+	options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil,
+) -> (container: ^Container, err: w.Error) {
 	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	context.allocator = runtime.heap_allocator()
@@ -168,7 +171,9 @@ catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
 // A losing candidate releases its blob immediately. Decode and payload
 // copies run after releasing the catalog reservation.
 @(private)
-resolve_source :: proc(t: ^Catalog, path: string, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+resolve_source :: proc(
+	t: ^Catalog, path: string, wait: bool,
+) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
 	catalog_read(t) or_return
 	defer sync.atomic_sub(&t.access, 1)
 	defer if err != .None {

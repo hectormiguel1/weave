@@ -32,7 +32,10 @@ Process_Result :: struct { state: os.Process_State, stdout, stderr: [dynamic]u8 
 
 // Run argv directly with null stdin. Drain both pipes once more after exit,
 // without waiting for EOF from handles inherited by grandchildren.
-process_run :: proc(argv: []string, deadline_ns: i64 = 0, output_limit: int = 8*1024*1024, allocator: runtime.Allocator = context.allocator) -> (result: Process_Result, err: Error) {
+process_run :: proc(
+	argv: []string, deadline_ns: i64 = 0, output_limit: int = 8*1024*1024,
+	allocator: runtime.Allocator = context.allocator,
+) -> (result: Process_Result, err: Error) {
 	if len(argv) == 0 || output_limit < 0 { return {}, .Invalid }
 	out_r, out_w := capture_pipe_make() or_return
 	defer pipe_reader_close(&out_r)

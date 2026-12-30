@@ -17,7 +17,10 @@ foreign kernel32_fiber {
 	convert_thread_to_fiber_ex :: proc(parameter: win.LPVOID, flags: win.DWORD) -> win.LPVOID ---
 
 	@(link_name = "CreateFiberEx")
-	create_fiber_ex :: proc(commit_size, reserve_size: win.SIZE_T, flags: win.DWORD, start: win.LPFIBER_START_ROUTINE, parameter: win.LPVOID) -> win.LPVOID ---
+	create_fiber_ex :: proc(
+		commit_size, reserve_size: win.SIZE_T, flags: win.DWORD,
+		start: win.LPFIBER_START_ROUTINE, parameter: win.LPVOID,
+	) -> win.LPVOID ---
 
 	@(link_name = "ConvertFiberToThread")
 	convert_fiber_to_thread :: proc() -> win.BOOL ---

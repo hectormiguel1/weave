@@ -155,7 +155,9 @@ Net_Entry :: struct #align(64) {
 // passes, the task is cancelled, or the handle is closed. Returns (parked, .None) when the fd
 // may be ready so the caller must retry its syscall.
 @(private)
-_net_wait :: proc(r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64, deadline_ns: i64) -> (parked: bool, err: Error) {
+_net_wait :: proc(
+	r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64, deadline_ns: i64,
+) -> (parked: bool, err: Error) {
 	e := _net_slot(r, gen)
 	if e == nil { return false, .Closed }
 
@@ -274,7 +276,9 @@ _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	n: int
 	err: linux.Errno
 	switch op {

@@ -15,7 +15,9 @@ read_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dead
 // Independent positional reads. Each wave drains before cancellation is
 // reported. Results retain input order. A short read is reported as EOF.
 // Falls back to a single pool job when native batching is unavailable.
-read_ranges_concurrent_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0) -> (int,Error) {
+read_ranges_concurrent_at :: proc(
+	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0,
+) -> (int,Error) {
 	return file_ranges(f,ranges,results,deadline_ns,false,true)
 }
 
@@ -35,7 +37,10 @@ write_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dea
 }
 
 @(private)
-file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64, write: bool, concurrent := false) -> (done: int, err: Error) {
+file_ranges :: proc(
+	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64,
+	write: bool, concurrent := false,
+) -> (done: int, err: Error) {
 	if len(results) < len(ranges) { return 0, .Invalid }
 	if len(ranges) == 0 { return 0, .None }
 	file_begin_op(f) or_return

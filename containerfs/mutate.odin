@@ -169,7 +169,9 @@ edit_file :: proc(c: ^Container, key: string, q: w.FS_Change, i: int, found: boo
 	return {n = len(src)}
 }
 
-prepare_blob :: proc(c: ^Container, n: Node, size: int, offset: i64, src: []byte, keep: bool) -> (blob: ^Edit_Blob, err: w.Error) {
+prepare_blob :: proc(
+	c: ^Container, n: Node, size: int, offset: i64, src: []byte, keep: bool,
+) -> (blob: ^Edit_Blob, err: w.Error) {
 	b, ae := new(Edit_Blob)
 	if ae != nil { return nil, .Out_Of_Memory }
 	b.refs = 1

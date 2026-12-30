@@ -43,7 +43,8 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	if flags < 0 || posix.fcntl(fd, .SETFL, transmute(posix.O_Flags)flags + {.NONBLOCK}) < 0 { return false }
 	if posix.fcntl(fd, .SETFD, 1) < 0 { return false }
 	no_sigpipe := i32(1)
-	return posix.setsockopt(fd, posix.SOL_SOCKET, NET_SO_NOSIGPIPE, &no_sigpipe, posix.socklen_t(size_of(no_sigpipe))) == .OK
+	no_sigpipe_len := posix.socklen_t(size_of(no_sigpipe))
+	return posix.setsockopt(fd, posix.SOL_SOCKET, NET_SO_NOSIGPIPE, &no_sigpipe, no_sigpipe_len) == .OK
 }
 
 @(private) _net_close_fd :: proc(fd: Socket_Fd) { _ = posix.close(fd) }
@@ -51,7 +52,8 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 @(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
 	fd := posix.socket(posix.AF(a.ipv4.sin_family), tcp ? .STREAM : .DGRAM, tcp ? .TCP : .UDP)
 	if fd < 0 { return {}, .IO }
-	if !_net_prepare_socket(fd) || (bind && (posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK ||
+	if !_net_prepare_socket(fd) ||
+	   (bind && (posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK ||
 	   (tcp && posix.listen(fd, 256) != .OK))) {
 		_ = posix.close(fd)
 		return {}, .IO
@@ -59,7 +61,9 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	ptr, size := raw_data(buf), c.size_t(len(buf))
 	addr, length := cast(^posix.sockaddr)a, posix.socklen_t(size_of(Net_Sockaddr))
 	n: c.ssize_t

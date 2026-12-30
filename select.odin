@@ -67,12 +67,16 @@ chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error
 // -1 when no case completed. Cancellation returns .Cancelled and an expired deadline
 // returns .Deadline. A default_case select polls once, never blocks, and ignores
 // deadline_ns.
-chan_select :: proc(cases: []Select_Case($T), default_case: bool = false, deadline_ns: i64 = 0) -> (index: int, value: T, err: Error) {
+chan_select :: proc(
+	cases: []Select_Case($T), default_case: bool = false, deadline_ns: i64 = 0,
+) -> (index: int, value: T, err: Error) {
 	return chan_select_reason(cases, default_case, deadline_ns, .Select)
 }
 
 // chan_select with the task-diagnostics reason of the calling operation.
-chan_select_reason :: proc(cases: []Select_Case($T), default_case: bool, deadline_ns: i64, reason: Wait_Reason) -> (index: int, value: T, err: Error) {
+chan_select_reason :: proc(
+	cases: []Select_Case($T), default_case: bool, deadline_ns: i64, reason: Wait_Reason,
+) -> (index: int, value: T, err: Error) {
 	if len(cases) == 0 {
 		if default_case { return -1, T{}, .None }
 		return -1, T{}, .Invalid
@@ -110,7 +114,9 @@ chan_poll_all :: proc(cases: []Select_Case($T)) -> (index: int, value: T, err: E
 // winner starts again with the poll, so a peer that was ready during publication is
 // completed rather than skipped. A pass that finds the deadline passed reports
 // .Deadline only after its poll, so a case that is ready at expiry still completes.
-chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wait_Reason) -> (index: int, value: T, err: Error) {
+chan_select_block :: proc(
+	cases: []Select_Case($T), deadline_ns: i64, reason: Wait_Reason,
+) -> (index: int, value: T, err: Error) {
 	task := current_task()
 	inline_records: [SELECT_INLINE_CASES]Chan_Waiter(T)
 	heap_records: []Chan_Waiter(T)

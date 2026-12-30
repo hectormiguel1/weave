@@ -210,7 +210,10 @@ pool_worker :: proc(p: ^Pool) {
 	}
 }
 
-pools_init :: proc(id: u64, blocking_workers: int = 0, cpu_workers: int = 0, pool_capacity: int = 0, enable_uring: bool = false, enable_iocp: bool = false) -> Error {
+pools_init :: proc(
+	id: u64, blocking_workers: int = 0, cpu_workers: int = 0,
+	pool_capacity: int = 0, enable_uring: bool = false, enable_iocp: bool = false,
+) -> Error {
 	if blocking_workers < 0 || cpu_workers < 0 || pool_capacity < 0 { return .Invalid }
 	bw, cw, cap := blocking_workers, cpu_workers, pool_capacity
 	if bw == 0 { bw = POOL_WORKERS_DEFAULT }
@@ -224,7 +227,9 @@ pools_init_with_limits :: proc(id: u64, blocking_workers, cpu_workers, capacity:
 }
 
 @(private)
-pools_init_internal :: proc(id: u64, blocking_workers, cpu_workers, capacity: int, enable_uring: bool, enable_iocp := false) -> (err: Error) {
+pools_init_internal :: proc(
+	id: u64, blocking_workers, cpu_workers, capacity: int, enable_uring: bool, enable_iocp := false,
+) -> (err: Error) {
 	if blocking_workers <= 0 || cpu_workers <= 0 || capacity <= 0 { return .Invalid }
 	sync.guard(&pools_lock)
 	if pools_index_locked(id) >= 0 { return .Busy }
@@ -346,11 +351,17 @@ pool_invoke :: proc($A: typeid, $R: typeid) -> proc(rawptr) {
 // `deadline_ns` is absolute on the deadline_now_ns clock, and 0 means none. The caller checks it
 // before enqueue and after the job returns, and the worker checks it on dequeue. The worker skips
 // expired queued jobs. Started jobs finish, and their result stays valid with .Deadline or .Cancelled.
-pool_submit_wait :: proc(pool: ^Pool, invoke: proc(rawptr), data: rawptr, finished: ^int, gate := true, deadline_ns: i64 = 0, inherit_deadline := false) -> Error {
+pool_submit_wait :: proc(
+	pool: ^Pool, invoke: proc(rawptr), data: rawptr, finished: ^int,
+	gate := true, deadline_ns: i64 = 0, inherit_deadline := false,
+) -> Error {
 	// One runtime critical section covers the gate, the deadline (with inherit_deadline, the shorter
 	// of deadline_ns and the task's own, as call_deadline) and the wait registration.
 	wait, deadline := wait_begin_pool(gate, inherit_deadline, deadline_ns) or_return
-	err := pool_enqueue(pool, {invoke = invoke, data = data, wait = wait, deadline_ns = deadline, finished = finished, rt = tls_runtime})
+	err := pool_enqueue(pool, {
+		invoke = invoke, data = data, wait = wait,
+		deadline_ns = deadline, finished = finished, rt = tls_runtime,
+	})
 	if err != .None {
 		wait_abort(wait)
 		return err
@@ -373,7 +384,10 @@ pool_submit_wait :: proc(pool: ^Pool, invoke: proc(rawptr), data: rawptr, finish
 // .Capacity, or .Closed. `gate`, absolute `deadline_ns`, and `inherit_deadline` go to
 // pool_submit_wait. Zero means no deadline. Inherited task deadlines are read in the same critical
 // section as the gate.
-pool_run :: proc(kind: Pool_Kind, fn: proc($A) -> $R, arg: A, gate: bool, deadline_ns: i64 = 0, inherit_deadline := false) -> (result: R, ran: bool, err: Error) {
+pool_run :: proc(
+	kind: Pool_Kind, fn: proc($A) -> $R, arg: A, gate: bool,
+	deadline_ns: i64 = 0, inherit_deadline := false,
+) -> (result: R, ran: bool, err: Error) {
 	// Refuse a nil proc here. A worker would call it and crash the process.
 	if fn == nil { return {}, false, .Invalid }
 	pool_runtime, direct := current_pools()
@@ -397,7 +411,10 @@ pool_run :: proc(kind: Pool_Kind, fn: proc($A) -> $R, arg: A, gate: bool, deadli
 }
 
 @(private)
-pool_call_wait :: proc(pool: ^Pool, call: ^Pool_Call($A, $R), gate: bool, deadline_ns: i64, inherit_deadline: bool) -> (result: R, ran: bool, err: Error) {
+pool_call_wait :: proc(
+	pool: ^Pool, call: ^Pool_Call($A, $R), gate: bool,
+	deadline_ns: i64, inherit_deadline: bool,
+) -> (result: R, ran: bool, err: Error) {
 	err = pool_submit_wait(pool, pool_invoke(A, R), call, &call.finished, gate, deadline_ns, inherit_deadline)
 	ran = sync.atomic_load(&call.finished) == POOL_FINISHED_RAN
 	if ran { result = call.result }

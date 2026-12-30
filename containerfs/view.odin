@@ -28,7 +28,9 @@ try_view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -
 // Takes ownership of both the mount pin and the selected version reference.
 // No directory lookup is needed after the catalog reservation is dropped.
 @(private)
-borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool) -> (view: View, err: w.Error) {
+borrow_selected :: proc(
+	req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool,
+) -> (view: View, err: w.Error) {
 	c := req.c
 	keep := false
 	defer if !keep {

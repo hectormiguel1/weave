@@ -43,7 +43,9 @@ On error the File is closed and the result is the zero File. A cancellation that
 while the open runs also yields .Cancelled and the zero File: the descriptor is released
 before returning, so nothing leaks.
 */
-open_file :: proc(path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file :: proc(
+	path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	return open_file_until(path, 0, flags, perm)
 }
 
@@ -53,12 +55,16 @@ before the open runs. A deadline that passes while the open is queued skips it. 
 always completes: when it succeeds after the deadline, the descriptor is closed and the result is
 .Deadline with the zero File.
 */
-open_file_until :: proc(path: string, deadline_ns: i64, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file_until :: proc(
+	path: string, deadline_ns: i64,
+	flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	when ODIN_OS == .Windows {
 		// win_positional borrows a stack OVERLAPPED on synchronous handles.
 		if .Non_Blocking in flags { return {}, .Unsupported }
 	}
-	res, ran, berr := pool_run(.Blocking, open_handle_job, Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}, true, deadline_ns, true)
+	args := Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}
+	res, ran, berr := pool_run(.Blocking, open_handle_job, args, true, deadline_ns, true)
 	if !ran { return {}, berr }
 	if res.value != nil && (res.err != .None || berr != .None) {
 		// A descriptor exists but no File will own it. Release it even though the caller was cancelled.
@@ -158,8 +164,8 @@ file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (info: File_Info, err: Er
 
 /*
 Commits the file's data and metadata to stable storage. Linux uses fsync. Darwin uses F_FULLFSYNC, which also
-flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives during the
-sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
+flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives
+during the sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
 */
 file_sync :: proc(f: ^File) -> Error { return file_sync_until(f, 0) }
 
@@ -244,7 +250,9 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 
 // Shared body of read_at, write_at, and the cursor-based stream operations.
 @(private)
-file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64) -> Transfer {
+file_transfer :: proc(
+	f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64,
+) -> Transfer {
 	deadline_ns := explicit_deadline_ns
 	if positional && offset < 0 { return {err = .Invalid} }
 	if err := file_begin_op(f); err != .None { return {err = err} }

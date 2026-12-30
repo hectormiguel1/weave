@@ -21,7 +21,9 @@ file_stream :: proc(f: ^File) -> io.Stream {
 }
 
 @(private)
-file_stream_proc :: proc(data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From) -> (n: i64, err: io.Error) {
+file_stream_proc :: proc(
+	data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From,
+) -> (n: i64, err: io.Error) {
 	f := (^File)(data)
 	switch mode {
 	case .Read, .Read_At, .Write, .Write_At:

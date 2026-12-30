@@ -76,7 +76,8 @@ catalog_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> (
 		best := i
 		for j < len(all) && all[j].item.name == all[i].item.name {
 			a, b := all[j], all[best]
-			if (a.item.kind == .File && b.item.kind != .File) || (a.item.kind == b.item.kind && wins(t.sources[a.index], t.sources[b.index])) {
+			if (a.item.kind == .File && b.item.kind != .File) ||
+			   (a.item.kind == b.item.kind && wins(t.sources[a.index], t.sources[b.index])) {
 				best = j
 			}
 			j += 1

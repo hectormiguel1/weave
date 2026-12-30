@@ -142,7 +142,9 @@ Net_Entry :: struct {
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	ptr, size := raw_data(buf), win.c_int(min(len(buf), int(max(win.c_int))))
 	length := win.c_int(size_of(Net_Sockaddr))
 	n: win.c_int
@@ -166,7 +168,8 @@ Net_Entry :: struct {
 		if resumed {
 			code: win.c_int
 			len := win.c_int(size_of(code))
-			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR || code != 0 {
+			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR ||
+			   code != 0 {
 				return 0, .Failed
 			}
 			return 0, .Done

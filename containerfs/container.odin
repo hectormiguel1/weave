@@ -89,13 +89,18 @@ duplicate path. .Closed when the parent is not mounted. .Busy when c is already 
 when the index cannot be allocated. Every failure releases its index and its parent pin, and c stays
 mountable.
 */
-mount_child :: proc(c: ^Container, parent: ^Container, path: string, entries: []Entry, options: Mount_Options = {}) -> w.Error {
+mount_child :: proc(
+	c: ^Container, parent: ^Container, path: string, entries: []Entry,
+	options: Mount_Options = {},
+) -> w.Error {
 	if parent == nil { return .Invalid }
 	return mount_over(c, parent, path, entries, options)
 }
 
 // mount_over is the shared body of mount (nil parent, maps `path`) and mount_child (borrows the parent entry).
-@(private) mount_over :: proc(c, parent: ^Container, path: string, entries: []Entry, options: Mount_Options) -> (err: w.Error) {
+@(private) mount_over :: proc(
+	c, parent: ^Container, path: string, entries: []Entry, options: Mount_Options,
+) -> (err: w.Error) {
 	if c == nil || c == parent { return .Invalid }
 	lease: View
 	if parent != nil { lease = borrow({parent, path, 0, -1}, true) or_return }
@@ -261,7 +266,10 @@ with_view :: proc(c: ^Container, path: string, user: rawptr, fn: View_Proc) -> w
 // build_index validates entries against a byte range of `size`, copies their names, and returns the index
 // sorted by path. Both mount and mount_child use it. On failure it frees everything it allocated.
 @(private)
-build_index :: proc(entries: []Entry, size: i64, allocator: runtime.Allocator, cache: ^Decode_Cache, options: Mount_Options) -> (index: []Record, err: w.Error) {
+build_index :: proc(
+	entries: []Entry, size: i64, allocator: runtime.Allocator,
+	cache: ^Decode_Cache, options: Mount_Options,
+) -> (index: []Record, err: w.Error) {
 	records, alloc_err := make([]Record, len(entries), allocator)
 	if alloc_err != nil { return nil, .Out_Of_Memory }
 	// make zeroes the untouched records, so partial and complete indexes

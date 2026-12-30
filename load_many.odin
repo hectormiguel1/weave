@@ -25,7 +25,9 @@ Load_Result :: struct { blob: Blob, err: Error }
 
 // Coalesce identical path bytes within one call. Provider-specific aliases
 // remain distinct. Workers drain even when another path fails.
-load_many :: proc(paths: []string, out: []Load_Result, fs: FS = {}, concurrency: int = 0, deadline_ns: i64 = 0) -> Error {
+load_many :: proc(
+	paths: []string, out: []Load_Result, fs: FS = {}, concurrency: int = 0, deadline_ns: i64 = 0,
+) -> Error {
 	if concurrency < 0 || len(out) < len(paths) {return .Invalid}
 	if len(paths) == 0 {return .None}
 	for &r in out[:len(paths)] { r = {err = .Cancelled} }
