@@ -69,6 +69,9 @@ catalog_mount :: proc(
 // joins untrusted archive keys to a host directory or probes the host.
 catalog_loose :: proc(t: ^Catalog, name, path: string, layer: Layer = .Loose) -> w.Error {
 	if layer != .Loose && layer != .Overlay { return .Invalid }
+	if t == nil { return .Invalid }
+	// Skip the disk probe for a retired catalog. catalog_mount re-checks under catalog_write.
+	if sync.atomic_load(&t.access) == -2 { return .Closed }
 	f, err := os.open(path, {.Read})
 	if err != nil { return .IO }
 	defer os.close(f)
