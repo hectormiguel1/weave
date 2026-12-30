@@ -8,6 +8,12 @@ import w ".."
 // finish all edits and retain no references to staging storage.
 mount_populated :: proc(c: ^Container, user: rawptr, populate: proc(rawptr, w.FS) -> w.Error) -> w.Error {
 	if c == nil || populate == nil { return .Invalid }
+	// Skip staging and populate when already mounted or retired; re-check below on publish.
+	sync.mutex_lock(&c.mu)
+	err := check_fresh(c)
+	sync.mutex_unlock(&c.mu)
+	if err != .None { return err }
+
 	stage: Container
 	mount_empty(&stage) or_return
 	defer unmount(&stage)

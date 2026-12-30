@@ -467,3 +467,54 @@ test_concurrent_reads_on_mounted :: proc(t: ^testing.T) {
 	testing.expect_value(t, failures, 0)
 	testing.expect_value(t, unmount(&c), w.Error.None)
 }
+
+@(test)
+mount_populated_checks_fresh_before_and_on_publish :: proc(t: ^testing.T) {
+	Probe :: struct {
+		target:    ^Container,
+		calls:     int,
+		retire:    bool,
+		inner_err: w.Error,
+	}
+	record_populate :: proc(user: rawptr, stage: w.FS) -> w.Error {
+		p := (^Probe)(user)
+		p.calls += 1
+		if stage.ops.change(stage.data, {op = .Create, path = "staged"}).err != .None {
+			return .IO
+		}
+		if p.target != nil {
+			p.inner_err = mount_empty(p.target)
+			if p.inner_err == .None && p.retire {
+				p.inner_err = unmount(p.target)
+			}
+		}
+		return .None
+	}
+
+	c: Container
+	testing.expect_value(t, mount_empty(&c), w.Error.None)
+	probe := Probe{}
+	testing.expect_value(t, mount_populated(&c, &probe, record_populate), w.Error.Busy)
+	testing.expect_value(t, probe.calls, 0)
+
+	testing.expect_value(t, unmount(&c), w.Error.None)
+	probe = Probe{}
+	testing.expect_value(t, mount_populated(&c, &probe, record_populate), w.Error.Closed)
+	testing.expect_value(t, probe.calls, 0)
+
+	raced_mount: Container
+	probe = Probe{target = &raced_mount}
+	testing.expect_value(t, mount_populated(&raced_mount, &probe, record_populate), w.Error.Busy)
+	testing.expect_value(t, probe.calls, 1)
+	testing.expect_value(t, probe.inner_err, w.Error.None)
+	_, err := w.stat_path("staged", filesystem(&raced_mount))
+	testing.expect(t, err != .None, "discarded staging tree must not publish")
+	testing.expect_value(t, unmount(&raced_mount), w.Error.None)
+
+	raced_retire: Container
+	probe = Probe{target = &raced_retire, retire = true}
+	testing.expect_value(t, mount_populated(&raced_retire, &probe, record_populate), w.Error.Closed)
+	testing.expect_value(t, probe.calls, 1)
+	testing.expect_value(t, probe.inner_err, w.Error.None)
+	testing.expect_value(t, raced_retire.state, State.Retired)
+}
