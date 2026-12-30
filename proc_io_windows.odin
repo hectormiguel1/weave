@@ -211,7 +211,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 		append_windows_arg(&b, arg)
 	}
 	wide := win.utf8_to_utf16(string(b[:]), context.temp_allocator)
-	out := make([]u16, len(wide)+1, allocator)
+	out, ae := make([]u16, len(wide)+1, allocator)
+	if ae != nil { return nil, .Out_Of_Memory }
 	copy(out, wide)
 	out[len(wide)] = 0
 	return out, .None
