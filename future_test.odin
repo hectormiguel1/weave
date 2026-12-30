@@ -86,6 +86,10 @@ fut_await_foreign :: proc(f: Future(int)) -> (int, Error) {
 	return await(f)
 }
 
+fut_finish_foreign :: proc(token: Task_Token) -> Error {
+	return finish(token)
+}
+
 // ---- running apps ----
 
 app_variants :: proc() -> Error {
@@ -161,6 +165,17 @@ app_cross_task :: proc() -> Error {
 	_, e := await(r)
 	future_check(e == .Invalid_Future) or_return
 	// The rejected await left the parent's handle intact.
+	x := await(f) or_return
+	future_check(x == 40) or_return
+	return .None
+}
+
+app_finish_foreign :: proc() -> Error {
+	future_check(finish(Task_Token{runtime = 0}) == .Invalid) or_return
+	f := async(fut_value0)
+	finisher := async(fut_finish_foreign, f.token)
+	finish_result, finish_err := await(finisher)
+	if finish_err != .None || finish_result != .None { return .Invalid }
 	x := await(f) or_return
 	future_check(x == 40) or_return
 	return .None
@@ -594,6 +609,11 @@ test_future_status_transitions :: proc(t: ^testing.T) {
 @(test)
 test_future_then_on_method :: proc(t: ^testing.T) {
 	run_future_test(t, app_future_then_on)
+}
+
+@(test)
+test_future_finish_foreign_valid_token :: proc(t: ^testing.T) {
+	run_future_test(t, app_finish_foreign, Options{workers = 2, max_tasks = 64})
 }
 
 // Same as app_blocked_sibling with the sibling created first, so the failure is

@@ -194,7 +194,10 @@ owned_data :: proc(token: Task_Token) -> (rawptr, Error) { return task_data(toke
 // exactly once. The frame is released only when the join completed, so a join
 // that did not finish never frees a live frame.
 finish :: proc(token: Task_Token) -> Error {
-	_, err, _ := future_consume(Future(Unit){token = token}, false, false, 0, take_value = false)
+	_, err, _ := future_consume(
+		Future(Unit){token = token}, false, false, 0,
+		take_value = false, allow_unowned = true, foreign_runtime_error = .Invalid,
+	)
 	return err
 }
 
@@ -277,24 +280,29 @@ try_await :: proc(f: Future($T)) -> (value: T, err: Error, completed: bool) {
 // A pending child stays owned by this task while the join parks.
 @(private)
 future_consume :: proc(
-	f: Future($T), poll, interruptible: bool, deadline_ns: i64, take_value := true,
+	f: Future($T), poll, interruptible: bool, deadline_ns: i64,
+	take_value := true, allow_unowned := false, foreign_runtime_error := Error.Invalid_Future,
 ) -> (value: T, err: Error, completed: bool) {
 	if f.failed { return T{}, f.ready_error, false }
 	if blocking_region_active() { return T{}, .Invalid, false }
 	rt := tls_runtime
-	if rt == nil || f.token.runtime != rt.id { return T{}, .Invalid_Future, false }
+	if rt == nil || f.token.runtime != rt.id { return T{}, foreign_runtime_error, false }
 	data: rawptr
 	cleanup: Task_Cleanup
 	{
 		sync.guard(&rt.mutex)
-		if !future_owned_locked(rt, f.token) { return T{}, .Invalid_Future, false }
+		if !task_valid_locked(rt, f.token) || (!allow_unowned && !future_owned_locked(rt, f.token)) {
+			return T{}, .Invalid_Future, false
+		}
 		t := &rt.tasks[f.token.slot]
 		if poll && t.state != .Complete { return }
 		err = join_pending_locked(rt, t, interruptible, deadline_ns)
 		if err != .None { return }
 		t.observed = true
 		err = t.result
-		cleanup, data = task_release_locked(rt, f.token.slot)
+		if t.parent == current_task() {
+			cleanup, data = task_release_locked(rt, f.token.slot)
+		}
 	}
 	value, err = take_result(T, data, cleanup, err, take_value)
 	return value, err, true
