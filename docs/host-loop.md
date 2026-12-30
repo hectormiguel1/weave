@@ -25,18 +25,17 @@ Attach binds pumping to the calling OS thread. `dispatcher_pump` returns `.Inval
 
 ## Loop
 
-Pump one item, do host work, then sleep only when the pump found nothing.
+Pump one item, then call your application’s `service_ui` even when the queue is empty. It returns true on shutdown.
 
 ```odin
 for !done {
     ran, err := w.dispatcher_pump(&d, 1, budget_ns)
     if err != .None { break }
-    if ran == 0 {
+    done = service_ui()
+    if !done && ran == 0 {
         // Idle. Wait for the wake semaphore with a timeout.
         _ = sync.sema_wait_with_timeout(&sema, time.Millisecond)
-        continue
     }
-    // Service the UI, then pump again before sleeping.
 }
 ```
 

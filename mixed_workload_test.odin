@@ -9,11 +9,13 @@ import "core:time"
 import "base:runtime"
 
 // Opt-in smoke benchmark for a real asset file. Set WEAVE_MIXED to a readable
-// file path before odin test; a missing, empty, or unsupported source skips.
+// file path before odin test; a missing, empty, oversized, or unsupported
+// source skips.
 MIXED_JOBS :: 24
 MIXED_READ_BYTES :: 4096
 MIXED_PUMP_COUNT :: 8
 MIXED_DISPATCH_CAPACITY :: 16
+MIXED_MAX_ASSET_BYTES :: 16 << 20
 
 Mixed_Probe :: struct {
 	queue: ^Dispatcher,
@@ -104,7 +106,12 @@ mixed_runtime_thread :: proc(data: rawptr) {
 		cancel_started_flag := 0
 		cancel_probe := async(mixed_cancel_worker, &cancel_started_flag)
 		if cancel_probe.failed { return cancel_probe.ready_error }
-		for sync.atomic_load(&cancel_started_flag) == 0 { yield() }
+		for sync.atomic_load(&cancel_started_flag) == 0 {
+			// Fiber creation can fail after admission: the future then completes
+			// without running the worker, so the flag never sets. Propagate it.
+			if _, err, done := try_await(cancel_probe); done { return err }
+			yield()
+		}
 		cancel_started := deadline_now_ns()
 		_ = cancel_and_join(cancel_probe)
 		p.cancel_drain_ns = deadline_now_ns() - cancel_started
@@ -120,14 +127,22 @@ test_mixed_workload_opt_in_benchmark :: proc(t: ^testing.T) {
 		fmt.println("MIXED,skip=unset WEAVE_MIXED")
 		return
 	}
-	asset, read_err := os.read_entire_file(path, context.allocator)
-	if read_err != nil || len(asset) == 0 {
+	// Read only the measured prefix, even if the file grows during the read.
+	file, open_err := os.open(path)
+	if open_err != nil {
 		fmt.printfln("MIXED,skip=unsupported source path=%s", path)
 		return
 	}
+	defer os.close(file)
+	size, size_err := os.file_size(file)
+	if size_err != nil || size <= 0 || size > MIXED_MAX_ASSET_BYTES {
+		fmt.printfln("MIXED,skip=unsupported size=%d", size)
+		return
+	}
+	asset := make([]byte, int(size))
 	defer delete(asset)
-	if len(asset) > 16<<20 {
-		fmt.printfln("MIXED,skip=source exceeds 16 MiB size=%d", len(asset))
+	if n, err := os.read_at(file, asset, 0); err != nil || n != len(asset) {
+		fmt.printfln("MIXED,skip=short read path=%s", path)
 		return
 	}
 
@@ -138,6 +153,10 @@ test_mixed_workload_opt_in_benchmark :: proc(t: ^testing.T) {
 		probe := Mixed_Probe{path = path, bytes = asset}
 		queue: Dispatcher
 		if err := dispatcher_init(&queue, MIXED_DISPATCH_CAPACITY); err != .None { testing.expect_value(t, err, Error.None); return }
+		defer {
+			_ = dispatcher_close(&queue)
+			_ = dispatcher_destroy(&queue)
+		}
 		if err := dispatcher_attach(&queue); err != .None { testing.expect_value(t, err, Error.None); return }
 		probe.queue = &queue
 		// The runtime thread performs asset reads and uneven decode. The test thread
@@ -145,7 +164,10 @@ test_mixed_workload_opt_in_benchmark :: proc(t: ^testing.T) {
 		host := Mixed_Host{probe = &probe, workers = workers}
 		started := time.tick_now()
 		th := thread.create_and_start_with_data(&host, mixed_runtime_thread)
-		if th == nil { testing.expect(t, false, "mixed benchmark thread creation"); return }
+		if th == nil {
+			testing.expect(t, false, "mixed benchmark thread creation")
+			return
+		}
 		for sync.atomic_load(&host.done) == 0 {
 			_, pump_err := dispatcher_pump(&queue, MIXED_PUMP_COUNT, 1_000_000)
 			if pump_err != .None { break }
@@ -159,8 +181,6 @@ test_mixed_workload_opt_in_benchmark :: proc(t: ^testing.T) {
 		}
 		elapsed := time.tick_diff(started, time.tick_now())
 		elapsed_ns := time.duration_nanoseconds(elapsed)
-		_ = dispatcher_close(&queue)
-		_ = dispatcher_destroy(&queue)
 		throughput := f64(sync.atomic_load(&probe.bytes_read)) * 1e9 / f64(max(1, elapsed_ns))
 		fmt.printfln("MIXED,workers=%d,jobs=%d,bytes=%d,elapsed_ns=%d,bytes_per_s=%.0f,callbacks=%d,callback_delay_avg_ns=%d,callback_delay_max_ns=%d,cancel_drain_ns=%d,peak_buffer_bytes=%d,asset_bytes=%d,asset_metadata=size_bytes",
 			workers, sync.atomic_load(&probe.completed), sync.atomic_load(&probe.bytes_read), elapsed_ns, throughput,
