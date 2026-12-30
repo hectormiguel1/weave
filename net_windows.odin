@@ -13,7 +13,7 @@ win :: windows
 
 NET_RETRY_INTERVAL      :: 2 * time.Millisecond
 
-@(private) Net_Runtime :: struct {
+Net_Runtime :: struct {
 	mu:         sync.Mutex,
 	stopping:   bool,
 	entries:    []Net_Entry,
@@ -22,7 +22,7 @@ NET_RETRY_INTERVAL      :: 2 * time.Millisecond
 	sequence:   u64,
 }
 
-@(private) Net_Entry :: struct {
+Net_Entry :: struct {
 	fd:           win.SOCKET,
 	generation:   u64,
 	used, read_active, write_active: bool,

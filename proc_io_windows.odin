@@ -203,7 +203,7 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 
 // windows_command_line joins argv using the MSVCRT/CommandLineToArgvW rules, so a
 // child parses exactly the arguments given. The result is NUL-terminated.
-@(private) windows_command_line :: proc(argv: []string, allocator := context.allocator) -> ([]u16, Error) {
+windows_command_line :: proc(argv: []string, allocator := context.allocator) -> ([]u16, Error) {
 	b := make([dynamic]u8, context.temp_allocator)
 	for arg, i in argv {
 		if strings.index_byte(arg, 0) >= 0 { return nil, .Invalid }

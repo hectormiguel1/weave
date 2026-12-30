@@ -35,7 +35,7 @@ Chan :: struct($T: typeid) {
 
 // One record per registration. Every registration of one blocked operation shares
 // the same Wait_Token, so the first successful peer wake decides the operation.
-@(private) Chan_Waiter :: struct($T: typeid) {
+Chan_Waiter :: struct($T: typeid) {
 	prev, next: ^Chan_Waiter(T),
 	linked: bool,
 	wait:    Wait_Token,
@@ -65,13 +65,13 @@ chan_init :: proc($T: typeid, capacity: int) -> (Chan(T), Error) {
 
 chan_make :: proc($T: typeid, capacity: int) -> (Chan(T), Error) { return chan_init(T, capacity) }
 
-@(private) chan_lock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_lock(&c.mutex) }
-@(private) chan_unlock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_unlock(&c.mutex) }
+chan_lock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_lock(&c.mutex) }
+chan_unlock :: #force_inline proc(c: ^Chan($T)) { sync.mutex_unlock(&c.mutex) }
 
 // The waiter lives in the suspended select frame. Link it directly to
 // keep FIFO enqueue, dequeue and timeout removal constant-time without
 // growing a shared array through a task's allocator. Caller holds chan_lock.
-@(private) Chan_Queue :: struct($T: typeid) { first, last: ^Chan_Waiter(T) }
+Chan_Queue :: struct($T: typeid) { first, last: ^Chan_Waiter(T) }
 
 @(private) chan_enqueue :: proc(q: ^Chan_Queue($T), w: ^Chan_Waiter(T)) {
 	w.prev, w.next, w.linked = q.last, nil, true
@@ -111,7 +111,7 @@ chan_make :: proc($T: typeid, capacity: int) -> (Chan(T), Error) { return chan_i
 // Caller holds the channel lock. Completes a send now if the channel allows it.
 // A receiver that cannot be woken is stale and is dropped; the value then goes to
 // the next receiver or into the buffer.
-@(private) chan_send_step_locked :: proc(c: ^Chan($T), value: T) -> (done: bool, err: Error) {
+chan_send_step_locked :: proc(c: ^Chan($T), value: T) -> (done: bool, err: Error) {
 	if c.closed { return true, .Closed }
 	if r := chan_claim(&c.receivers); r != nil {
 		r.value = value
@@ -128,7 +128,7 @@ chan_make :: proc($T: typeid, capacity: int) -> (Chan(T), Error) { return chan_i
 // Caller holds the channel lock. Completes a receive now if the channel allows it.
 // A value taken from a full buffer is replaced by the first live waiting sender,
 // so the buffer keeps its FIFO order and the sender's wake is consumed.
-@(private) chan_recv_step_locked :: proc(c: ^Chan($T)) -> (value: T, done: bool, err: Error) {
+chan_recv_step_locked :: proc(c: ^Chan($T)) -> (value: T, done: bool, err: Error) {
 	if c.count > 0 {
 		when size_of(T) != 0 {
 			value = c.buffer[c.head]

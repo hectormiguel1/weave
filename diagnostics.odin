@@ -43,7 +43,7 @@ Runtime_Info :: struct {
 task_status_of :: proc(state: Task_State) -> Task_Status { return state }
 
 // Caller holds scheduler_registry_mutex.
-@(private) scheduler_find_locked :: proc(runtime_id: u64) -> ^Runtime {
+scheduler_find_locked :: proc(runtime_id: u64) -> ^Runtime {
 	for candidate in scheduler_runtimes {
 		if candidate != nil && candidate.id == runtime_id { return candidate }
 	}
@@ -51,7 +51,7 @@ task_status_of :: proc(state: Task_State) -> Task_Status { return state }
 }
 
 // Caller holds rt.mutex. Copies plain fields only.
-@(private) task_info_locked :: proc(rt: ^Runtime, slot: u32, t: ^Task_Record) -> Task_Info {
+task_info_locked :: proc(rt: ^Runtime, slot: u32, t: ^Task_Record) -> Task_Info {
 	status := task_status_of(t.state)
 	info := Task_Info{
 		id          = Task_Ref{runtime = rt.id, slot = slot, generation = t.generation},

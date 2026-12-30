@@ -18,7 +18,7 @@ import "core:sys/linux"
 NET_STATE_OPEN :: u64(1) << 0
 NET_STATE_REF  :: u64(1) << 1
 
-@(private) Net_Runtime :: struct {
+Net_Runtime :: struct {
 	table_mu:   sync.Mutex, // protects free_slots, free_count, sequence
 	epoll:      linux.Fd,
 	wake:       linux.Fd,
@@ -36,7 +36,7 @@ NET_STATE_REF  :: u64(1) << 1
 // increments read_seq / write_seq under e.mu on every edge, and callers snapshot the
 // sequence before a syscall and recheck it under e.mu before parking, eliminating both
 // per-wait epoll_ctl(.MOD) syscalls and lost wakeups.
-@(private) Net_Entry :: struct #align(64) {
+Net_Entry :: struct #align(64) {
 	state:        u64,      // atomic: OPEN bit + in-flight refcount
 	generation:   u64,      // immutable while OPEN or in-flight > 0
 	fd:           linux.Fd, // immutable while OPEN or in-flight > 0
@@ -245,7 +245,7 @@ _net_wait :: proc(
 	}
 }
 
-@(private) _net_address :: proc(ep: stdnet.Endpoint) -> (linux.Sock_Addr_Any, Error) {
+_net_address :: proc(ep: stdnet.Endpoint) -> (linux.Sock_Addr_Any, Error) {
 	a: linux.Sock_Addr_Any
 	if ep.port < 0 || ep.port > 65535 { return a, .Invalid }
 	switch x in ep.address {
@@ -257,7 +257,7 @@ _net_wait :: proc(
 	return a, .None
 }
 
-@(private) _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
+_net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 	if a.family == .INET { return {address=stdnet.IP4_Address(a.ipv4.sin_addr), port=int(a.ipv4.sin_port)} }
 	return {address=stdnet.IP6_Address(transmute([8]u16be)a.ipv6.sin6_addr), port=int(a.ipv6.sin6_port)}
 }
@@ -311,7 +311,7 @@ _net_wait :: proc(
 // prevents new pins and epoll registrations; waiting for in-flight pins to drain ensures the
 // descriptor cannot be closed or reused while another worker is still inside a syscall on it.
 // A handle from another runtime, or a stale handle, is a no-op.
-@(private) _net_close :: proc(owner: u64, fd: linux.Fd, gen: u64) {
+_net_close :: proc(owner: u64, fd: linux.Fd, gen: u64) {
 	r, err := _net_scope(owner)
 	if err != .None { return }
 	_net_retire(r, fd, gen, true)
@@ -357,7 +357,7 @@ _net_wait :: proc(
 	if wa { _ = wait_wake(ww, .Closed) }
 }
 
-@(private) _net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+_net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
 	r := _net_scope(owner) or_return
 	e := _net_pin(r, fd, gen)
 	if e == nil { return {}, .Closed }

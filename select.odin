@@ -27,7 +27,7 @@ Select_Case :: struct($T: typeid) {
 
 // True when a waiter other than self is linked to the list. It decides only whether
 // publication must retry. The retry performs the completion through the poll.
-@(private) chan_peer_linked :: proc(list: Chan_Queue($T), self: Wait_Token) -> bool {
+chan_peer_linked :: proc(list: Chan_Queue($T), self: Wait_Token) -> bool {
 	for w := list.first; w != nil; w = w.next {
 		if w.wait != self { return true }
 	}
@@ -36,7 +36,7 @@ Select_Case :: struct($T: typeid) {
 
 // Caller holds the channel lock. Reports whether the case could complete now, not
 // counting registrations that belong to self.
-@(private) chan_would_complete_locked :: proc(c: ^Chan($T), op: Select_Op, self: Wait_Token) -> bool {
+chan_would_complete_locked :: proc(c: ^Chan($T), op: Select_Op, self: Wait_Token) -> bool {
 	if op == .Send {
 		if c.closed { return true }
 		if c.capacity > 0 && c.count < c.capacity { return true }
@@ -52,7 +52,7 @@ Select_Case :: struct($T: typeid) {
 }
 
 // Polls one case under its channel lock without registering it.
-@(private) chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error) {
+chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error) {
 	chan_lock(cs.chan)
 	defer chan_unlock(cs.chan)
 	if cs.op == .Send {
@@ -74,7 +74,7 @@ chan_select :: proc(
 }
 
 // chan_select with the task-diagnostics reason of the calling operation.
-@(private) chan_select_reason :: proc(
+chan_select_reason :: proc(
 	cases: []Select_Case($T), default_case: bool, deadline_ns: i64, reason: Wait_Reason,
 ) -> (index: int, value: T, err: Error) {
 	if len(cases) == 0 {
@@ -93,7 +93,7 @@ chan_select :: proc(
 
 // Polls every case once, starting from a rotating position. Returns the first case
 // that completes, or done = false when none can complete now.
-@(private) chan_poll_all :: proc(cases: []Select_Case($T)) -> (index: int, value: T, err: Error, done: bool) {
+chan_poll_all :: proc(cases: []Select_Case($T)) -> (index: int, value: T, err: Error, done: bool) {
 	if len(cases) == 1 {
 		v, ok, e := chan_poll_case(cases[0])
 		if ok { return 0, v, e, true }
@@ -114,7 +114,7 @@ chan_select :: proc(
 // winner starts again with the poll, so a peer that was ready during publication is
 // completed rather than skipped. A pass that finds the deadline passed reports
 // .Deadline only after its poll, so a case that is ready at expiry still completes.
-@(private) chan_select_block :: proc(
+chan_select_block :: proc(
 	cases: []Select_Case($T), deadline_ns: i64, reason: Wait_Reason,
 ) -> (index: int, value: T, err: Error) {
 	task := current_task()

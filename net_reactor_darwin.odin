@@ -16,7 +16,7 @@ NET_KQUEUE_WAKE_IDENT   :: uintptr(1)
 
 // kqfd replaces the epoll descriptor and the eventfd. The reactor wakes through an EVFILT_USER
 // event registered once with EV_CLEAR, so a trigger is observed exactly once.
-@(private) Net_Runtime :: struct {
+Net_Runtime :: struct {
 	mu:         sync.Mutex,
 	kqfd:       posix.FD,
 	thread:     ^thread.Thread,
@@ -32,7 +32,7 @@ NET_KQUEUE_WAKE_IDENT   :: uintptr(1)
 // udata holding the entry generation. The *_registered flags record that the kernel may hold
 // a knote for the direction. A knote exists only while its direction waits, or until the
 // reactor consumes its one-shot event.
-@(private) Net_Entry :: struct {
+Net_Entry :: struct {
 	fd:               posix.FD,
 	generation:       u64,
 	used:             bool,

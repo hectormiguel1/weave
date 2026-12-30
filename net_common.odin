@@ -19,7 +19,7 @@ NET_SLOT_MASK           :: (u64(1) << NET_SLOT_BITS) - 1
 
 NET_SEND_CHUNK :: 64 << 10
 
-@(private) Net_Runtimes :: map[u64]^Net_Runtime
+Net_Runtimes :: map[u64]^Net_Runtime
 net_mu: sync.Mutex
 net_runtimes: Net_Runtimes
 net_registry_epoch: u64 // bumped atomically on net_shutdown to invalidate worker TLS caches
@@ -144,14 +144,14 @@ net_shutdown :: proc(id: u64) {
 }
 
 close :: proc { _net_close_tcp, _net_close_udp }
-@(private) _net_close_tcp :: proc(sock: TCP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
-@(private) _net_close_udp :: proc(sock: UDP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
+_net_close_tcp :: proc(sock: TCP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
+_net_close_udp :: proc(sock: UDP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
 
 local_endpoint :: proc { _net_local_tcp, _net_local_udp }
-@(private) _net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) {
+_net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) {
 	return _net_local(sock.runtime, sock.fd, sock.generation)
 }
-@(private) _net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) {
+_net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) {
 	return _net_local(sock.runtime, sock.fd, sock.generation)
 }
 

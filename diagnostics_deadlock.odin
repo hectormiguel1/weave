@@ -9,7 +9,7 @@ package weave
 // cannot see foreign threads, so it stays off unless Options.detect_deadlock enables it.
 
 // True for the reasons whose completion depends only on other tasks of this runtime.
-@(private) deadlock_reason_internal :: proc(reason: Wait_Reason) -> bool {
+deadlock_reason_internal :: proc(reason: Wait_Reason) -> bool {
 	switch reason {
 	case .Channel_Send, .Channel_Receive, .Join, .Select, .Semaphore, .Wait_Group: return true
 	case .Other, .Sleep, .Socket_Read, .Socket_Write, .Pool_Job, .File_IO, .Explicit: return false
@@ -19,7 +19,7 @@ package weave
 
 // True when a timer entry still belongs to the current wait of a parked task. Entries
 // left behind by finished waits are stale and do not count.
-@(private) deadlock_timer_live_locked :: proc(rt: ^Runtime, e: Timer_Entry) -> bool {
+deadlock_timer_live_locked :: proc(rt: ^Runtime, e: Timer_Entry) -> bool {
 	if e.task_slot == 0 || int(e.task_slot) >= len(rt.tasks) { return false }
 	t := &rt.tasks[e.task_slot]
 	return t.state == .Parked &&
@@ -28,14 +28,14 @@ package weave
 }
 
 // Caller holds rt.mutex. Wakes one parked task with .Deadlock and queues it on its owner.
-@(private) deadlock_wake_locked :: proc(rt: ^Runtime, slot: u32) {
+deadlock_wake_locked :: proc(rt: ^Runtime, slot: u32) {
 	t := &rt.tasks[slot]
 	token := Wait_Token{{rt.id, slot, t.generation}, t.wait_generation}
 	_ = wait_wake_locked(rt, token, .Deadlock)
 }
 
 // Caller holds rt.mutex. Reports and resolves an internal stall. See the file comment.
-@(private) detect_deadlock_locked :: proc(rt: ^Runtime) -> bool {
+detect_deadlock_locked :: proc(rt: ^Runtime) -> bool {
 	if !rt.detect_deadlock || rt.stopping || rt.live == 0 || rt.blocked_workers != 0 { return false }
 
 	parked := 0

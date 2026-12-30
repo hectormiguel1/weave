@@ -16,7 +16,7 @@ import "core:sync"
 import "core:time"
 
 // Pio_Status classifies one kernel read or send for the loops below.
-@(private) Pio_Status :: enum { None, Would_Block, Interrupted, Closed, Failed }
+Pio_Status :: enum { None, Would_Block, Interrupted, Closed, Failed }
 
 // A successful endpoint owns one descriptor; do not copy it after use.
 Pipe_Reader :: struct { fd: Native_Fd, open: bool, socket_pair: bool, state: Pipe_State }
@@ -150,14 +150,14 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 	return
 }
 
-@(private) Process_Args :: struct { desc: os.Process_Desc }
-@(private) process_start_blocking :: proc(a: Process_Args) -> struct { p: os.Process, e: os.Error } {
+Process_Args :: struct { desc: os.Process_Desc }
+process_start_blocking :: proc(a: Process_Args) -> struct { p: os.Process, e: os.Error } {
 	p, e := os.process_start(a.desc)
 	return {p, e}
 }
 
 // process_reap_cleanup kills a child that has not been reaped yet, then waits for it.
-@(private) process_reap_cleanup :: proc(p: os.Process) -> Unit {
+process_reap_cleanup :: proc(p: os.Process) -> Unit {
 	_ = os.process_kill(p)
 	_, _ = os.process_wait(p)
 	return {}
@@ -165,14 +165,14 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 
 // process_cleanup must only receive a child that has started and has not been
 // reaped; a reaped pid may already belong to another process.
-@(private) process_cleanup :: proc(p: os.Process) {
+process_cleanup :: proc(p: os.Process) {
 	_, ran, _ := pool_run_cleanup(.Blocking, process_reap_cleanup, p)
 	if !ran { _ = os.process_kill(p) } // Pool closed: kill now; the zombie is left to the kernel.
 }
 
 // capture_pipe_make is a pipe whose read end alone is nonblocking, so the child's
 // write end stays blocking, as a child stdout must be. Both ends are close-on-exec.
-@(private) capture_pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
+capture_pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
 	r, w, ok := pio_capture_pair()
 	if !ok { return {}, {}, .IO }
 	return Pipe_Reader{fd=r, open=true}, Pipe_Writer{fd=w, open=true}, .None
