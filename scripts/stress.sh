@@ -7,9 +7,8 @@
 set -uo pipefail
 ulimit -c 0
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-readonly ODIN_BIN="${WEAVE_ODIN:-$HOME/Development/SDK/Odin/odin}"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly RUNS="${STRESS_RUNS:-2}"
 readonly LIMIT="${STRESS_TIMEOUT:-300}"
 readonly VERSION_FILE="$REPO_ROOT/odin-version.txt"
@@ -22,22 +21,15 @@ die() { echo "setup error: $*" >&2; exit 2; }
 cleanup() { [[ -z "$WORK" || ! -d "$WORK" ]] || rm -rf -- "$WORK"; }
 trap cleanup EXIT INT TERM
 
-canon() { local p; p="$(realpath -m -- "$1")" || return 1; printf '%s\n' "${p%/}"; }
+[[ -r "$SCRIPT_DIR/check-common.sh" ]] || die "missing compiler helper: $SCRIPT_DIR/check-common.sh"
+source "$SCRIPT_DIR/check-common.sh"
 
 verify_tools() {
-	[[ -x "$ODIN_BIN" ]] || die "compiler not executable: $ODIN_BIN"
-	[[ -r "$VERSION_FILE" ]] || die "missing $VERSION_FILE"
-	local expected actual root expected_root nasm current
-	expected="$(head -n 1 "$VERSION_FILE")"
-	actual="$("$ODIN_BIN" version 2>/dev/null | awk '{print $NF}')"
-	[[ "$actual" == "$expected" ]] || die "compiler version mismatch: expected $expected, got $actual"
-	root="$("$ODIN_BIN" root 2>/dev/null)" || die "odin root failed"
-	expected_root="$(canon "$(dirname -- "$ODIN_BIN")")"
-	[[ "$(canon "$root")" == "$expected_root" ]] || die "compiler root mismatch: $root"
+	local nasm current
+	verify_compiler
 	nasm="$("$SCRIPT_DIR/with-nasm.sh" --which)" || die "no usable NASM"
 	current="$(command -v nasm 2>/dev/null || true)"
 	if [[ "$current" != "$nasm" ]]; then export PATH="$(dirname -- "$nasm"):$PATH"; fi
-	echo "compiler: $ODIN_BIN ($actual)"
 	echo "nasm: $nasm ($("$nasm" -v | head -n 1))"
 }
 

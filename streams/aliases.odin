@@ -53,3 +53,4 @@ dispatcher_pump :: w.dispatcher_pump
 dispatcher_close :: w.dispatcher_close
 dispatcher_destroy :: w.dispatcher_destroy
 then_on :: w.then_on
+then_on_owned :: w.then_on_owned

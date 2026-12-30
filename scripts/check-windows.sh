@@ -3,11 +3,11 @@
 # a local MinGW CRT/sysroot, clang/LLD and Wine. No global tool or PATH changes.
 set -uo pipefail
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly TOOLS_DIR="$REPO_ROOT/.tools/windows"
 readonly REPORT_DIR="$REPO_ROOT/.tools/reports"
-readonly ODIN_BIN="${WEAVE_ODIN:-$HOME/Development/SDK/Odin/odin}"
+readonly VERSION_FILE="$REPO_ROOT/odin-version.txt"
 readonly CLANG_BIN="${WEAVE_WINDOWS_CLANG:-$(command -v clang 2>/dev/null || true)}"
 readonly T_CHECK="${WEAVE_WINDOWS_T_CHECK:-120}"
 readonly T_BUILD="${WEAVE_WINDOWS_T_BUILD:-180}"
@@ -46,6 +46,9 @@ die() {
 	exit 2
 }
 
+[[ -r "$SCRIPT_DIR/check-common.sh" ]] || die "missing compiler helper: $SCRIPT_DIR/check-common.sh"
+source "$SCRIPT_DIR/check-common.sh"
+
 while (($#)); do
 	case "$1" in
 	--strict-run) STRICT_RUN=1 ;;
@@ -59,21 +62,6 @@ done
 if (( CHECK_ONLY && BUILD_ONLY )); then
 	die "--check-only and --build-only cannot be combined"
 fi
-
-verify_compiler() {
-	[[ -x "$ODIN_BIN" ]] || die "compiler not executable: $ODIN_BIN"
-	local expected actual root_expected root_reported
-	expected="$(head -n 1 "$REPO_ROOT/odin-version.txt")"
-	actual="$("$ODIN_BIN" version 2>/dev/null | awk '{print $NF}')"
-	[[ "$actual" == "$expected" ]] || die "compiler version '$actual' does not match $expected"
-	root_reported="$("$ODIN_BIN" root 2>/dev/null)" || die "odin root failed"
-	root_expected="$(realpath -m -- "$(dirname -- "$ODIN_BIN")")"
-	[[ "$(realpath -m -- "$root_reported")" == "$root_expected" ]] ||
-		die "compiler root '$root_reported' is not next to the pinned binary"
-	[[ -d "$root_expected/core" && -d "$root_expected/base" ]] || die "pinned SDK lacks core/ or base/"
-	echo "compiler: $ODIN_BIN ($actual)"
-	echo "root:     $root_expected"
-}
 
 locate_mingw() {
 	MINGW_USR="${WEAVE_WINDOWS_MINGW_USR:-}"
@@ -260,8 +248,10 @@ main() {
 	cd -- "$REPO_ROOT" || die "cannot enter project root"
 	local pkg safe mode label objdir name exe
 	local -a mode_flags=()
-	verify_compiler
 	mkdir -p "$REPORT_DIR" "$TOOLS_DIR/build/check"
+	export TMPDIR="$TOOLS_DIR/build/check/tmp"
+	mkdir -p -- "$TMPDIR"
+	verify_compiler
 	if (( ! CHECK_ONLY && ! BUILD_ONLY )); then
 		: >"$REPORT_DIR/windows-wine.log"
 		{

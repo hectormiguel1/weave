@@ -11,19 +11,11 @@ import "core:time"
 test_resolve_ip4_literal :: proc(t: ^testing.T) {
 	err := run_serialised(proc() -> Error {
 		addrs, rerr := resolve("127.0.0.1:8080")
-		if rerr != .None {
-			return fail("resolve IPv4 literal", rerr)
-		}
-		if !addrs.has_ip4 || addrs.has_ip6 {
-			return fail("IPv4 literal address families")
-		}
-		if addrs.ip4.port != 8080 {
-			return fail("IPv4 literal port")
-		}
+		if rerr != .None do return fail("resolve IPv4 literal", rerr)
+		if !addrs.has_ip4 || addrs.has_ip6 do return fail("IPv4 literal address families")
+		if addrs.ip4.port != 8080 do return fail("IPv4 literal port")
 		addr4, ok := addrs.ip4.address.(net.IP4_Address)
-		if !ok || addr4 != net.IP4_Loopback {
-			return fail("IPv4 literal address")
-		}
+		if !ok || addr4 != net.IP4_Loopback do return fail("IPv4 literal address")
 		return .None
 	})
 	testing.expect_value(t, err, Error.None)
@@ -33,19 +25,11 @@ test_resolve_ip4_literal :: proc(t: ^testing.T) {
 test_resolve_ip6_literal :: proc(t: ^testing.T) {
 	err := run_serialised(proc() -> Error {
 		addrs, rerr := resolve("[::1]:9000")
-		if rerr != .None {
-			return fail("resolve IPv6 literal", rerr)
-		}
-		if !addrs.has_ip6 || addrs.has_ip4 {
-			return fail("IPv6 literal address families")
-		}
-		if addrs.ip6.port != 9000 {
-			return fail("IPv6 literal port")
-		}
+		if rerr != .None do return fail("resolve IPv6 literal", rerr)
+		if !addrs.has_ip6 || addrs.has_ip4 do return fail("IPv6 literal address families")
+		if addrs.ip6.port != 9000 do return fail("IPv6 literal port")
 		addr6, ok := addrs.ip6.address.(net.IP6_Address)
-		if !ok || addr6 != net.IP6_Loopback {
-			return fail("IPv6 literal address")
-		}
+		if !ok || addr6 != net.IP6_Loopback do return fail("IPv6 literal address")
 		return .None
 	})
 	testing.expect_value(t, err, Error.None)
@@ -55,12 +39,8 @@ test_resolve_ip6_literal :: proc(t: ^testing.T) {
 test_resolve_localhost :: proc(t: ^testing.T) {
 	err := run_serialised(proc() -> Error {
 		addrs, rerr := resolve("localhost:7")
-		if rerr != .None {
-			return fail("resolve localhost", rerr)
-		}
-		if !addrs.has_ip4 && !addrs.has_ip6 {
-			return fail("localhost has no address")
-		}
+		if rerr != .None do return fail("resolve localhost", rerr)
+		if !addrs.has_ip4 && !addrs.has_ip6 do return fail("localhost has no address")
 		if addrs.has_ip4 {
 			addr4, ok := addrs.ip4.address.(net.IP4_Address)
 			if !ok || addr4 != net.IP4_Loopback || addrs.ip4.port != 7 {
@@ -97,9 +77,7 @@ test_resolve_deadline :: proc(t: ^testing.T) {
 			return fail("expired resolve", rerr)
 		}
 		addrs, rerr := resolve_until("localhost:7", deadline_after(10 * time.Second))
-		if rerr != .None || !addrs.has_ip4 {
-			return fail("resolve_until with a deadline", rerr)
-		}
+		if rerr != .None || !addrs.has_ip4 do return fail("resolve_until with a deadline", rerr)
 		return .None
 	})
 	testing.expect_value(t, err, Error.None)
@@ -114,9 +92,7 @@ test_resolve_ip4_literal_without_port :: proc(t: ^testing.T) {
 		if rerr != .None || !addrs.has_ip4 || addrs.has_ip6 {
 			return fail("IPv4 literal without port", rerr)
 		}
-		if addrs.ip4.port != 0 {
-			return fail("IPv4 literal without port keeps port 0")
-		}
+		if addrs.ip4.port != 0 do return fail("IPv4 literal without port keeps port 0")
 		addr4, ok := addrs.ip4.address.(net.IP4_Address)
 		if !ok || addr4 != (net.IP4_Address{192, 0, 2, 7}) {
 			return fail("IPv4 literal without port address")
@@ -130,12 +106,8 @@ test_resolve_ip4_literal_without_port :: proc(t: ^testing.T) {
 test_resolve_ip6_literal_with_port :: proc(t: ^testing.T) {
 	err := run_serialised(proc() -> Error {
 		addrs, rerr := resolve("[2001:db8::1]:443")
-		if rerr != .None || !addrs.has_ip6 || addrs.has_ip4 {
-			return fail("IPv6 literal with port", rerr)
-		}
-		if addrs.ip6.port != 443 {
-			return fail("IPv6 literal port")
-		}
+		if rerr != .None || !addrs.has_ip6 || addrs.has_ip4 do return fail("IPv6 literal with port", rerr)
+		if addrs.ip6.port != 443 do return fail("IPv6 literal port")
 		addr6, ok := addrs.ip6.address.(net.IP6_Address)
 		if !ok || addr6 != (net.IP6_Address{0x2001, 0x0db8, 0, 0, 0, 0, 0, 1}) {
 			return fail("IPv6 literal address")

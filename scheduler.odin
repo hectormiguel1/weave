@@ -123,6 +123,7 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
     pools: rawptr,
     pools_users: int,
     use_uring: bool, // immutable after startup
+    ring_requested: bool, // immutable after startup
 }
 
 @(thread_local) tls_runtime: ^Runtime
@@ -654,15 +655,19 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     sync.atomic_sub(&tls_runtime.pools_users, 1)
 }
 
-// scheduler_pools_detach is called by pools_shutdown before it stops anything. It removes the
-// runtime's shortcut to the pools and waits for tasks already inside them. The registry lock pins
-// the runtime meanwhile. Those tasks are woken by wait_wake_pinned, which does not need that lock.
+// Look up the runtime on each pass so other runtimes can use the registry while we wait.
+// The pointer is valid only under the lock. Removal follows worker joins.
 @(private) scheduler_pools_detach :: proc(id: u64) {
-    sync.guard(&scheduler_registry_mutex)
-    rt := scheduler_find_locked(id)
-    if rt == nil { return }
-    sync.atomic_store(&rt.pools, nil)
-    for sync.atomic_load(&rt.pools_users) != 0 { time.sleep(time.Millisecond) }
+    for {
+        {
+            sync.guard(&scheduler_registry_mutex)
+            rt := scheduler_find_locked(id)
+            if rt == nil { return }
+            sync.atomic_store(&rt.pools, nil)
+            if sync.atomic_load(&rt.pools_users) == 0 { return }
+        }
+        time.sleep(time.Millisecond)
+    }
 }
 
 @(private) sleep_until :: proc(deadline_ns: i64) -> Error {
@@ -735,7 +740,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     t.result = result
     wait_clear_locked(rt, slot)
     stack := t.stack
-    owner := t.owner
     fiber := t.fiber
     t.stack = nil
     t.fiber = nil
@@ -750,7 +754,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     // A cache hit only moves a slice. Keep this common path in one
     // critical section, but always run system calls and cleanup outside it.
     when ODIN_OS != .Windows {
-        worker := &rt.workers[owner]
+        worker := &rt.workers[t.owner]
         if len(stack) > 0 && worker.stack_count < len(worker.stack_cache) {
             worker.stack_cache[worker.stack_count] = stack
             worker.stack_count += 1
@@ -899,16 +903,16 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
 @(private) worker_main :: proc(th: ^thread.Thread) {
     rt := cast(^Runtime)th.data
     idx := th.user_index
+    worker := &rt.workers[idx]
     tls_runtime, tls_worker = rt, idx
     when CACHE_FRAMES { frame_cache.active = true }
     defer { when CACHE_FRAMES { frame_cache_flush() } }
     tls_task, tls_generation = 0, 0
     context = runtime.default_context()
-    rt.workers[idx].ctx = context
+    worker.ctx = context
     when ODIN_OS == .Windows {
         base_fiber, initialized := fiber_worker_open()
         sync.lock(&rt.mutex)
-        worker := &rt.workers[idx]
         worker.fiber = base_fiber
         worker.startup_ready = true
         if !initialized { worker.startup_error = .IO }
@@ -917,7 +921,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         should_start := initialized && !rt.stopping
         sync.unlock(&rt.mutex)
         if !should_start {
-            if initialized && !fiber_worker_close() { rt.workers[idx].shutdown_error = .IO }
+            if initialized && !fiber_worker_close() { worker.shutdown_error = .IO }
             tls_runtime = nil
             return
         }
@@ -946,11 +950,11 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
             // A pool job or file completion for one of this worker's tasks is outstanding and
             // usually lands within microseconds. Spin for it once, without the mutex, before paying
             // for a sleep and a wake. The next pass re-checks everything and sleeps if still idle.
-            if rt.spin && !spun && rt.workers[idx].short_waits > 0 {
+            if rt.spin && !spun && worker.short_waits > 0 {
                 spun = true
-                seen := sync.atomic_load(&rt.workers[idx].wake_seq)
+                seen := sync.atomic_load(&worker.wake_seq)
                 sync.unlock(&rt.mutex)
-                adaptive_spin(&rt.workers[idx].wake_seq, seen, &spin_budget)
+                adaptive_spin(&worker.wake_seq, seen, &spin_budget)
                 continue
             }
             earliest: i64 = 0
@@ -959,7 +963,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
                 sync.unlock(&rt.mutex)
                 continue
             }
-            worker := &rt.workers[idx]
             worker.sleeping = true
             rt.idle_workers += 1
             if earliest == 0 {
@@ -989,10 +992,9 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         tls_task, tls_generation = slot, t.generation
         if t.context_ready { context = t.ctx }
         sync.unlock(&rt.mutex)
-        fiber_switch(&rt.workers[idx].fiber, t.fiber)
-        context = rt.workers[idx].ctx
+        fiber_switch(&worker.fiber, t.fiber)
+        context = worker.ctx
         tls_task, tls_generation = 0, 0
-        worker := &rt.workers[idx]
         if worker.returned {
             worker.returned = false
             sync.guard(&rt.mutex)
@@ -1000,7 +1002,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         }
     }
     when ODIN_OS == .Windows {
-        if !fiber_worker_close() { rt.workers[idx].shutdown_error = .IO }
+        if !fiber_worker_close() { worker.shutdown_error = .IO }
     }
     tls_runtime = nil
 }
@@ -1047,20 +1049,41 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     rt.id = allocate_runtime_id()
     rt.stack_size = options.stack_size
     if rt.stack_size < 64*1024 { rt.stack_size = 256*1024 }
-    rt.tasks = make([]Task_Record, max_tasks)
-    rt.timer_heap = make([]Timer_Entry, max_tasks)
+    if u64(max_tasks) > u64(max(u32)) || max_tasks > max(int)/size_of(Task_Record) || max_tasks > max(int)/size_of(Timer_Entry) {
+        return .Out_Of_Memory
+    }
+    tasks, tasks_err := make([]Task_Record, max_tasks)
+    if tasks_err != nil || len(tasks) != max_tasks {
+        if len(tasks) > 0 { delete(tasks) }
+        return .Out_Of_Memory
+    }
+    rt.tasks = tasks
     defer delete(rt.tasks)
+    timer_heap, timer_err := make([]Timer_Entry, max_tasks)
+    if timer_err != nil || len(timer_heap) != max_tasks {
+        if len(timer_heap) > 0 { delete(timer_heap) }
+        return .Out_Of_Memory
+    }
+    rt.timer_heap = timer_heap
     defer delete(rt.timer_heap)
     for i in 0..<max_tasks { rt.tasks[i].timer_index = -1 }
 	for i := max_tasks-1; i >= 2; i -= 1 {
 		rt.tasks[i].free_next = rt.free_head
 		rt.free_head = u32(i)
 	}
-    rt.workers = make([]Worker, n+options.spare_workers)
+    total_workers := n + options.spare_workers
+    if total_workers > max(int)/size_of(Worker) { return .Out_Of_Memory }
+    workers_buf, workers_err := make([]Worker, total_workers)
+    if workers_err != nil || len(workers_buf) != total_workers {
+        if len(workers_buf) > 0 { delete(workers_buf) }
+        return .Out_Of_Memory
+    }
+    rt.workers = workers_buf
     defer delete(rt.workers)
     rt.base_workers = n
     rt.detect_deadlock = options.detect_deadlock
     rt.use_uring = POOL_NATIVE_RING_SUPPORTED && options.enable_uring
+    rt.ring_requested = options.enable_uring
     rt.spin = SCHEDULER_SPIN_ENABLED && os.get_processor_core_count() > 1
     rt.trace_enabled = options.trace
     rt.live = 1
@@ -1078,7 +1101,6 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     net_init(rt.id, options.max_sockets) or_return
     defer net_shutdown(rt.id)
     created := 0
-    total_workers := len(rt.workers)
     for i in 0..<total_workers {
         rt.workers[i].index = i
         th := thread.create(worker_main)

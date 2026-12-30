@@ -119,12 +119,23 @@ Net_Entry :: struct {
 @(private) Net_Sockaddr :: win.SOCKADDR_STORAGE_LH
 @(private) _net_close_fd :: proc(fd: Socket_Fd) { win.closesocket(fd) }
 
+@(private) _net_address_len :: proc(a: ^Net_Sockaddr) -> (win.c_int, Error) {
+	if a == nil { return 0, .Invalid }
+	switch a.ss_family {
+	case win.ADDRESS_FAMILY(win.AF_INET): return win.c_int(size_of(win.sockaddr_in)), .None
+	case win.ADDRESS_FAMILY(win.AF_INET6): return win.c_int(size_of(win.sockaddr_in6)), .None
+	}
+	return 0, .Invalid
+}
+
 @(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
+	addr_len, err := _net_address_len(a)
+	if err != .None { return {}, err }
 	kind := tcp ? win.SOCK_STREAM : win.SOCK_DGRAM
 	protocol := tcp ? win.IPPROTO_TCP : win.IPPROTO_UDP
 	fd := win.socket(win.c_int(a.ss_family), win.c_int(kind), win.c_int(protocol))
 	if fd == win.INVALID_SOCKET { return {}, .IO }
-	if !_net_nonblocking(fd) || (bind && (win.bind(fd, a, size_of(Net_Sockaddr)) == win.SOCKET_ERROR ||
+	if !_net_nonblocking(fd) || (bind && (win.bind(fd, a, addr_len) == win.SOCKET_ERROR ||
 	   (tcp && win.listen(fd, 256) == win.SOCKET_ERROR))) {
 		win.closesocket(fd)
 		return {}, .IO
@@ -140,7 +151,10 @@ Net_Entry :: struct {
 	case .Receive: n = win.recv(fd, ptr, size, 0)
 	case .Send: n = win.send(fd, ptr, size, 0)
 	case .Receive_From: n = win.recvfrom(fd, ptr, size, 0, a, &length)
-	case .Send_To: n = win.sendto(fd, ptr, size, 0, a, length)
+	case .Send_To:
+		addr_len, err := _net_address_len(a)
+		if err != .None { return 0, .Failed }
+		n = win.sendto(fd, ptr, size, 0, a, addr_len)
 	case .Accept:
 		child := win.accept(fd, a, &length)
 		if child != win.INVALID_SOCKET {
@@ -158,7 +172,9 @@ Net_Entry :: struct {
 			}
 			return 0, .Done
 		}
-		if win.connect(fd, a, length) != win.SOCKET_ERROR { return 0, .Done }
+		addr_len, err := _net_address_len(a)
+		if err != .None { return 0, .Failed }
+		if win.connect(fd, a, addr_len) != win.SOCKET_ERROR { return 0, .Done }
 		switch win.WSAGetLastError() {
 		case win.WSAEISCONN: return 0, .Done
 		case win.WSAEWOULDBLOCK, win.WSAEINPROGRESS, win.WSAEALREADY: return 0, .Wait

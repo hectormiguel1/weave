@@ -24,24 +24,12 @@ fs_run :: proc(app: proc() -> Error) -> Error {
 
 @(private)
 fs_fail :: proc(what: string, err: Error = .None, loc := #caller_location) -> Error {
-	fmt.eprintfln("weave fs test: %s (%v) at %s:%d", what, err, loc.file_path, loc.line)
-	if err != .None {
-		return err
-	}
-	return .Invalid
+	return fail(what, err, "weave fs test", loc)
 }
 
 @(private)
-fs_in_temp_dir :: proc(body: proc(dir: string) -> Error) -> Error {
-	dir, merr := os.make_directory_temp("", "weave-fs-*", context.allocator)
-	if merr != nil {
-		return fs_fail("make temp directory", .IO)
-	}
-	defer {
-		_ = os.remove_all(dir)
-		delete(dir)
-	}
-	return body(dir)
+fs_in_temp_dir :: proc(body: proc(dir: string) -> Error, loc := #caller_location) -> Error {
+	return in_temp_dir(body, "weave fs test", "weave-fs-*", loc)
 }
 
 // Fs_Probe is shared between a test and its callbacks. The atomic fields are written from workers.
@@ -159,9 +147,7 @@ fs_native_body :: proc(dir: string) -> Error {
 	for i in 0..<len(payload) {
 		payload[i] = u8((i * 13) & 255)
 	}
-	if werr := os.write_entire_file(path, payload); werr != nil {
-		return fs_fail("write fixture", .IO)
-	}
+	if werr := os.write_entire_file(path, payload); werr != nil do return fs_fail("write fixture", .IO)
 
 	got, gerr := read_file(path)
 	defer delete(got)
@@ -181,9 +167,7 @@ fs_native_body :: proc(dir: string) -> Error {
 		return fs_fail("native read_file_at", t.err)
 	}
 	end := read_file_at(path, buf, i64(len(payload)))
-	if end.n != 0 || end.err != .EOF {
-		return fs_fail("native read_file_at at end of file", end.err)
-	}
+	if end.n != 0 || end.err != .EOF do return fs_fail("native read_file_at at end of file", end.err)
 	return .None
 }
 
@@ -197,9 +181,7 @@ fs_missing_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/absent.bin", dir)
 	data, err := read_file(path)
 	defer delete(data)
-	if err == .None || data != nil {
-		return fs_fail("missing native read must fail", err)
-	}
+	if err == .None || data != nil do return fs_fail("missing native read must fail", err)
 	buf := make([]byte, 4)
 	defer delete(buf)
 	if t := read_file_at(path, buf, 0); t.err == .None || t.n != 0 {
@@ -223,9 +205,7 @@ fs_custom_load_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := read_file("virtual/never-on-disk.txt", FS{data = &p, load = fs_ok_load})
 	defer delete(data)
-	if err != .None || string(data) != fs_ok_text {
-		return fs_fail("custom load result", err)
-	}
+	if err != .None || string(data) != fs_ok_text do return fs_fail("custom load result", err)
 	if sync.atomic_load(&p.loads) != 1 || sync.atomic_load(&p.heap_ok) != 1 {
 		return fs_fail("custom load must run once and receive the heap allocator")
 	}
@@ -310,9 +290,7 @@ fs_deadline_app :: proc() -> Error {
 	expired := deadline_now_ns() - 1
 	data, err := read_file("virtual.txt", fs, expired)
 	defer delete(data)
-	if err != .Deadline || data != nil {
-		return fs_fail("expired custom read_file", err)
-	}
+	if err != .Deadline || data != nil do return fs_fail("expired custom read_file", err)
 	buf := make([]byte, 4)
 	defer delete(buf)
 	if t := read_file_at("virtual.txt", buf, 0, fs, expired); t.err != .Deadline || t.n != 0 {
@@ -354,9 +332,7 @@ fs_queued_deadline_app :: proc() -> Error {
 	if queued_err != .Deadline {
 		return fs_fail("queued read past its deadline must be Deadline", queued_err)
 	}
-	if sync.atomic_load(&p.loads) != 1 {
-		return fs_fail("queued callback ran after its deadline")
-	}
+	if sync.atomic_load(&p.loads) != 1 do return fs_fail("queued callback ran after its deadline")
 	return .None
 }
 
@@ -374,9 +350,7 @@ fs_cancel_app :: proc() -> Error {
 		_, _ = await(f)
 		return fs_fail("slow callback never started")
 	}
-	if cerr := cancel(f); cerr != .None {
-		return fs_fail("cancel request", cerr)
-	}
+	if cerr := cancel(f); cerr != .None do return fs_fail("cancel request", cerr)
 	sync.atomic_store(&p.release, 1)
 	data, err := await(f)
 	defer delete(data, runtime.heap_allocator())
@@ -407,9 +381,7 @@ fs_context_allocator_app :: proc() -> Error {
 		return fs_fail("result must come from the context allocator", err)
 	}
 	delete(data)
-	if len(track.allocation_map) != 0 {
-		return fs_fail("context allocator result leaked")
-	}
+	if len(track.allocation_map) != 0 do return fs_fail("context allocator result leaked")
 	return .None
 }
 
@@ -429,12 +401,8 @@ fs_scratch_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := fs_read_file_with("virtual.txt", FS{data = &p, load = fs_partial_load}, 0, heap, mem.tracking_allocator(&track))
 	defer delete(data, heap)
-	if err != .IO || string(data) != "abcd" {
-		return fs_fail("partial scratch result", err)
-	}
-	if len(track.allocation_map) != 0 {
-		return fs_fail("scratch buffer leaked after error")
-	}
+	if err != .IO || string(data) != "abcd" do return fs_fail("partial scratch result", err)
+	if len(track.allocation_map) != 0 do return fs_fail("scratch buffer leaked after error")
 	return .None
 }
 
@@ -450,9 +418,7 @@ fs_no_copy_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := fs_read_file_with("virtual.txt", FS{data = &p, load = fs_ok_load}, 0, heap, heap)
 	defer delete(data, heap)
-	if err != .None || string(data) != fs_ok_text {
-		return fs_fail("copy-free result", err)
-	}
+	if err != .None || string(data) != fs_ok_text do return fs_fail("copy-free result", err)
 	if p.returned != rawptr(raw_data(data)) {
 		return fs_fail("matching allocators must not copy the bytes")
 	}
@@ -478,17 +444,13 @@ fs_chain_body_dir :: proc(dir: string) -> Error {
 	for i in 0..<len(b) {
 		b[i] = u8(i & 255)
 	}
-	if werr := os.write_entire_file(b_path, b); werr != nil {
-		return fs_fail("write b", .IO)
-	}
+	if werr := os.write_entire_file(b_path, b); werr != nil do return fs_fail("write b", .IO)
 	if werr := os.write_entire_file(a_path, transmute([]byte)b_path); werr != nil {
 		return fs_fail("write a", .IO)
 	}
 	f := async(fs_chain_app, a_path)
 	n, err := await(f)
-	if err != .None || n != len(b) {
-		return fs_fail("chained async reads", err)
-	}
+	if err != .None || n != len(b) do return fs_fail("chained async reads", err)
 	return .None
 }
 
@@ -525,9 +487,7 @@ fs_release_app :: proc() -> Error {
 		return fs_fail("unawaited read never finished")
 	}
 	before := fs_unclaimed_count()
-	if err := cancel_and_join(f); err != .None {
-		return fs_fail("cancel_and_join", err)
-	}
+	if err := cancel_and_join(f); err != .None do return fs_fail("cancel_and_join", err)
 	if fs_unclaimed_count() != before + 1 {
 		return fs_fail("cancel_and_join must free the unclaimed result once")
 	}
@@ -536,12 +496,8 @@ fs_release_app :: proc() -> Error {
 	g := async_read_file("virtual.txt", fs)
 	data, err := await(g)
 	defer delete(data, heap)
-	if err != .None || string(data) != fs_ok_text {
-		return fs_fail("awaited read", err)
-	}
-	if fs_unclaimed_count() != before + 1 {
-		return fs_fail("awaited result was treated as unclaimed")
-	}
+	if err != .None || string(data) != fs_ok_text do return fs_fail("awaited read", err)
+	if fs_unclaimed_count() != before + 1 do return fs_fail("awaited result was treated as unclaimed")
 	return .None
 }
 
@@ -555,9 +511,7 @@ fs_unobserved_app :: proc() -> Error {
 	p: Fs_Probe
 	before := fs_unclaimed_count()
 	f := async(fs_dropping_parent, &p)
-	if _, err := await(f); err != .None {
-		return fs_fail("dropping parent", err)
-	}
+	if _, err := await(f); err != .None do return fs_fail("dropping parent", err)
 	if fs_unclaimed_count() != before + 1 {
 		return fs_fail("unobserved result must be freed when its owner finishes")
 	}

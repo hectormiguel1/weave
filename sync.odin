@@ -1,5 +1,7 @@
 package weave
 
+import "core:sync"
+
 // Semaphore counts tokens in a bounded channel. Acquire takes one token and release
 // returns one. Blocking acquires report the .Semaphore wait reason.
 Semaphore :: struct { tokens: Chan(Unit), limit: int }
@@ -50,10 +52,10 @@ fiber_mutex_unlock :: proc(m: ^Fiber_Mutex) -> Error { return semaphore_release(
 // wait tokens, kept under the group lock. The group owns no channel, so a
 // zero-to-positive transition never replaces storage that a waiter still uses.
 // Use the zero value, or wait_group_init, before the first wait.
-Wait_Group :: struct { locked: bool, count: int, waiters: Chan_Queue(Unit) }
+Wait_Group :: struct { mutex: sync.Mutex, count: int, waiters: Chan_Queue(Unit) }
 
-wait_group_lock :: #force_inline proc(wg: ^Wait_Group) { spin_lock(&wg.locked) }
-wait_group_unlock :: #force_inline proc(wg: ^Wait_Group) { spin_unlock(&wg.locked) }
+wait_group_lock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_lock(&wg.mutex) }
+wait_group_unlock :: #force_inline proc(wg: ^Wait_Group) { sync.mutex_unlock(&wg.mutex) }
 
 wait_group_init :: proc(wg: ^Wait_Group) -> Error {
 	wg^ = {}
@@ -94,13 +96,13 @@ wait_group_wait_deadline :: proc(wg: ^Wait_Group, deadline_ns: i64) -> Error {
 	for {
 		// Cancellation is reported before the count is read, so an immediate return
 		// also honours it.
-		if blocking_interrupt() == .Cancelled { return .Cancelled }
+		if check_cancel() == .Cancelled { return .Cancelled }
 		wait_group_lock(wg)
 		if wg.count == 0 {
 			wait_group_unlock(wg)
 			return .None
 		}
-		if deadline_passed(deadline_ns) || blocking_interrupt() == .Deadline {
+		if deadline_expired(deadline_ns) || check_cancel() == .Deadline {
 			wait_group_unlock(wg)
 			return .Deadline
 		}

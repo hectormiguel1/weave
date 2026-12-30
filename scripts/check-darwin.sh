@@ -52,7 +52,6 @@ readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly TOOLS_DIR="$REPO_ROOT/.tools"
 readonly NASM_HELPER="$SCRIPT_DIR/with-nasm.sh"
 readonly VERSION_FILE="$REPO_ROOT/odin-version.txt"
-readonly ODIN_BIN="${WEAVE_ODIN:-$HOME/Development/SDK/Odin/odin}"
 readonly MIN_OS="11.0"
 readonly SYSROOT="$TOOLS_DIR/darwin-sysroot"
 # Linux-only examples, omitted from the Darwin lane.
@@ -82,6 +81,9 @@ die() {
 	echo "setup error: $*" >&2
 	exit 2
 }
+
+[[ -r "$SCRIPT_DIR/check-common.sh" ]] || die "missing compiler helper: $SCRIPT_DIR/check-common.sh"
+source "$SCRIPT_DIR/check-common.sh"
 
 cleanup() {
 	if [[ -n "$WORK" && -d "$WORK" && "${WEAVE_DARWIN_KEEP:-0}" != "1" ]]; then
@@ -114,10 +116,6 @@ sha256_stdin() {
 	fi
 }
 
-canon() { # resolve symlinks, no trailing slash
-	(cd -P -- "$1" 2>/dev/null && pwd -P)
-}
-
 # Hash every file (path and content) under a directory, excluding .git and .tools.
 tree_hash() {
 	(
@@ -140,21 +138,7 @@ require_macho() { # arch file
 }
 
 verify_tools() {
-	[[ -f "$ODIN_BIN" && -x "$ODIN_BIN" ]] || die "compiler not executable: $ODIN_BIN"
-	[[ -f "$VERSION_FILE" ]] || die "missing $VERSION_FILE"
-
-	local expected actual root_reported root_expected
-	expected="$(head -n 1 "$VERSION_FILE")"
-	actual="$("$ODIN_BIN" version 2>/dev/null | awk '{print $NF}')"
-	[[ "$actual" == "$expected" ]] ||
-		die "version mismatch: compiler reports '$actual', odin-version.txt pins '$expected'"
-
-	root_reported="$("$ODIN_BIN" root 2>/dev/null)" || die "'odin root' failed"
-	root_expected="$(canon "$(dirname -- "$ODIN_BIN")")"
-	[[ "$(canon "$root_reported")" == "$root_expected" ]] ||
-		die "root mismatch: compiler root '$root_reported' is not '$root_expected'"
-	[[ -d "$root_expected/core" && -d "$root_expected/base" ]] ||
-		die "compiler root lacks core/ or base/: $root_expected"
+	verify_compiler
 
 	command -v clang >/dev/null 2>&1 || die "clang not found"
 	if [[ "$HOST_OS" == Darwin ]]; then
@@ -179,7 +163,6 @@ verify_tools() {
 		echo "libSystem: $tbd (synthetic syslibroot: $SYSROOT)"
 	fi
 
-	echo "compiler: $ODIN_BIN ($actual)"
 	echo "host:     $HOST_OS $(uname -m)"
 }
 

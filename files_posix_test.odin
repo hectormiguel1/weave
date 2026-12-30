@@ -12,10 +12,7 @@ import "core:time"
 
 @(test)
 test_file_cancel_during_open_releases_descriptor :: proc(t: ^testing.T) {
-	err := run_serialised(proc() -> Error {
-		return in_temp_dir(fifo_open_body)
-	})
-	testing.expect_value(t, err, Error.None)
+	test_in_dir(t, fifo_open_body)
 }
 
 // fifo_child_parked reports whether the task is parked on a pool job. The scheduler snapshot is
@@ -45,9 +42,7 @@ fifo_open_child :: proc(path: string) -> (File, Error) {
 @(private)
 fifo_open_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/pipe", dir)
-	if !make_fifo(fmt.ctprintf("%s/pipe", dir)) {
-		return fail("mkfifo", .IO)
-	}
+	if !make_fifo(fmt.ctprintf("%s/pipe", dir)) do return fail("mkfifo", .IO)
 
 	before, _ := count_fds_under(dir)
 	fut := async(fifo_open_child, path)
@@ -56,26 +51,16 @@ fifo_open_body :: proc(dir: string) -> Error {
 	// the test would block forever with run_lock held.
 	for attempts := 0; !fifo_child_parked(fut.token); attempts += 1 {
 		if attempts > 5000 { return fail("child never parked in its open") }
-		if err := sleep(time.Millisecond); err != .None {
-			return fail("sleep before cancel", err)
-		}
+		if err := sleep(time.Millisecond); err != .None do return fail("sleep before cancel", err)
 	}
-	if err := cancel(fut); err != .None {
-		return fail("cancel child during open", err)
-	}
+	if err := cancel(fut); err != .None do return fail("cancel child during open", err)
 
 	// Opening the write end releases the worker's blocked open.
 	wfd, werr := os.open(path, {.Write})
-	if werr != nil {
-		return fail("open fifo writer", .IO)
-	}
+	if werr != nil do return fail("open fifo writer", .IO)
 	f, oerr := await(fut)
 	_ = os.close(wfd)
-	if oerr != .Cancelled || f.handle != nil {
-		return fail("cancelled open result", oerr)
-	}
-	if fd_count_changed(dir, before) {
-		return fail("descriptor leaked after cancel during open")
-	}
+	if oerr != .Cancelled || f.handle != nil do return fail("cancelled open result", oerr)
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after cancel during open")
 	return .None
 }

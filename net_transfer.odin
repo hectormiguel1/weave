@@ -16,7 +16,7 @@ _net_transfer :: proc(r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^N
 	resumed := false
 	for {
 		check_cancel() or_return
-		seq: u64
+		when ODIN_OS == .Linux { seq: u64 }
 		step: Net_Step
 		{
 			when ODIN_OS == .Linux {

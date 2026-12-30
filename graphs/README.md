@@ -1,6 +1,6 @@
 # Weave source graphs
 
-Snapshot of [`61b6e202`](https://github.com/hectormiguel1/weave/tree/61b6e202143519324d3108a788c8d8f81aee57c4). The Odin parser reported 89 errors in eight files. Some symbols and edges may be missing.
+Snapshot of [`61b6e202`](https://github.com/hectormiguel1/weave/tree/61b6e202143519324d3108a788c8d8f81aee57c4). The Odin parser reported 89 errors in eight files. See [missing symbols and call sites](coverage.md) before tracing Linux networking, futures or streams.
 
 Download an HTML file and open it locally. Both viewers work offline.
 

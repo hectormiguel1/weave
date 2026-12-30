@@ -1,6 +1,6 @@
 # Weave API reference
 
-[Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md)
+[Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md) · [Lifecycle, ownership and limits](lifecycle.md)
 
 [Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Event streams](#event-streams) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
 
@@ -132,7 +132,8 @@ if !completed && err == .Deadline {
 - A cancelled task's interruptible waits return `.Cancelled` at once. These are `sleep`, socket and pipe calls, channel operations, `select`, the sync primitives and `await_until`.
 - `await`, a started `blocking` or `cpu` job, and the join at scope end do not stop early. A cancelled caller waits for them to finish.
 - A task cancelled before its first dispatch finishes with `.Cancelled` without running its body.
-- `check_cancel()` returns `.Cancelled`, or `.Deadline` once the task's deadline has passed. `yield()` returns nothing, so call `check_cancel()` after it when a loop must stop.
+- Inside a task, `check_cancel()` returns `.Cancelled` or `.Deadline` when either applies, and `.None` otherwise. It returns `.Invalid` outside a task, checks cancellation inside a blocking region, and never yields.
+- `yield()` returns nothing. `checkpoint()` calls `check_cancel()`, yields, then calls `check_cancel()` again. It returns early with either check's error, or `.Invalid` outside a task or inside a blocking region.
 - `cancel_children()` cancels every descendant of the calling task and leaves the caller running.
 - When a task body returns an error, its remaining children are cancelled before they are joined. A successful body joins its children without cancelling them.
 
@@ -272,26 +273,25 @@ Use `w.completion_queue(T, capacity)` to drain results as children finish. For s
 
 | Call | Behaviour |
 | --- | --- |
-| `await_any(futures, deadline)` | Returns `(index, value, err)` for one future that has finished. Consumes only that winner. |
-| `await_all(futures, values, errors, deadline)` | Waits for every future. Writes each value and child error into the caller's buffers. Returns a wait or validation error. |
+| `await_any(futures, deadline)` | Returns `(index, value, err)` for a completed future. |
+| `await_all(futures, values, errors, deadline)` | Waits for every future, then writes each value and child error into the caller's buffers. Returns a wait or validation error. |
 | `cancel_all(futures)` | Requests cancellation of every valid future. Returns the first handle error and does not join. |
 
-- All handles must come from the calling task. A duplicate handle returns `.Invalid_Future`, and an empty slice returns `.Invalid`.
-- A failed launch counts as finished at once.
-- When several futures have finished by the time `await_any` checks, it returns the lowest index among them. That is not necessarily the one that finished first.
-- A deadline of zero means none. On `.Deadline` or `.Cancelled`, the pending futures stay valid.
-- The old slice still holds the consumed winner. Build a new slice from the rest before a later group call, or `await_all` returns `.Invalid_Future`.
-- On a wait error, entries already consumed stay consumed. Retry with a slice of the rest.
+- All handles must come from the calling task. Duplicate or stale handles return `.Invalid_Future`, and empty or mismatched slices return `.Invalid`. Validation checks the whole slice first.
+- `await_any` reports the lowest failed launch index, or the lowest completed child index if all launches succeeded. It consumes a completed child. A failed launch keeps returning the same error until you remove it.
+- If cancellation or a deadline interrupts either wait, no handles are consumed. `await_any` returns index `-1` and `await_all` leaves both buffers untouched. A child error has a valid index.
 
 ```odin
-futures := []w.Future(int){w.async(nap, 30), w.async(nap, 5), w.async(nap, 60)}
-index, value, err := w.await_any(futures, w.deadline_after(time.Second)) // index and value of a finished future
-fmt.println(index, value, err)
+futures := [?]w.Future(int){w.async(nap, 30), w.async(nap, 5), w.async(nap, 60)}
+index, value, err := w.await_any(futures[:], w.deadline_after(time.Second))
+if err != .None { return err }
+fmt.println("winner:", index, value)
 
-rest := []w.Future(int){futures[0], futures[2]}
-values := make([]int, len(rest))
-errs := make([]w.Error, len(rest))
-err = w.await_all(rest, values, errs, w.deadline_after(time.Second))
+futures[index] = futures[len(futures)-1]
+values: [2]int
+errs: [2]w.Error
+err = w.await_all(futures[:2], values[:], errs[:], w.deadline_after(time.Second))
+if err != .None { return err }
 fmt.println(values, errs)
 ```
 
@@ -328,16 +328,17 @@ jobs, make_err := w.chan_make(int, 4) // buffered FIFO, capacity 4
 
 | Call | Behaviour |
 | --- | --- |
-| `chan_make(T, capacity)` | Capacity zero is a rendezvous channel. A larger capacity gives a bounded FIFO. |
+| `chan_make(T, capacity)` | Capacity zero is a rendezvous channel. A larger capacity gives a bounded FIFO and returns `.Out_Of_Memory` if byte size overflows `int` or allocation fails. |
 | `chan_send(&c, v)` | Blocks until a receiver takes the value or the buffer has room. Returns `.Closed` after close. |
 | `chan_recv(&c)` | Returns `(v, .None)`. After close, buffered values drain first, then `(zero, .Closed)`. |
 | `chan_try_send(&c, v)`, `chan_try_recv(&c)` | Never block. Return `.Busy` when the operation would wait, and `.Closed` after close. Safe from any thread. |
 | `close_channel(&c)` | Wakes waiters. Returns `.Closed` if the channel is already closed. |
 | `chan_closed(&c)` | Reports whether the channel is closed. |
-| `chan_destroy(&c)` | Frees storage. Returns `.Busy` unless the channel is closed with no waiters. |
+| `chan_destroy(&c)` | Frees the buffer with the allocator captured at creation and clears it. Returns `.Busy` unless the channel is closed with no waiters. |
 | `chan_select(cases, default_case, deadline_ns)` | Returns `(index, value, err)`. The index is `-1` when no case completed. |
 
 - Do not copy a `Chan` after its first use. Every operation takes its address.
+- A buffered channel with a non-zero-sized `T` retains `context.allocator` from creation to free its buffer in `chan_destroy`. Keep that allocator alive and safe to use on the thread calling `chan_destroy`. Zero-sized (such as `Unit`) and rendezvous channels do not allocate or retain an allocator.
 - All cases in one `chan_select` share an element type. A receive case's value is valid only for the winning case.
 - Ready cases are chosen in a rotating order, so one busy case does not starve the others. A value moves only after its case wins. Losing registrations are removed before `chan_select` returns.
 - A receive case on a closed, drained channel completes with `.Closed` in that case's error.
@@ -453,11 +454,12 @@ Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps 
 - `dispatcher_init(&d, capacity)` needs a positive capacity and captures `context.allocator`. That allocator must be safe to call from every producer thread and the pump thread, and must remain alive until `dispatcher_destroy`. `dispatcher_attach` binds pumping to the calling thread once. `dispatcher_post` works from any thread.
 - `dispatcher_pump(&d, max_count, budget_ns)` must run on the attached thread, and it returns `.Invalid` elsewhere. Callbacks run unlocked. The time budget is checked after each callback. A zero budget means no time limit.
 - A full queue makes `dispatcher_post` return `.Capacity`. Nothing is queued, and the caller keeps its data.
-- Each pending `then_on` holds one queue slot from the moment it is called until its future finishes. Posts see that slot as used. A `then_on` refused for a full queue returns `.Capacity` without consuming its future.
+- Both `then_on` and `then_on_owned` reserve one slot before waiting. Publication converts the reservation into a queued item. Posts see that slot as used. A `then_on` refused for a full queue returns `.Capacity` without consuming its future.
 - `wake` runs outside the lock when a post reaches an empty queue or an idle stream listener detaches on close. A pump that stops with items left does not trigger a new wake for later posts. Keep pumping until the queue is empty, or keep a flag that says work is pending.
-- `dispatcher_close(&d, discard)` returns `.Busy` while a stream listener is attached or a `then_on` reservation is pending, and while items are pending unless `discard` is true. With `discard = true`, pending items are dropped without running their callbacks, and their `then_on` storage is freed. Caller data is never touched.
-- `dispatcher_destroy` needs a closed dispatcher with no items, pumps or reservations.
-- `then_on` must run in a Weave task, because it waits for its future. It waits uninterruptibly, so a cancelled caller still delivers the callback with the child's value and error. It is a method too, so `future->then_on(&d, cb)` works.
+- `dispatcher_close(&d, discard_pending)` returns `.Busy` while a stream listener or reservation exists. A nonempty queue also blocks close unless `discard_pending` is true. Discard skips delivery and frees the completion wrappers. Plain posts and `then_on` leave application resources with the caller. The owned form invokes its discard handler.
+- Stop producers before `dispatcher_destroy`. Close the dispatcher and drain queued items, reservations and listeners. Wait for pumps, wake hooks and discard callbacks to return.
+- `then_on` must run in a Weave task, because it waits for its future. Cancellation does not interrupt this wait. The dispatcher can still deliver the child's value and error unless the host discards the item. It is a method too, so `future->then_on(&d, cb)` works.
+- Use `then_on_owned(f, &d, deliver, discard)` or `then_on_owned(f, &d, capture, deliver, discard)` for resource-owning results. The two callbacks have matching signatures. Refusal before consumption leaves the future and capture with the caller. After consumption exactly one handler takes ownership. The pump delivers, the closing thread discards queued work, and the producer handles a failed publication. See the [host loop](host-loop.md) for lifetimes.
 
 ### Run a host session
 
@@ -686,7 +688,7 @@ err := w.run(app, w.Options{workers = 4, stack_size = 256 * 1024, max_tasks = 40
 
 - New tasks are distributed across workers. An idle worker can take an unstarted task from another worker. Started tasks stay on their first worker.
 - A task resumes on the worker that first ran it, keeping its stack and thread-local context on one thread.
-- Scheduling is cooperative. A loop that neither waits nor yields keeps its worker busy, and every task pinned to that worker waits with it. Call `yield()` or `check_cancel()` in long loops, or move the work to `cpu`.
+- Scheduling is cooperative. A loop that neither waits nor yields keeps its worker busy, and every task pinned to that worker waits with it. Call `checkpoint()` or `yield()` in long loops for fairness, or move the work to `cpu`. `check_cancel()` alone never yields.
 - Weave does not intercept blocking calls in other code. It does not wrap `core:os`, `core:net`, `core:sync` or libc. A direct call such as a file read or a lock blocks the worker thread. Only Weave waits park a task.
 
 ## Spare workers and blocking regions
@@ -696,7 +698,7 @@ A blocking region lets one unavoidable synchronous native call run without losin
 - `enter_blocking()` is called by a task directly before a synchronous call. It makes a spare worker eligible to run queued tasks while the calling thread blocks. Call `leave_blocking()` after the call returns.
 - Only the task that entered a region can leave it. A `leave_blocking` call from any other task does nothing.
 - `enter_blocking` returns `.Invalid` outside a task, when a region is already active, or when the runtime is stopping. It returns `.Capacity` when every spare worker is busy. With `spare_workers = 0`, every call returns `.Capacity`.
-- While a region is active, waits, `yield` and `check_cancel` do not suspend the task. A wait returns `.Invalid`, `yield` does nothing, and `check_cancel` returns `.Invalid`. A region must not wait on Weave.
+- While a blocking region is active, waits and `checkpoint` return `.Invalid`, `yield` does nothing, and `check_cancel` reports cancellation or deadline without yielding. Do not wait on Weave in a blocking region.
 - A task that returns while still inside a region has its accounting released, and its result becomes `.Invalid`.
 
 ## Trace and deadlock
@@ -707,6 +709,7 @@ Both options are off by default.
 - `detect_deadlock = true` checks for a stall when a worker would sleep for lack of work. A stall is reported only when every live task is parked on a channel, select, join, semaphore or wait group, with no deadline, no timer and no blocking region. Any task waiting on a socket, file, pool job or external reason means no stall is reported.
 - When a stall is found, each interruptible wait is woken with `.Deadlock`. Non-interruptible joins stay parked.
 - Detection assumes that every producer is a task of the same runtime. A foreign thread that can complete a channel is invisible to it. Enable it only for programs where that holds.
+- `runtime_status()` reports task slots, waits, workers, pool capacity and backend state for the calling runtime. Outside a runtime worker it returns `.Invalid`. Pool and scheduler counters are sampled separately. Use [shutdown and ownership rules](lifecycle.md) to interpret them.
 - `runtime_snapshot(id, out)` copies every task slot into `out` and returns counters for the runtime. It can be called from any thread. Each task reports its id, parent, status, owner worker, wait reason, deadlines and cancellation. `runtime_current_id()` returns the id of the calling runtime.
 
 ## Stacks

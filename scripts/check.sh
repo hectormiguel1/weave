@@ -26,13 +26,11 @@
 
 set -uo pipefail
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 readonly TOOLS_DIR="$REPO_ROOT/.tools"
 readonly NASM_HELPER="$SCRIPT_DIR/with-nasm.sh"
 readonly VERSION_FILE="$REPO_ROOT/odin-version.txt"
-readonly ODIN_BIN="${WEAVE_ODIN:-$HOME/Development/SDK/Odin/odin}"
-
 readonly T_CHECK="${T_CHECK:-120}"
 readonly T_BUILD="${T_BUILD:-120}"
 readonly T_TEST_DEBUG="${T_TEST_DEBUG:-300}"
@@ -65,36 +63,8 @@ tree_hash() {
 	)
 }
 
-# Normalise a path for comparison: resolve symlinks, drop trailing slash.
-canon() {
-	local p
-	p="$(realpath -m -- "$1")" || return 1
-	printf '%s\n' "${p%/}"
-}
-
-verify_compiler() {
-	[[ -f "$ODIN_BIN" && -x "$ODIN_BIN" ]] || die "compiler not executable: $ODIN_BIN"
-	[[ -f "$VERSION_FILE" ]] || die "missing $VERSION_FILE"
-
-	local expected actual root_reported root_expected
-	expected="$(head -n 1 "$VERSION_FILE")"
-
-	# `odin version` prints "<argv0> version <version>"; the version is the last field.
-	actual="$("$ODIN_BIN" version 2>/dev/null | awk '{print $NF}')"
-	[[ "$actual" == "$expected" ]] ||
-		die "version mismatch: compiler reports '$actual', odin-version.txt pins '$expected'"
-
-	root_reported="$("$ODIN_BIN" root 2>/dev/null)" || die "'odin root' failed"
-	root_expected="$(canon "$(dirname -- "$ODIN_BIN")")"
-	[[ "$(canon "$root_reported")" == "$root_expected" ]] ||
-		die "root mismatch: compiler root '$root_reported' is not '$root_expected'"
-	[[ -d "$root_expected/core" && -d "$root_expected/base" ]] ||
-		die "compiler root lacks core/ or base/: $root_expected"
-
-	echo "compiler: $ODIN_BIN"
-	echo "version:  $actual (matches odin-version.txt)"
-	echo "root:     $root_expected"
-}
+[[ -r "$SCRIPT_DIR/check-common.sh" ]] || die "missing compiler helper: $SCRIPT_DIR/check-common.sh"
+source "$SCRIPT_DIR/check-common.sh"
 
 # Put a verified nasm first on PATH for this run, unless it is already the one found.
 verify_nasm() {
@@ -108,30 +78,12 @@ verify_nasm() {
 	echo "nasm:     $nasm_path ($("$nasm_path" -v | head -n 1))"
 }
 
-# Run one step with a timeout. Output goes to a log that is shown only on failure.
-# An empty test package is a SKIP, except while STRICT_TESTS=1 (tests/abi).
-run_step() {
-	local name="$1" secs="$2"
-	shift 2
-	local log="$WORK/logs/${name//[^A-Za-z0-9_.-]/_}.log" rc=0
-	mkdir -p -- "$WORK/logs"
-
-	echo "==> $name (timeout ${secs}s)"
-	timeout --kill-after=10 "$secs" "$@" >"$log" 2>&1 || rc=$?
-
-	if (( rc == 0 )); then
-		RESULTS+=("PASS  $name")
-	elif (( STRICT_TESTS == 0 )) && grep -q 'no procedures with @(test) attribute found' "$log"; then
-		RESULTS+=("SKIP  $name (no @(test) procedures yet)")
-	elif (( rc == 124 || rc == 137 )); then
-		RESULTS+=("FAIL  $name (timed out after ${secs}s)")
-		FAILURES=$((FAILURES + 1))
-		tail -n 40 "$log"
-	else
-		RESULTS+=("FAIL  $name (exit $rc)")
-		FAILURES=$((FAILURES + 1))
-		tail -n 40 "$log"
-	fi
+# The two profiles share the same package, extra flags and output prefix.
+test_profiles() {
+	local label=$1 pkg=$2 prefix=$3
+	shift 3
+	odin_step "$label debug" "$T_TEST_DEBUG" "$src" test "$pkg" -debug "$@" "-out:$out/${prefix}_debug"
+	odin_step "$label speed" "$T_TEST_SPEED" "$src" test "$pkg" -o:speed "$@" "-out:$out/${prefix}_speed"
 }
 
 main() {
@@ -155,8 +107,7 @@ main() {
 	echo "snapshot: $src ($snapshot)"
 
 	# Package checks run inside the snapshot so `.` is the snapshot package.
-	run_step "check ." "$T_CHECK" \
-		bash -c 'cd "$1" && exec "$2" check . -no-entry-point' _ "$src" "$ODIN_BIN"
+	odin_step "check ." "$T_CHECK" "$src" check . -no-entry-point
 
 	# obj mode writes one object per package and file, named weave-<pkg>-<file>.o,
 	# into the directory of -out. There is no single weave.o.
@@ -165,64 +116,31 @@ main() {
 			compgen -G "$3/weave-*.o" >/dev/null || { echo "no weave-*.o objects produced in $3" >&2; exit 1; }' \
 		_ "$src" "$ODIN_BIN" "$out"
 
-	run_step "test debug" "$T_TEST_DEBUG" \
-		bash -c 'cd "$1" && exec "$2" test . -debug -out:"$3/test_debug"' _ "$src" "$ODIN_BIN" "$out"
+	test_profiles test . test
 
-	run_step "test speed" "$T_TEST_SPEED" \
-		bash -c 'cd "$1" && exec "$2" test . -o:speed -out:"$3/test_speed"' _ "$src" "$ODIN_BIN" "$out"
-
-	# Public API tests compile from a separate package importing the source tree.
-	# host_loop is another external package when its lane is present.
-	for consumer_pkg in tests/consumer tests/host_loop archivefs; do
-		[[ -d "$src/$consumer_pkg" ]] || die "required external test package missing: $consumer_pkg"
-		STRICT_TESTS=1
-		consumer_name="${consumer_pkg#tests/}"
-		run_step "consumer $consumer_name debug" "$T_TEST_DEBUG" \
-			bash -c 'cd "$1" && exec "$2" test "$3" -debug -out:"$4/consumer_'"$consumer_name"'_debug"' \
-			_ "$src" "$ODIN_BIN" "$consumer_pkg" "$out"
-		run_step "consumer $consumer_name speed" "$T_TEST_SPEED" \
-			bash -c 'cd "$1" && exec "$2" test "$3" -o:speed -out:"$4/consumer_'"$consumer_name"'_speed"' \
-			_ "$src" "$ODIN_BIN" "$consumer_pkg" "$out"
-		STRICT_TESTS=0
+	# Empty or missing external and ABI suites must fail. ABI tests run serially.
+	STRICT_TESTS=1
+	local pkg name
+	for pkg in tests/consumer tests/host_loop archivefs; do
+		[[ -d "$src/$pkg" ]] || die "required external test package missing: $pkg"
+		name="${pkg#tests/}"
+		test_profiles "consumer $name" "$pkg" "consumer_$name"
 	done
-
-	# containerfs is a gating test package, debug and speed, with the same strict
-	# rules as the consumer packages. A missing directory is a setup error.
 	[[ -d "$src/containerfs" ]] || die "required test package missing: containerfs"
-	STRICT_TESTS=1
-	run_step "containerfs debug" "$T_TEST_DEBUG" \
-		bash -c 'cd "$1" && exec "$2" test containerfs -debug -out:"$3/containerfs_debug"' \
-		_ "$src" "$ODIN_BIN" "$out"
-	run_step "containerfs speed" "$T_TEST_SPEED" \
-		bash -c 'cd "$1" && exec "$2" test containerfs -o:speed -out:"$3/containerfs_speed"' \
-		_ "$src" "$ODIN_BIN" "$out"
-	STRICT_TESTS=0
-
-	# tests/abi is a separate package with the real fiber switch tests. It is run
-	# as documented in tests/abi/fiber_abi_test.odin, with one runner thread. Missing
-	# or empty tests are failures here, not skips.
-	STRICT_TESTS=1
-	run_step "abi test debug" "$T_TEST_DEBUG" \
-		bash -c 'cd "$1" && exec "$2" test tests/abi -debug -define:ODIN_TEST_THREADS=1 -out:"$3/abi_test_debug"' \
-		_ "$src" "$ODIN_BIN" "$out"
-	run_step "abi test speed" "$T_TEST_SPEED" \
-		bash -c 'cd "$1" && exec "$2" test tests/abi -o:speed -define:ODIN_TEST_THREADS=1 -out:"$3/abi_test_speed"' \
-		_ "$src" "$ODIN_BIN" "$out"
+	test_profiles containerfs containerfs containerfs
+	test_profiles "abi test" tests/abi abi_test -define:ODIN_TEST_THREADS=1
 	STRICT_TESTS=0
 
 	# Examples: each subdirectory of examples/ holding .odin files.
 	if [[ "${WEAVE_SKIP_EXAMPLES:-0}" != "1" && -d "$src/examples" ]]; then
-		local dir name found=0
+		local dir found=0
 		for dir in "$src"/examples/*/; do
 			[[ -d "$dir" ]] || continue
 			compgen -G "$dir*.odin" >/dev/null || continue
 			found=1
 			name="$(basename -- "$dir")"
-			run_step "example check $name" "$T_EXAMPLE" \
-				bash -c 'cd "$1" && exec "$2" check .' _ "$dir" "$ODIN_BIN"
-			run_step "example build $name" "$T_EXAMPLE" \
-				bash -c 'cd "$1" && exec "$2" build . -out:"$3/example_$4"' \
-				_ "$dir" "$ODIN_BIN" "$out" "$name"
+			odin_step "example check $name" "$T_EXAMPLE" "$dir" check .
+			odin_step "example build $name" "$T_EXAMPLE" "$dir" build . "-out:$out/example_$name"
 		done
 		(( found )) || RESULTS+=("SKIP  examples (no subdirectories with .odin files)")
 	else

@@ -1,5 +1,11 @@
 # Weave
 
+## Caveman Ultra mandatory
+
+Every agent, coordinator and reviewer. Use Caveman Ultra for replies, progress and handoffs. Short, direct, one fact once. State result, checks and remaining risk. Keep exact commands, paths, errors and safety limits. Use compact Chinese for shared working notes only when shorter and clear to every recipient. Reply in the user's language.
+
+Keep diffs small, complete and readable. No code golf. Preserve required tests, ownership rules and public documentation. Pass this rule to every delegate.
+
 ## Graphify
 
 Before coding, work from this checkout's root. This applies to coordinators and delegated agents.

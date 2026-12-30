@@ -76,7 +76,7 @@ scope_lifetime_release_blocking :: proc(p: ^Scope_Lifetime_Probe) -> Error {
 	defer sync.sema_post(&p.sema)
 	deadline := deadline_after(5 * time.Second)
 	for sync.atomic_load(&p.started) == 0 {
-		if deadline_passed(deadline) { return .Deadline }
+		if deadline_expired(deadline) { return .Deadline }
 		yield()
 	}
 	token := p.child
@@ -89,7 +89,7 @@ scope_lifetime_release_blocking :: proc(p: ^Scope_Lifetime_Probe) -> Error {
 		sync.unlock(&rt.mutex)
 		if !valid { return .Invalid }
 		if cancelled { return .None }
-		if deadline_passed(deadline) { return .Deadline }
+		if deadline_expired(deadline) { return .Deadline }
 		yield()
 	}
 }
@@ -98,7 +98,7 @@ scope_lifetime_blocking_body :: proc(p: ^Scope_Lifetime_Probe) -> Error {
 	_ = async(scope_lifetime_blocking_child, p)
 	deadline := deadline_after(4 * time.Second)
 	for sync.atomic_load(&p.started) == 0 {
-		if deadline_passed(deadline) { return .Deadline }
+		if deadline_expired(deadline) { return .Deadline }
 		yield()
 	}
 	// The blocking callback has entered and is parked on its semaphore. Expire
@@ -174,7 +174,7 @@ scope_lifetime_repeated_body :: proc(p: ^Scope_Lifetime_Probe) -> Error {
 	if f1.failed { return f1.ready_error }
 	deadline := deadline_after(time.Second)
 	for !is_ready(f0) || !is_ready(f1) {
-		if deadline_passed(deadline) { return .Deadline }
+		if deadline_expired(deadline) { return .Deadline }
 		yield()
 	}
 	// Both children have completed their work, but neither Future was awaited.
@@ -240,7 +240,7 @@ scope_lifetime_async_cancel_app :: proc(p: ^Scope_Lifetime_Probe) -> Error {
 		Scope_Options{policy = .Wait_All})
 	deadline := deadline_after(time.Second)
 	for sync.atomic_load(&p.started) == 0 {
-		if deadline_passed(deadline) { _ = cancel_and_join(child); return .Deadline }
+		if deadline_expired(deadline) { _ = cancel_and_join(child); return .Deadline }
 		yield()
 	}
 	if err := cancel(child); err != .None { _, _ = await(child); return err }

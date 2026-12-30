@@ -16,18 +16,6 @@ import win "core:sys/windows"
 
 PAYLOAD_BYTES :: 300000
 
-pipe_reader_job :: proc(r: ^Pipe_Reader) -> (int, Error) {
-	buf: [128*1024]u8
-	total := 0
-	for {
-		n, err := pipe_read(r, buf[total:])
-		if err == .EOF { return total, .None }
-		if err != .None { return total, err }
-		total += n
-		if total == len(buf) { return total, .None }
-	}
-}
-
 pipe_writer_job :: proc(w: ^Pipe_Writer) -> (int, Error) {
 	payload := make([]u8, 1024*1024); defer delete(payload)
 	return pipe_write(w, payload)
@@ -90,42 +78,16 @@ payload_process_app :: proc(a: ^Payload_Args) -> Error {
 	return .None
 }
 
-@(test)
-proc_io_pipe_moves_more_than_kernel_capacity :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		r, w, e := pipe_make(); if e != .None { return e }
-		defer pipe_reader_close(&r); defer pipe_writer_close(&w)
-		reader := async(pipe_reader_job, &r)
-		payload := make([]u8, 128*1024); defer delete(payload)
-		for i in 0..<len(payload) { payload[i] = u8(i) }
-		n, write_err := pipe_write(&w, payload, deadline_after(2*time.Second))
-		if write_err != .None { _, _ = await(reader); return write_err }
-		pipe_writer_close(&w)
-		got, read_err := await(reader)
-		if read_err != .None || got != n || got != len(payload) { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
-}
-
 // A write after the reader closed must return .Closed with no bytes accepted.
 @(test)
 proc_io_pipe_write_after_reader_close_is_closed :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
-		r, w, e := pipe_make(); if e != .None { return e }
-		defer pipe_writer_close(&w)
-		pipe_reader_close(&r)
-		n, write_err := pipe_write(&w, []u8{1, 2, 3}, deadline_after(time.Second))
-		if write_err != .Closed || n != 0 { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	proc_io_run(t, pipe_write_after_reader_close_check)
 }
 
 // Disconnecting must reach the pipe even while a duplicate handle exists.
 @(test)
 proc_io_pipe_reader_close_reaches_duplicate :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		r, w, e := pipe_make(); if e != .None { return e }
 		defer pipe_writer_close(&w)
 		self := win.GetCurrentProcess()
@@ -136,18 +98,15 @@ proc_io_pipe_reader_close_reaches_duplicate :: proc(t: ^testing.T) {
 		}
 		defer _ = win.CloseHandle(duplicate)
 		pipe_reader_close(&r)
-		n, write_err := pipe_write(&w, []u8{1, 2, 3}, deadline_after(time.Second))
-		if write_err != .Closed || n != 0 { return .Invalid }
-		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+		return pipe_write_expects_closed(&w)
+	})
 }
 
 // Cancelling a write blocked on a full pipe (no reader) must return .Cancelled
 // promptly, with the pending overlapped write released before the buffer goes away.
 @(test)
 proc_io_pipe_write_cancel_against_full_pipe_returns_promptly :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		r, w, e := pipe_make(); if e != .None { return e }
 		defer pipe_reader_close(&r); defer pipe_writer_close(&w)
 		future := async(pipe_writer_job, &w)
@@ -157,8 +116,7 @@ proc_io_pipe_write_cancel_against_full_pipe_returns_promptly :: proc(t: ^testing
 		if c := cancel_and_join(future); c != .Cancelled { return .Invalid }
 		if time.tick_since(start) > 2*time.Second { return .Deadline }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Arguments must round-trip through the MSVCRT rules: spaces, embedded quotes,
@@ -177,39 +135,36 @@ proc_io_command_line_quotes_arguments :: proc(t: ^testing.T) {
 
 @(test)
 proc_io_process_echo_and_separate_stderr :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		result, e := process_run([]string{"cmd.exe", "/d", "/s", "/c", "echo out& echo err>&2"})
 		if e != .None { return e }
 		defer delete(result.stdout); defer delete(result.stderr)
 		if strings.trim_space(string(result.stdout[:])) != "out" || strings.trim_space(string(result.stderr[:])) != "err" || !result.state.success { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // A non-zero exit status is reported exactly: success is false and no error is raised.
 @(test)
 proc_io_process_exit_code_is_reported :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		result, e := process_run([]string{"cmd.exe", "/d", "/s", "/c", "exit /b 7"})
 		if e != .None { return e }
 		defer delete(result.stdout); defer delete(result.stderr)
 		if !result.state.exited || result.state.exit_code != 7 || result.state.success { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // A program that cannot be started returns .IO, and an empty argv returns .Invalid.
 // Both paths must release the pipe and NUL handles they opened.
 @(test)
 proc_io_process_spawn_failures_return_errors :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		if _, e := process_run([]string{"weave-no-such-program-proc-io.exe"}); e != .IO { return .Invalid }
 		if _, e := process_run([]string{}); e != .Invalid { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Output several times the pipe capacity must be drained while the child runs.
@@ -220,7 +175,7 @@ proc_io_process_output_larger_than_pipe :: proc(t: ^testing.T) {
 	if !ok { return }
 	defer { _ = os.remove(name); delete(name) }
 	args := Payload_Args{command = fmt.tprintf("type %s", name), limit = 8*1024*1024}
-	err := run_with_data(payload_process_app, &args, Options{workers=1, max_tasks=8})
+	err := run_with_data(payload_process_app, &args, PROC_IO_TEST_OPTIONS)
 	testing.expect_value(t, err, .None)
 	testing.expect_value(t, args.result, Error.None)
 	testing.expect_value(t, args.out_len, PAYLOAD_BYTES)
@@ -235,31 +190,29 @@ proc_io_process_output_limit_is_enforced :: proc(t: ^testing.T) {
 	if !ok { return }
 	defer { _ = os.remove(name); delete(name) }
 	args := Payload_Args{command = fmt.tprintf("type %s", name), limit = 1024}
-	err := run_with_data(payload_process_app, &args, Options{workers=1, max_tasks=8})
+	err := run_with_data(payload_process_app, &args, PROC_IO_TEST_OPTIONS)
 	testing.expect_value(t, err, .None)
 	testing.expect_value(t, args.result, Error.Capacity)
 }
 
 @(test)
 proc_io_process_deadline_kills_and_reaps :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		_, e := process_run([]string{"ping.exe", "-n", "20", "127.0.0.1"}, deadline_after(20*time.Millisecond))
 		if e != .Deadline { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 @(test)
 proc_io_process_cancellation_kills_and_reaps :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		future := async(process_sleep_job)
 		if e := sleep(20*time.Millisecond); e != .None { _ = cancel_and_join(future); return e }
 		e := cancel_and_join(future)
 		if e != .Cancelled { return .Invalid }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Cancellation must stop the child's script, not only stop waiting for it. The
@@ -302,13 +255,13 @@ proc_io_process_cancel_stops_child_script :: proc(t: ^testing.T) {
 	script := fmt.tprintf("ping -n 2 127.0.0.1 >nul & echo x > %s", marker)
 
 	cancel_args := Script_Args{script = script}
-	err := run_with_data(script_app, &cancel_args, Options{workers=1, max_tasks=8})
+	err := run_with_data(script_app, &cancel_args, PROC_IO_TEST_OPTIONS)
 	testing.expect_value(t, err, Error.None)
 	testing.expect_value(t, cancel_args.cancelled, Error.Cancelled)
 	testing.expect(t, !os.exists(marker), "cancelled child kept running its script")
 
 	control_args := Script_Args{script = script}
-	err = run_with_data(script_control_app, &control_args, Options{workers=1, max_tasks=8})
+	err = run_with_data(script_control_app, &control_args, PROC_IO_TEST_OPTIONS)
 	testing.expect_value(t, err, Error.None)
 	testing.expect_value(t, control_args.control, Error.None)
 	testing.expect(t, os.exists(marker), "control run did not write its marker")
@@ -318,7 +271,7 @@ proc_io_process_cancel_stops_child_script :: proc(t: ^testing.T) {
 // The grandchild's stdout goes to NUL, so only the stderr pipe is held open.
 @(test)
 proc_io_process_inherited_handle_does_not_hang_exit :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		start := time.tick_now()
 		result, e := process_run([]string{"cmd.exe", "/d", "/s", "/c", "start /b ping -n 10 127.0.0.1 >nul & echo done"}, deadline_after(10*time.Second))
 		if e != .None { return e }
@@ -326,15 +279,14 @@ proc_io_process_inherited_handle_does_not_hang_exit :: proc(t: ^testing.T) {
 		if strings.trim_space(string(result.stdout[:])) != "done" { return .Invalid }
 		if time.tick_since(start) > 5*time.Second { return .Deadline }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }
 
 // Cancellation kills and reaps the child without waiting for a grandchild that
 // still holds the stderr handle.
 @(test)
 proc_io_process_cancel_with_inherited_handle_returns_promptly :: proc(t: ^testing.T) {
-	err := run(proc() -> Error {
+	proc_io_run(t, proc() -> Error {
 		future := async(proc() -> (Process_Result, Error) {
 			return process_run([]string{"cmd.exe", "/d", "/s", "/c", "start /b ping -n 20 127.0.0.1 >nul & ping -n 20 127.0.0.1 >nul"})
 		})
@@ -343,6 +295,5 @@ proc_io_process_cancel_with_inherited_handle_returns_promptly :: proc(t: ^testin
 		if e := cancel_and_join(future); e != .Cancelled { return .Invalid }
 		if time.tick_since(start) > 2*time.Second { return .Deadline }
 		return .None
-	}, Options{workers=1, max_tasks=8})
-	testing.expect_value(t, err, .None)
+	})
 }

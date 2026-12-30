@@ -13,6 +13,7 @@ Captured_Future :: w.Captured_Future
 capture :: w.capture
 then :: w.then
 then_on :: w.then_on
+then_on_owned :: w.then_on_owned
 async :: w.async
 spawn :: w.spawn
 await :: w.await
@@ -124,9 +125,12 @@ Task_Status :: w.Task_Status
 Task_Ref :: w.Task_Ref
 Task_Info :: w.Task_Info
 Runtime_Info :: w.Runtime_Info
+Runtime_Status :: w.Runtime_Status
+Ring_Fallback :: w.Ring_Fallback
 Wait_Reason :: w.Wait_Reason
 task_status_of :: w.task_status_of
 runtime_snapshot :: w.runtime_snapshot
+runtime_status :: w.runtime_status
 runtime_current_id :: w.runtime_current_id
 TRACE_CAPACITY :: w.TRACE_CAPACITY
 Trace_Kind :: w.Trace_Kind
