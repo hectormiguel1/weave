@@ -65,3 +65,47 @@ async_ls_discards_listing_after_late_stop :: proc(t: ^testing.T) {
 	err := batch_test_run(async_ls_late_stop_app)
 	testing.expect_value(t, err, Error.None)
 }
+
+@(private)
+borrowed_listing_check :: proc(got: []Dir_Entry, want_ptr: rawptr, want_err, got_err: Error) -> bool {
+	if got_err != want_err { return false }
+	if got == nil || len(got) != 1 { return false }
+	if raw_data(got) != (^Dir_Entry)(want_ptr) { return false }
+	return got[0].name == "borrowed"
+}
+
+@(private)
+borrowed_listing_app :: proc() -> Error {
+	heap := runtime.heap_allocator()
+	entries, merr := make([]Dir_Entry, 1, heap)
+	if merr != nil { return .Out_Of_Memory }
+	entries[0].name, merr = strings.clone("borrowed", heap)
+	if merr != nil { delete(entries, heap); return .Out_Of_Memory }
+	orig := rawptr(raw_data(entries))
+	f := async(proc(e: []Dir_Entry) -> ([]Dir_Entry, Error) { return e, .Invalid }, entries)
+	got, gerr := await_timeout(f, 5 * time.Second)
+	if !borrowed_listing_check(got, orig, .Invalid, gerr) {
+		if got != nil { free_listing(got) }
+		return .Invalid
+	}
+	free_listing(got)
+	entries2, merr2 := make([]Dir_Entry, 1, heap)
+	if merr2 != nil { return .Out_Of_Memory }
+	entries2[0].name, merr2 = strings.clone("borrowed", heap)
+	if merr2 != nil { delete(entries2, heap); return .Out_Of_Memory }
+	orig2 := rawptr(raw_data(entries2))
+	rf := ready_future(entries2, .IO)
+	got2, gerr2 := await_timeout(rf, 5 * time.Second)
+	if !borrowed_listing_check(got2, orig2, .IO, gerr2) {
+		if got2 != nil { free_listing(got2) }
+		return .Invalid
+	}
+	free_listing(got2)
+	return .None
+}
+
+@(test)
+generic_borrowed_listing_survives_error :: proc(t: ^testing.T) {
+	err := batch_test_run(borrowed_listing_app)
+	testing.expect_value(t, err, Error.None)
+}

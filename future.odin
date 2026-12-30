@@ -226,7 +226,7 @@ finish :: proc(token: Task_Token) -> Error {
 	value, err := result.value, result.err
 	if err == .None { err = join_err }
 	when T == []Dir_Entry {
-		if err != .None {
+		if err != .None && cleanup == async_ls_cleanup {
 			free_listing(value)
 			value = nil
 		}
