@@ -8,45 +8,6 @@ import "core:sync"
 import "core:testing"
 import "core:time"
 
-// The test runner executes tests on several threads. `run` is serialised here so these tests
-// never overlap a runtime start and stop. Every test's app builds its own state, so no globals are shared.
-@(private)
-run_lock: sync.Mutex
-
-@(private)
-run_serialised :: proc(app: proc() -> Error, options := Options{}) -> Error {
-	sync.guard(&run_lock)
-	return run(app, options)
-}
-
-@(private)
-test_in_dir :: proc(t: ^testing.T, $body: proc(dir: string) -> Error, options := Options{}, loc := #caller_location) {
-	err := run_serialised(proc() -> Error { return in_temp_dir(body) }, options)
-	testing.expect_value(t, err, Error.None, loc)
-}
-
-// fail logs a failed check under `label` and returns the error it was given, or .Invalid when there was none.
-@(private)
-fail :: proc(what: string, err: Error = .None, label := "weave test", loc := #caller_location) -> Error {
-	fmt.eprintfln("%s: %s (%v) at %s:%d", label, what, err, loc.file_path, loc.line)
-	if err != .None {
-		return err
-	}
-	return .Invalid
-}
-
-// in_temp_dir creates a fresh directory matching `pattern`, runs `body` inside it, and removes the directory afterwards.
-@(private)
-in_temp_dir :: proc(body: proc(dir: string) -> Error, label := "weave test", pattern := "weave-test-*", loc := #caller_location) -> Error {
-	dir, merr := os.make_directory_temp("", pattern, context.allocator)
-	if merr != nil do return fail("make temp directory", .IO, label, loc)
-	defer {
-		_ = os.remove_all(dir)
-		delete(dir)
-	}
-	return body(dir)
-}
-
 @(test)
 test_file_roundtrip :: proc(t: ^testing.T) {
 	test_in_dir(t, roundtrip_body)

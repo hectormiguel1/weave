@@ -7,15 +7,9 @@ import "core:testing"
 
 // Compare heap and staged reads, including ownership, errors and descriptor cleanup.
 
-@(private)
-test_whole_in_dir :: proc(t: ^testing.T, $body: proc(dir: string) -> Error, loc := #caller_location) {
-	err := run_serialised(proc() -> Error { return whole_file_in_temp_dir(body) })
-	testing.expect_value(t, err, Error.None, loc)
-}
-
 @(test)
 test_whole_file_matches_staged :: proc(t: ^testing.T) {
-	test_whole_in_dir(t, whole_matches_staged_body)
+	test_in_dir(t, whole_matches_staged_body)
 }
 
 whole_matches_staged_body :: proc(dir: string) -> Error {
@@ -26,7 +20,7 @@ whole_matches_staged_body :: proc(dir: string) -> Error {
 		body := make([]byte, size)
 		defer delete(body)
 		for j in 0..<len(body) { body[j] = u8((j * 31 + i * 7) & 255) }
-		if werr := os.write_entire_file(path, body); werr != nil do return whole_fail("write fixture", .IO)
+		if werr := os.write_entire_file(path, body); werr != nil do return fail("write fixture", .IO)
 
 		before, _ := count_fds_under(dir)
 		got, gerr := read_entire_file_until(path, 0)
@@ -34,28 +28,28 @@ whole_matches_staged_body :: proc(dir: string) -> Error {
 		if gerr != .None || serr != .None {
 			delete(got)
 			delete(want)
-			return whole_fail("read whole file", gerr if gerr != .None else serr)
+			return fail("read whole file", gerr if gerr != .None else serr)
 		}
 		if len(got) != size || string(got) != string(body) {
 			delete(got)
 			delete(want)
-			return whole_fail("whole file contents")
+			return fail("whole file contents")
 		}
 		if string(got) != string(want) {
 			delete(got)
 			delete(want)
-			return whole_fail("heap result differs from staged")
+			return fail("heap result differs from staged")
 		}
 		delete(got)
 		delete(want)
-		if fd_count_changed(dir, before) do return whole_fail("descriptor leaked after whole read")
+		if fd_count_changed(dir, before) do return fail("descriptor leaked after whole read")
 	}
 	return .None
 }
 
 @(test)
 test_whole_file_missing_matches_staged :: proc(t: ^testing.T) {
-	test_whole_in_dir(t, whole_missing_body)
+	test_in_dir(t, whole_missing_body)
 }
 
 whole_missing_body :: proc(dir: string) -> Error {
@@ -64,52 +58,52 @@ whole_missing_body :: proc(dir: string) -> Error {
 	defer delete(got)
 	want, serr := read_entire_file_staged(path, 0)
 	defer delete(want)
-	if gerr == .None || got != nil do return whole_fail("missing file must fail", gerr)
-	if gerr != serr || want != nil do return whole_fail("missing file error differs from staged", serr)
+	if gerr == .None || got != nil do return fail("missing file must fail", gerr)
+	if gerr != serr || want != nil do return fail("missing file error differs from staged", serr)
 	return .None
 }
 
 @(test)
 test_whole_file_expired_deadline_takes_no_descriptor :: proc(t: ^testing.T) {
-	test_whole_in_dir(t, whole_expired_body)
+	test_in_dir(t, whole_expired_body)
 }
 
 whole_expired_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/expired.bin", dir)
 	if werr := os.write_entire_file(path, transmute([]byte)string("deadline payload")); werr != nil {
-		return whole_fail("write fixture", .IO)
+		return fail("write fixture", .IO)
 	}
 	before, _ := count_fds_under(dir)
 	expired := deadline_now_ns() - 1
 	data, derr := read_entire_file_until(path, expired)
 	defer delete(data)
-	if derr != .Deadline || data != nil do return whole_fail("expired whole read", derr)
-	if fd_count_changed(dir, before) do return whole_fail("descriptor leaked after expired whole read")
+	if derr != .Deadline || data != nil do return fail("expired whole read", derr)
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after expired whole read")
 	return .None
 }
 
 @(test)
 test_whole_file_cancelled_caller_takes_no_descriptor :: proc(t: ^testing.T) {
-	test_whole_in_dir(t, whole_cancelled_body)
+	test_in_dir(t, whole_cancelled_body)
 }
 
 whole_cancelled_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/cancelled.bin", dir)
 	if werr := os.write_entire_file(path, transmute([]byte)string("cancel payload")); werr != nil {
-		return whole_fail("write fixture", .IO)
+		return fail("write fixture", .IO)
 	}
 	before, _ := count_fds_under(dir)
-	if e := task_cancel(current_task()); e != .None do return whole_fail("cancel self", e)
+	if e := task_cancel(current_task()); e != .None do return fail("cancel self", e)
 	data, derr := read_entire_file_until(path, 0)
 	defer delete(data)
-	if derr != .Cancelled || data != nil do return whole_fail("cancelled whole read", derr)
-	if fd_count_changed(dir, before) do return whole_fail("descriptor leaked after cancelled whole read")
+	if derr != .Cancelled || data != nil do return fail("cancelled whole read", derr)
+	if fd_count_changed(dir, before) do return fail("descriptor leaked after cancelled whole read")
 	return .None
 }
 
 @(test)
 test_whole_file_uses_callers_allocator :: proc(t: ^testing.T) {
-	test_whole_in_dir(t, whole_allocator_body)
+	test_in_dir(t, whole_allocator_body)
 }
 
 // whole_allocator_body reads through a tracking allocator. The result must be owned by that allocator, so a
@@ -119,7 +113,7 @@ whole_allocator_body :: proc(dir: string) -> Error {
 	payload := make([]byte, 9000)
 	defer delete(payload)
 	for j in 0..<len(payload) { payload[j] = u8(j & 255) }
-	if werr := os.write_entire_file(path, payload); werr != nil do return whole_fail("write fixture", .IO)
+	if werr := os.write_entire_file(path, payload); werr != nil do return fail("write fixture", .IO)
 
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
@@ -132,27 +126,14 @@ whole_allocator_body :: proc(dir: string) -> Error {
 
 	if derr != .None || string(data) != string(payload) {
 		delete(data, mem.tracking_allocator(&track))
-		return whole_fail("tracked whole read", derr)
+		return fail("tracked whole read", derr)
 	}
 	if len(track.allocation_map) == 0 {
 		delete(data, mem.tracking_allocator(&track))
-		return whole_fail("result is not owned by the caller's allocator")
+		return fail("result is not owned by the caller's allocator")
 	}
 	delete(data, mem.tracking_allocator(&track))
-	if len(track.allocation_map) != 0 do return whole_fail("delete(data) left a tracked allocation")
-	if len(track.bad_free_array) != 0 do return whole_fail("bad free through the caller's allocator")
+	if len(track.allocation_map) != 0 do return fail("delete(data) left a tracked allocation")
+	if len(track.bad_free_array) != 0 do return fail("bad free through the caller's allocator")
 	return .None
-}
-
-// ---- Helpers ---------------------------------------------------------------------------
-// Tests run through run_serialised from files_test.odin, which holds the shared run_lock.
-
-@(private = "file")
-whole_fail :: proc(what: string, err: Error = .None, loc := #caller_location) -> Error {
-	return fail(what, err, "weave whole-file test", loc)
-}
-
-@(private)
-whole_file_in_temp_dir :: proc(body: proc(dir: string) -> Error, loc := #caller_location) -> Error {
-	return in_temp_dir(body, "weave whole-file test", "weave-whole-*", loc)
 }

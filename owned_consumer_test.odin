@@ -89,13 +89,6 @@ owned_lease_release :: proc(user: rawptr, _: []byte) {
 }
 
 @(private = "file")
-owned_run_locked :: proc(app: proc() -> Error, options: Options) -> Error {
-	sync.mutex_lock(&run_lock)
-	defer sync.mutex_unlock(&run_lock)
-	return run(app, options)
-}
-
-@(private = "file")
 owned_opts :: proc() -> Options {
 	return Options{
 		workers          = 1,
@@ -215,7 +208,7 @@ owned_completions_app :: proc() -> (outcome: Error) {
 owned_consumer_plain_and_captured_completions_and_refusals :: proc(t: ^testing.T) {
 	sync.guard(&dispatcher_test_mutex)
 	dispatcher_test_stats = {}
-	err := owned_run_locked(owned_completions_app, owned_opts())
+	err := run_serialised(owned_completions_app, owned_opts())
 	testing.expect_value(t, err, Error.None)
 	testing.expect(t, dispatcher_test_stats.allocs > 0)
 	testing.expect_value(t, dispatcher_test_stats.frees, dispatcher_test_stats.allocs)
@@ -316,7 +309,7 @@ owned_discard_app :: proc() -> (outcome: Error) {
 owned_consumer_discard_exactly_once :: proc(t: ^testing.T) {
 	sync.guard(&dispatcher_test_mutex)
 	dispatcher_test_stats = {}
-	err := owned_run_locked(owned_discard_app, owned_opts())
+	err := run_serialised(owned_discard_app, owned_opts())
 	testing.expect_value(t, err, Error.None)
 	testing.expect(t, dispatcher_test_stats.allocs > 0)
 	testing.expect_value(t, dispatcher_test_stats.frees, dispatcher_test_stats.allocs)
@@ -349,7 +342,7 @@ owned_borrowed_app :: proc() -> (outcome: Error) {
 	borrowed: Integration_Borrowed_Probe
 	busy := async(integration_borrowed_caller, &borrowed)
 	if busy.failed { return busy.ready_error }
-	if !fs_wait_flag(&borrowed.started) {
+	if !wait_flag(&borrowed.started) {
 		sync.sema_post(&borrowed.gate)
 		_ = cancel_and_join(busy)
 		return .Deadline
@@ -389,7 +382,7 @@ owned_borrowed_app :: proc() -> (outcome: Error) {
 		blob_release(src_blob)
 		return wf.ready_error
 	}
-	if !fs_wait_flag(&writer.started) {
+	if !wait_flag(&writer.started) {
 		sync.sema_post(&writer.gate)
 		_ = cancel_and_join(wf)
 		blob_release(src_blob)
@@ -417,7 +410,7 @@ owned_borrowed_app :: proc() -> (outcome: Error) {
 		blob_release(src_blob)
 		return wf2.ready_error
 	}
-	if !fs_wait_flag(&writer.started) {
+	if !wait_flag(&writer.started) {
 		sync.sema_post(&writer.gate)
 		_ = cancel_and_join(wf2)
 		blob_release(src_blob)
@@ -447,7 +440,7 @@ owned_borrowed_app :: proc() -> (outcome: Error) {
 
 @(test)
 owned_consumer_borrowed_input_joined_after_timeout_cancel_and_errors :: proc(t: ^testing.T) {
-	err := owned_run_locked(owned_borrowed_app, owned_opts())
+	err := run_serialised(owned_borrowed_app, owned_opts())
 	testing.expect_value(t, err, Error.None)
 }
 
@@ -569,7 +562,7 @@ owned_subview_unmount_app :: proc() -> Error {
 	sync.atomic_store(&src.started, 0)
 	lf := async_load("entry", fs)
 	if lf.failed { return lf.ready_error }
-	if !fs_wait_flag(&src.started) {
+	if !wait_flag(&src.started) {
 		sync.sema_post(&src.gate)
 		_ = cancel_and_join(lf)
 		return .Deadline
@@ -608,6 +601,6 @@ owned_subview_unmount_app :: proc() -> Error {
 
 @(test)
 owned_consumer_retained_subview_after_original_release_and_unmount :: proc(t: ^testing.T) {
-	err := owned_run_locked(owned_subview_unmount_app, owned_opts())
+	err := run_serialised(owned_subview_unmount_app, owned_opts())
 	testing.expect_value(t, err, Error.None)
 }

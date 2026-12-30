@@ -108,21 +108,9 @@ dispatcher_init_counted :: proc(d: ^Dispatcher, capacity: int) -> Error {
 	return dispatcher_init(d, capacity)
 }
 
-// Records the first failing check in an app, reported by dispatcher_run.
-dispatcher_fail_loc: runtime.Source_Code_Location
-dispatcher_check :: proc(cond: bool, loc := #caller_location) -> Error {
-	if cond { return .None }
-	dispatcher_fail_loc = loc
-	return .Invalid
-}
-
 dispatcher_run :: proc(t: ^testing.T, app: proc() -> Error, loc := #caller_location) {
-	dispatcher_fail_loc = {}
 	err := run(app, Options{workers = 1, spare_workers = 1, max_tasks = 64})
 	testing.expect_value(t, err, Error.None, loc)
-	if err != .None {
-		testing.expectf(t, false, "failed at %v", dispatcher_fail_loc, loc = loc)
-	}
 }
 
 dispatcher_cleanup :: proc(d: ^Dispatcher) {
@@ -184,31 +172,31 @@ app_dispatcher_close_vs_reservation :: proc() -> Error {
 		if err := sleep(time.Millisecond); err != .None { return err }
 	}
 
-	dispatcher_check(dispatcher_close(&d, true) == .Busy) or_return
-	dispatcher_check(dispatcher_close(&d) == .Busy) or_return
-	dispatcher_check(dispatcher_destroy(&d) == .Busy) or_return
-	dispatcher_check(dispatcher_reserved_count(&d) == 1 && !dispatcher_is_closed(&d)) or_return
+	check(dispatcher_close(&d, true) == .Busy) or_return
+	check(dispatcher_close(&d) == .Busy) or_return
+	check(dispatcher_destroy(&d) == .Busy) or_return
+	check(dispatcher_reserved_count(&d) == 1 && !dispatcher_is_closed(&d)) or_return
 	// The held slot counts toward capacity while the admission is in flight.
-	dispatcher_check(dispatcher_post(&d, dispatcher_test_noop, nil) == .None) or_return
-	dispatcher_check(dispatcher_post(&d, dispatcher_test_noop, nil) == .Capacity) or_return
+	check(dispatcher_post(&d, dispatcher_test_noop, nil) == .None) or_return
+	check(dispatcher_post(&d, dispatcher_test_noop, nil) == .Capacity) or_return
 
 	sync.atomic_store(&gate.release, 1)
 	_, helper_err := await(helper)
-	dispatcher_check(helper_err == .None && held.err == .None) or_return
+	check(helper_err == .None && held.err == .None) or_return
 	ran, pump_err := dispatcher_pump(&d, 8)
-	dispatcher_check(pump_err == .None && ran == 2) or_return
-	dispatcher_check(dispatcher_then_calls == 1 && dispatcher_then_value == 42 && dispatcher_then_err == .None) or_return
+	check(pump_err == .None && ran == 2) or_return
+	check(dispatcher_then_calls == 1 && dispatcher_then_value == 42 && dispatcher_then_err == .None) or_return
 
 	// A second completion is queued, then discarded by close. Its callback must not run.
 	released := Dispatcher_Gate{release = 1}
 	second := Dispatcher_Reserve_Ctx{queue = &d, gate = &released}
 	second_helper := async(dispatcher_reserver, &second)
 	_, second_err := await(second_helper)
-	dispatcher_check(second_err == .None && second.err == .None) or_return
-	dispatcher_check(dispatcher_close(&d) == .Busy) or_return
-	dispatcher_check(dispatcher_close(&d, true) == .None) or_return
-	dispatcher_check(dispatcher_then_calls == 1) or_return
-	dispatcher_check(dispatcher_destroy(&d) == .None) or_return
+	check(second_err == .None && second.err == .None) or_return
+	check(dispatcher_close(&d) == .Busy) or_return
+	check(dispatcher_close(&d, true) == .None) or_return
+	check(dispatcher_then_calls == 1) or_return
+	check(dispatcher_destroy(&d) == .None) or_return
 	return .None
 }
 
@@ -221,49 +209,49 @@ app_dispatcher_then_on_refusals :: proc() -> Error {
 	defer dispatcher_cleanup(&d)
 	if err := dispatcher_attach(&d); err != .None { return err }
 
-	dispatcher_check(dispatcher_post(&d, dispatcher_test_noop, nil) == .None) or_return
+	check(dispatcher_post(&d, dispatcher_test_noop, nil) == .None) or_return
 	f := async(dispatcher_partial)
-	dispatcher_check(then_on(f, &d, dispatcher_then_callback) == .Capacity) or_return
+	check(then_on(f, &d, dispatcher_then_callback) == .Capacity) or_return
 	ran, pump_err := dispatcher_pump(&d, 1)
-	dispatcher_check(pump_err == .None && ran == 1) or_return
-	dispatcher_check(then_on(f, &d, dispatcher_then_callback) == .None) or_return
+	check(pump_err == .None && ran == 1) or_return
+	check(then_on(f, &d, dispatcher_then_callback) == .None) or_return
 	ran, pump_err = dispatcher_pump(&d, 1)
-	dispatcher_check(pump_err == .None && ran == 1) or_return
-	dispatcher_check(dispatcher_then_calls == 1 && dispatcher_then_value == 5 && dispatcher_then_err == .IO) or_return
+	check(pump_err == .None && ran == 1) or_return
+	check(dispatcher_then_calls == 1 && dispatcher_then_value == 5 && dispatcher_then_err == .IO) or_return
 
 	c := async(dispatcher_until_cancel)
-	dispatcher_check(cancel(c) == .None) or_return
-	dispatcher_check(then_on(c, &d, dispatcher_then_callback) == .None) or_return
+	check(cancel(c) == .None) or_return
+	check(then_on(c, &d, dispatcher_then_callback) == .None) or_return
 	ran, pump_err = dispatcher_pump(&d, 1)
-	dispatcher_check(pump_err == .None && ran == 1 && dispatcher_then_err == .Cancelled) or_return
+	check(pump_err == .None && ran == 1 && dispatcher_then_err == .Cancelled) or_return
 
 	b := async(dispatcher_partial)
-	dispatcher_check(enter_blocking() == .None) or_return
+	check(enter_blocking() == .None) or_return
 	blocked_err := then_on(b, &d, dispatcher_then_callback)
 	leave_blocking()
-	dispatcher_check(blocked_err == .Invalid) or_return
+	check(blocked_err == .Invalid) or_return
 	blocked_value, blocked_result := await(b)
-	dispatcher_check(blocked_value == 5 && blocked_result == .IO) or_return
+	check(blocked_value == 5 && blocked_result == .IO) or_return
 
 	s := async(dispatcher_value0)
 	stale_value, stale_err := await(s)
-	dispatcher_check(stale_value == 42 && stale_err == .None) or_return
-	dispatcher_check(then_on(s, &d, dispatcher_then_callback) == .Invalid_Future) or_return
+	check(stale_value == 42 && stale_err == .None) or_return
+	check(then_on(s, &d, dispatcher_then_callback) == .Invalid_Future) or_return
 
 	x := async(dispatcher_partial)
 	borrowed := Dispatcher_Foreign_Ctx{queue = &d, f = x}
 	borrow_helper := async(dispatcher_foreign_then_on, &borrowed)
 	_, borrow_helper_err := await(borrow_helper)
-	dispatcher_check(borrow_helper_err == .None && borrowed.err == .Invalid_Future) or_return
+	check(borrow_helper_err == .None && borrowed.err == .Invalid_Future) or_return
 	x_value, x_err := await(x)
-	dispatcher_check(x_value == 5 && x_err == .IO) or_return
+	check(x_value == 5 && x_err == .IO) or_return
 
 	// Every refusal above left the queue untouched.
-	dispatcher_check(dispatcher_reserved_count(&d) == 0) or_return
+	check(dispatcher_reserved_count(&d) == 0) or_return
 	ran, pump_err = dispatcher_pump(&d, 4)
-	dispatcher_check(pump_err == .None && ran == 0) or_return
-	dispatcher_check(dispatcher_close(&d) == .None) or_return
-	dispatcher_check(dispatcher_destroy(&d) == .None) or_return
+	check(pump_err == .None && ran == 0) or_return
+	check(dispatcher_close(&d) == .None) or_return
+	check(dispatcher_destroy(&d) == .None) or_return
 	return .None
 }
 

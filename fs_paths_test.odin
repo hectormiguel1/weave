@@ -62,7 +62,7 @@ async_ls_late_stop_app :: proc() -> Error {
 
 @(test)
 async_ls_discards_listing_after_late_stop :: proc(t: ^testing.T) {
-	err := batch_test_run(async_ls_late_stop_app)
+	err := run_serialised(async_ls_late_stop_app)
 	testing.expect_value(t, err, Error.None)
 }
 
@@ -106,7 +106,7 @@ borrowed_listing_app :: proc() -> Error {
 
 @(test)
 generic_borrowed_listing_survives_error :: proc(t: ^testing.T) {
-	err := batch_test_run(borrowed_listing_app)
+	err := run_serialised(borrowed_listing_app)
 	testing.expect_value(t, err, Error.None)
 }
 
@@ -160,7 +160,7 @@ shared_async_ls_late_stop_app :: proc() -> Error {
 
 @(test)
 shared_async_ls_discards_listing_after_late_stop :: proc(t: ^testing.T) {
-	err := batch_test_run(shared_async_ls_late_stop_app)
+	err := run_serialised(shared_async_ls_late_stop_app)
 	testing.expect_value(t, err, Error.None)
 }
 
@@ -191,6 +191,6 @@ shared_borrowed_listing_app :: proc() -> Error {
 
 @(test)
 shared_generic_borrowed_listing_survives_error :: proc(t: ^testing.T) {
-	err := batch_test_run(shared_borrowed_listing_app)
+	err := run_serialised(shared_borrowed_listing_app)
 	testing.expect_value(t, err, Error.None)
 }
