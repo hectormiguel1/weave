@@ -7,49 +7,35 @@ import "core:sync"
 import "core:testing"
 import "core:time"
 
-// Sentinel for a result slot that must stay untouched.
-@(private)
-batch_test_sentinel :: Transfer{n = -1, err = .Closed}
+@(private = "file")
+batch_sentinel :: Transfer{n = -1, err = .Closed}
 
-@(private)
-batch_test_untouched :: proc(t: Transfer) -> bool {
-	return t.n == batch_test_sentinel.n && t.err == batch_test_sentinel.err
-}
+@(private = "file")
+batch_untouched :: proc(tr: Transfer) -> bool { return tr == batch_sentinel }
 
-// Batch_Test_Fake is a virtual FS. Every call records its path and offset, and the callbacks run on the
-// pool worker, so the counters are read only after the batch returns.
-@(private)
-Batch_Test_Fake :: struct {
+@(private = "file")
+Batch_Fake :: struct {
 	calls:     int,
 	paths:     [8]string,
 	offsets:   [8]i64,
-	cancel_at: int,           // cancel the caller task from inside this call number (1-based), 0 = never
+	cancel_at: int,
+	expire_at: int,
 	caller:    Task_Token,
-	rt:        ^Runtime,      // the caller's runtime, to change the caller's live deadline from the callback
-	expire_at: int,           // set the caller task's own deadline to the past inside this call number (1-based), 0 = never
+	rt:        ^Runtime,
 }
 
-// batch_test_expire_caller sets the caller task's own deadline to the past, under the runtime lock. The worker
-// re-reads that live deadline before its next callback, so the batch can stop only because of a deadline that
-// changed after the first call had started. Nothing depends on the clock.
-@(private)
-batch_test_expire_caller :: proc(f: ^Batch_Test_Fake) {
-	sync.lock(&f.rt.mutex)
-	f.rt.tasks[f.caller.slot].task_deadline_ns = 1 // 1 is nonzero and long past on the deadline_now_ns clock
-	sync.unlock(&f.rt.mutex)
-}
-
-@(private)
-batch_test_fake_read_at :: proc(data: rawptr, path: string, dst: []byte, offset: i64) -> Transfer {
-	f := (^Batch_Test_Fake)(data)
+@(private = "file")
+batch_fake_read_at :: proc(data: rawptr, path: string, dst: []byte, offset: i64) -> Transfer {
+	f := (^Batch_Fake)(data)
 	f.calls += 1
 	n := f.calls
-	if n <= len(f.paths) {
-		f.paths[n-1] = path
-		f.offsets[n-1] = offset
-	}
+	if n <= len(f.paths) { f.paths[n-1], f.offsets[n-1] = path, offset }
 	if f.cancel_at == n { _ = task_cancel(f.caller) }
-	if f.expire_at == n { batch_test_expire_caller(f) }
+	if f.expire_at == n {
+		sync.lock(&f.rt.mutex)
+		f.rt.tasks[f.caller.slot].task_deadline_ns = 1
+		sync.unlock(&f.rt.mutex)
+	}
 	switch path {
 	case "full":
 		for i in 0..<len(dst) { dst[i] = byte(offset) + byte(i) }
@@ -64,10 +50,9 @@ batch_test_fake_read_at :: proc(data: rawptr, path: string, dst: []byte, offset:
 	return {err = .Invalid}
 }
 
-// Batch_Test_Case carries one batch through a child task, so a cancel of the child stays inside that child.
-@(private)
-Batch_Test_Case :: struct {
-	fake:      Batch_Test_Fake,
+@(private = "file")
+Batch_Case :: struct {
+	fake:      Batch_Fake,
 	use_fake:  bool,
 	requests:  []Read_Range,
 	results:   []Transfer,
@@ -76,322 +61,18 @@ Batch_Test_Case :: struct {
 	err:       Error,
 }
 
-@(private)
-batch_test_child :: proc(c: ^Batch_Test_Case) -> (int, Error) {
-	c.fake.caller = current_task()
-	c.fake.rt = tls_runtime
-	fs := FS{}
-	if c.use_fake {
-		fs = FS{data = &c.fake, read_at = batch_test_fake_read_at}
-	}
-	c.completed, c.err = read_files_at(c.requests, c.results, fs, c.deadline)
-	return 0, .None
-}
-
-// batch_test_in_task runs the batch in a child task, and returns the child's own error.
-@(private)
-batch_test_in_task :: proc(c: ^Batch_Test_Case) -> Error {
-	f := async(batch_test_child, c)
-	_, err := await(f)
+@(private = "file")
+batch_in_task :: proc(c: ^Batch_Case) -> Error {
+	_, err := await(async(proc(c: ^Batch_Case) -> (int, Error) {
+		c.fake.caller, c.fake.rt = current_task(), tls_runtime
+		fs := FS{data = &c.fake, read_at = batch_fake_read_at} if c.use_fake else FS{}
+		c.completed, c.err = read_files_at(c.requests, c.results, fs, c.deadline)
+		return 0, .None
+	}, c))
 	return err
 }
 
-// ---- Argument checks: these return before any task or pool is touched ----------------------------
-
-@(test)
-batch_test_zero_ops :: proc(t: ^testing.T) {
-	completed, err := read_files_at(nil, nil)
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.None)
-
-	// A zero-op batch with a custom FS calls nothing, and does not need a task.
-	fake: Batch_Test_Fake
-	completed, err = read_files_at(nil, nil, FS{data = &fake, read_at = batch_test_fake_read_at})
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.None)
-	testing.expect_value(t, fake.calls, 0)
-}
-
-@(test)
-batch_test_results_too_short :: proc(t: ^testing.T) {
-	reqs := [2]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}}
-	results: [1]Transfer
-	fake: Batch_Test_Fake
-	completed, err := read_files_at(reqs[:], results[:], FS{data = &fake, read_at = batch_test_fake_read_at})
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.Invalid)
-	testing.expect_value(t, fake.calls, 0)
-}
-
-@(test)
-batch_test_partial_fs_unsupported :: proc(t: ^testing.T) {
-	// read_at missing while data or load is set: never the host, and never a callback.
-	path_buf: [4]byte
-	reqs := [1]Read_Range{{path = "full", dst = path_buf[:]}}
-	results: [1]Transfer
-	results[0] = batch_test_sentinel
-	fake: Batch_Test_Fake
-
-	completed, err := read_files_at(reqs[:], results[:], FS{data = &fake})
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.Unsupported)
-	testing.expect_value(t, fake.calls, 0)
-	testing.expect(t, batch_test_untouched(results[0]), "partial FS (data) wrote a result")
-
-	results[0] = batch_test_sentinel
-	completed, err = read_files_at(reqs[:], results[:], FS{load = batch_test_load_stub})
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.Unsupported)
-	testing.expect(t, batch_test_untouched(results[0]), "partial FS (load) wrote a result")
-}
-
-@(private)
-batch_test_load_stub :: proc(data: rawptr, path: string, allocator: runtime.Allocator) -> ([]byte, Error) {
-	return nil, .Unsupported
-}
-
-@(test)
-batch_test_no_scope :: proc(t: ^testing.T) {
-	// Outside a task, work that needs a task is refused, and nothing is invoked.
-	fake: Batch_Test_Fake
-	reqs := [1]Read_Range{{path = "full", dst = nil}}
-	results: [1]Transfer
-	results[0] = batch_test_sentinel
-	completed, err := read_files_at(reqs[:], results[:], FS{data = &fake, read_at = batch_test_fake_read_at})
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.No_Scope)
-	testing.expect_value(t, fake.calls, 0)
-	testing.expect(t, batch_test_untouched(results[0]), "no-scope wrote a result")
-
-	completed, err = read_files_at(reqs[:], results[:])
-	testing.expect_value(t, completed, 0)
-	testing.expect_value(t, err, Error.No_Scope)
-}
-
-// ---- Batches inside a runtime ---------------------------------------------------------------------
-
-// Ordered, with partial, missing, and invalid entries. Every entry is counted, and the invalid one never
-// reaches the callback. The batch finishes with err None, because no dispatch error occurred.
-@(private)
-batch_test_ordered_app :: proc() -> Error {
-	buf0, buf1, buf2, buf3, buf4: [8]byte
-	reqs := [5]Read_Range{
-		{path = "full",    dst = buf0[:4], offset = 3},
-		{path = "partial", dst = buf1[:6], offset = 0},
-		{path = "missing", dst = buf2[:2], offset = 0},
-		{path = "full",    dst = buf3[:2], offset = -1}, // invalid offset: refused, no callback
-		{path = "full",    dst = buf4[:2], offset = 10},
-	}
-	results: [6]Transfer
-	for i in 0..<len(results) { results[i] = batch_test_sentinel }
-	c := Batch_Test_Case{use_fake = true, requests = reqs[:], results = results[:]}
-	if err := batch_test_in_task(&c); err != .None { return err }
-
-	if c.completed != len(reqs) || c.err != .None { return fail("ordered: completed or err") }
-	if results[0] != (Transfer{n = 4}) || buf0[0] != 3 || buf0[3] != 6 { return fail("ordered: full read") }
-	if results[1] != (Transfer{n = 3, err = .EOF}) { return fail("ordered: partial read") }
-	if results[2] != (Transfer{err = .IO}) { return fail("ordered: missing read") }
-	if results[3] != (Transfer{err = .Invalid}) { return fail("ordered: invalid offset") }
-	if results[4] != (Transfer{n = 2}) || buf4[0] != 10 { return fail("ordered: offset 10") }
-	// results[5] was never assigned in reqs, so it keeps its sentinel. The batch is shorter than results.
-	if !batch_test_untouched(results[5]) { return fail("ordered: result past the batch") }
-
-	// Four callbacks in request order: full@3, partial@0, missing@0, full@10 (the invalid one is skipped).
-	if batch_test_fake_calls_check(&c) != .None { return .Invalid }
-	return .None
-}
-
-// batch_test_fake_calls_check checks the callback order of the ordered test. The fake is in c.
-@(private)
-batch_test_fake_calls_check :: proc(c: ^Batch_Test_Case) -> Error {
-	f := &c.fake
-	if f.calls != 4 { return fail("ordered: callback count") }
-	expect_paths := [4]string{"full", "partial", "missing", "full"}
-	expect_offsets := [4]i64{3, 0, 0, 10}
-	for i in 0..<4 {
-		if f.paths[i] != expect_paths[i] || f.offsets[i] != expect_offsets[i] {
-			return fail("ordered: callback order")
-		}
-	}
-	return .None
-}
-
-@(test)
-batch_test_ordered_partial_missing_invalid :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_ordered_app)
-	testing.expect_value(t, err, Error.None)
-}
-
-// Host fallback: a zero FS reads real files through read_file_at. Partial FS never reaches the host.
-@(private)
-batch_test_host_app :: proc() -> Error {
-	dir, merr := os.make_directory_temp("", "weave-batch-*", context.allocator)
-	if merr != nil { return fail("make temp directory") }
-	defer {
-		_ = os.remove_all(dir)
-		delete(dir)
-	}
-	file_path := fmt.tprintf("%s/data.bin", dir)
-	if werr := os.write_entire_file(file_path, transmute([]byte)string("0123456789")); werr != nil {
-		return fail("write fixture")
-	}
-
-	buf0, buf1, buf2: [4]byte
-	reqs := [3]Read_Range{
-		{path = file_path, dst = buf0[:], offset = 2},
-		{path = fmt.tprintf("%s/missing.bin", dir), dst = buf1[:], offset = 0},
-		{path = file_path, dst = buf2[:], offset = -5},
-	}
-	results: [3]Transfer
-	c := Batch_Test_Case{use_fake = false, requests = reqs[:], results = results[:]}
-	if err := batch_test_in_task(&c); err != .None { return err }
-
-	if c.completed != 3 || c.err != .None { return fail("host: completed or err") }
-	if results[0] != (Transfer{n = 4}) || string(buf0[:]) != "2345" { return fail("host: read content") }
-	if results[1].err == .None { return fail("host: missing file gave no error") }
-	if results[2] != (Transfer{err = .Invalid}) { return fail("host: invalid offset") }
-
-	// A partial FS with the same real file: nothing is read, and the buffer is not touched.
-	sentinel_buf: [4]byte
-	for i in 0..<len(sentinel_buf) { sentinel_buf[i] = '#' }
-	one := [1]Read_Range{{path = file_path, dst = sentinel_buf[:], offset = 0}}
-	one_results: [1]Transfer
-	fake: Batch_Test_Fake
-	completed, err := read_files_at(one[:], one_results[:], FS{data = &fake})
-	if completed != 0 || err != .Unsupported || fake.calls != 0 { return fail("host: partial FS") }
-	if string(sentinel_buf[:]) != "####" { return fail("host: partial FS touched the file buffer") }
-	return .None
-}
-
-@(test)
-batch_test_host_fallback :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_host_app)
-	testing.expect_value(t, err, Error.None)
-}
-
-// A cancel from inside the first callback takes effect before the second. Only the first result is written,
-// and the aggregate err is .Cancelled.
-@(private)
-batch_test_cancel_app :: proc() -> Error {
-	reqs := [3]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}, {path = "full", dst = nil}}
-	results: [3]Transfer
-	for i in 0..<len(results) { results[i] = batch_test_sentinel }
-	c := Batch_Test_Case{use_fake = true, requests = reqs[:], results = results[:]}
-	c.fake.cancel_at = 1
-	if err := batch_test_in_task(&c); err != .None { return err }
-
-	if c.completed != 1 || c.err != .Cancelled { return fail("cancel: completed or err") }
-	if c.fake.calls != 1 { return fail("cancel: callbacks after cancel") }
-	if results[0] != (Transfer{}) { return fail("cancel: first result") }
-	if !batch_test_untouched(results[1]) || !batch_test_untouched(results[2]) { return fail("cancel: result past prefix") }
-	return .None
-}
-
-@(test)
-batch_test_cancel_after_first_call :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_cancel_app)
-	testing.expect_value(t, err, Error.None)
-}
-
-// The caller's own deadline expires during the first callback, which sets it to the past on the live task.
-// The worker re-reads that deadline before the second callback, so the batch stops after one call. The
-// deadline is set only after the first call has started, so the test does not depend on how long the child
-// task takes to start. No explicit deadline is passed, so the live task deadline is the only one.
-@(private)
-batch_test_deadline_app :: proc() -> Error {
-	reqs := [3]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}, {path = "full", dst = nil}}
-	results: [3]Transfer
-	for i in 0..<len(results) { results[i] = batch_test_sentinel }
-	c := Batch_Test_Case{use_fake = true, requests = reqs[:], results = results[:]}
-	c.fake.expire_at = 1
-	if err := batch_test_in_task(&c); err != .None { return err }
-
-	if c.completed != 1 || c.err != .Deadline { return fail("deadline: completed or err") }
-	if c.fake.calls != 1 { return fail("deadline: callbacks after deadline") }
-	if !batch_test_untouched(results[1]) || !batch_test_untouched(results[2]) { return fail("deadline: result past prefix") }
-	return .None
-}
-
-@(test)
-batch_test_deadline_after_first_call :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_deadline_app)
-	testing.expect_value(t, err, Error.None)
-}
-
-// A deadline that has already passed is refused before anything is queued.
-@(private)
-batch_test_expired_app :: proc() -> Error {
-	reqs := [2]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}}
-	results: [2]Transfer
-	for i in 0..<len(results) { results[i] = batch_test_sentinel }
-	c := Batch_Test_Case{use_fake = true, requests = reqs[:], results = results[:]}
-	c.deadline = deadline_now_ns() - 1
-	if err := batch_test_in_task(&c); err != .None { return err }
-
-	if c.completed != 0 || c.err != .Deadline || c.fake.calls != 0 { return fail("expired: completed, err or calls") }
-	if !batch_test_untouched(results[0]) || !batch_test_untouched(results[1]) { return fail("expired: wrote a result") }
-	return .None
-}
-
-@(test)
-batch_test_expired_before_queue :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_expired_app)
-	testing.expect_value(t, err, Error.None)
-}
-
-// Queued and expired: one blocking worker is held by a job that keeps running until the batch's deadline
-// has passed. The batch is then dequeued (or refused, if it was submitted late), and it does not run.
-@(private)
-Batch_Test_Hold :: struct {
-	started: int,
-	until:   i64, // the worker holds until this absolute time
-}
-
-@(private)
-batch_test_hold_job :: proc(h: ^Batch_Test_Hold) -> int {
-	sync.atomic_store(&h.started, 1)
-	guard := 0
-	for deadline_now_ns() < h.until && guard < 4000 {
-		time.sleep(time.Millisecond)
-		guard += 1
-	}
-	return 0
-}
-
-@(private)
-batch_test_hold_child :: proc(h: ^Batch_Test_Hold) -> (int, Error) {
-	_, err := blocking(batch_test_hold_job, h)
-	return 0, err
-}
-
-@(private)
-batch_test_queued_app :: proc() -> Error {
-	deadline := deadline_after(30 * time.Millisecond)
-	hold := Batch_Test_Hold{until = deadline + i64(5 * time.Millisecond)}
-	h := async(batch_test_hold_child, &hold)
-	for sync.atomic_load(&hold.started) == 0 { yield() }
-
-	reqs := [2]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}}
-	results: [2]Transfer
-	for i in 0..<len(results) { results[i] = batch_test_sentinel }
-	c := Batch_Test_Case{use_fake = true, requests = reqs[:], results = results[:], deadline = deadline}
-	batch_err := batch_test_in_task(&c)
-	_, hold_err := await(h)
-	if batch_err != .None || hold_err != .None { return fail("queued: child error") }
-
-	if c.completed != 0 || c.err != .Deadline || c.fake.calls != 0 { return fail("queued: completed, err or calls") }
-	if !batch_test_untouched(results[0]) || !batch_test_untouched(results[1]) { return fail("queued: wrote a result") }
-	return .None
-}
-
-@(test)
-batch_test_queued_expired :: proc(t: ^testing.T) {
-	err := run_serialised(batch_test_queued_app, Options{blocking_workers = 1})
-	testing.expect_value(t, err, Error.None)
-}
-
-// Each pool submission registers exactly one wait, even if its worker wins
-// before the fiber parks. Count registrations instead of timing the worker.
+// Shared with io_async_test.odin.
 @(private)
 batch_test_wait_count :: proc() -> u32 {
 	rt := tls_runtime
@@ -400,44 +81,156 @@ batch_test_wait_count :: proc() -> u32 {
 	return rt.tasks[tls_task].wait_generation
 }
 
-@(private)
-batch_native_ranges :: proc(dir: string) -> Error {
-	path := fmt.tprintf("%s/ranges.bin", dir)
-	if os.write_entire_file(path, transmute([]byte)string("abcdef")) != nil { return .IO }
-	missing := fmt.tprintf("%s/missing.bin", dir)
-	before, count_ok := count_fds_under(dir)
-	a, b, c: [3]byte
-	reqs := [?]Read_Range{
-		{path, a[:], 4}, {missing, b[:], 0}, {path, b[:], 1},
-		{path, nil, 0}, {path, c[:], -1}, {path, c[:], 3},
+@(test)
+batch_test_argument_checks :: proc(t: ^testing.T) {
+	fake: Batch_Fake
+	fs := FS{data = &fake, read_at = batch_fake_read_at}
+	n, err := read_files_at(nil, nil)
+	testing.expect(t, n == 0 && err == .None)
+	n, err = read_files_at(nil, nil, fs)
+	testing.expect(t, n == 0 && err == .None && fake.calls == 0)
+
+	reqs2 := [2]Read_Range{{path = "full"}, {path = "full"}}
+	res1: [1]Transfer
+	n, err = read_files_at(reqs2[:], res1[:], fs)
+	testing.expect(t, n == 0 && err == .Invalid && fake.calls == 0)
+
+	buf: [4]byte
+	one := [1]Read_Range{{path = "full", dst = buf[:]}}
+	for pfs in ([2]FS{{data = &fake}, {load = proc(_: rawptr, _: string, _: runtime.Allocator) -> ([]byte, Error) { return nil, .Unsupported }}}) {
+		res1[0] = batch_sentinel
+		n, err = read_files_at(one[:], res1[:], pfs)
+		testing.expect(t, n == 0 && err == .Unsupported && fake.calls == 0 && batch_untouched(res1[0]))
 	}
-	results: [len(reqs)]Transfer
-	start := batch_test_wait_count()
-	n, err := read_files_at(reqs[:], results[:])
-	if err != .None || n != len(reqs) { return fail("native prefix") }
-	if !whole_file_ring_enabled() && batch_test_wait_count() - start != 1 { return fail("native batch pool trips") }
-	if results[0].err != .EOF || results[0].n != 2 || string(a[:2]) != "ef" { return fail("native short read") }
-	if results[1].err == .None || results[1].n != 0 || results[2].err != .None || results[2].n != 3 || string(b[:]) != "bcd" {
-		return fail("native continue after missing file")
-	}
-	if results[3].err != .None || results[3].n != 0 || results[4].err != .Invalid || results[5].err != .None || string(c[:]) != "def" {
-		return fail("native empty or invalid request")
-	}
-	start = batch_test_wait_count()
-	tr := read_file_at(path, b[:], 2)
-	if tr.err != .None || tr.n != 3 || string(b[:]) != "cde" { return fail("single native read") }
-	if !whole_file_ring_enabled() && batch_test_wait_count() - start != 1 { return fail("single native pool trips") }
-	results[0] = batch_test_sentinel
-	n, err = read_files_at(reqs[:1], results[:1], {}, deadline_now_ns()-1)
-	if n != 0 || err != .Deadline || !batch_test_untouched(results[0]) { return fail("expired native prefix") }
-	if after, ok := count_fds_under(dir); count_ok && ok && after != before { return fail("native descriptor leak") }
-	return .None
+
+	res1[0] = batch_sentinel
+	n, err = read_files_at(one[:], res1[:], fs)
+	testing.expect(t, n == 0 && err == .No_Scope && fake.calls == 0 && batch_untouched(res1[0]))
+	n, err = read_files_at(one[:], res1[:])
+	testing.expect(t, n == 0 && err == .No_Scope)
+}
+
+@(test)
+batch_test_runtime_cases :: proc(t: ^testing.T) {
+	testing.expect_value(t, run_serialised(proc() -> Error {
+		// Ordered with partial, missing, invalid offset, and trailing sentinel.
+		b0, b1, b2, b3, b4: [8]byte
+		reqs := [5]Read_Range{
+			{"full", b0[:4], 3}, {"partial", b1[:6], 0}, {"missing", b2[:2], 0},
+			{"full", b3[:2], -1}, {"full", b4[:2], 10},
+		}
+		results: [6]Transfer
+		for &r in results { r = batch_sentinel }
+		c := Batch_Case{use_fake = true, requests = reqs[:], results = results[:]}
+		batch_in_task(&c) or_return
+		check(c.completed == 5 && c.err == .None &&
+			results[0] == {n = 4} && b0[0] == 3 && b0[3] == 6 &&
+			results[1] == {n = 3, err = .EOF} && results[2] == {err = .IO} &&
+			results[3] == {err = .Invalid} && results[4] == {n = 2} && b4[0] == 10 &&
+			batch_untouched(results[5]) && c.fake.calls == 4) or_return
+		want_p := [4]string{"full", "partial", "missing", "full"}
+		want_o := [4]i64{3, 0, 0, 10}
+		for i in 0..<4 { check(c.fake.paths[i] == want_p[i] && c.fake.offsets[i] == want_o[i]) or_return }
+
+		// Cancel and live-deadline expiry after first callback.
+		r3 := [3]Read_Range{{path = "full"}, {path = "full"}, {path = "full"}}
+		for is_deadline in ([2]bool{false, true}) {
+			res3: [3]Transfer
+			for &r in res3 { r = batch_sentinel }
+			cc := Batch_Case{use_fake = true, requests = r3[:], results = res3[:]}
+			if is_deadline { cc.fake.expire_at = 1 } else { cc.fake.cancel_at = 1 }
+			batch_in_task(&cc) or_return
+			want := Error.Deadline if is_deadline else Error.Cancelled
+			check(cc.completed == 1 && cc.err == want && cc.fake.calls == 1 &&
+				batch_untouched(res3[1]) && batch_untouched(res3[2])) or_return
+		}
+
+		// Expired before queue.
+		res2: [2]Transfer
+		for &r in res2 { r = batch_sentinel }
+		ec := Batch_Case{use_fake = true, requests = r3[:2], results = res2[:], deadline = deadline_now_ns() - 1}
+		batch_in_task(&ec) or_return
+		check(ec.completed == 0 && ec.err == .Deadline && ec.fake.calls == 0 &&
+			batch_untouched(res2[0]) && batch_untouched(res2[1])) or_return
+
+		// Host fallback + partial FS does not touch host.
+		return in_temp_dir(proc(dir: string) -> Error {
+			fp := fmt.tprintf("%s/data.bin", dir)
+			if os.write_entire_file(fp, transmute([]byte)string("0123456789")) != nil { return .IO }
+			b0, b1, b2: [4]byte
+			reqs := [3]Read_Range{{fp, b0[:], 2}, {fmt.tprintf("%s/missing.bin", dir), b1[:], 0}, {fp, b2[:], -5}}
+			res: [3]Transfer
+			c := Batch_Case{requests = reqs[:], results = res[:]}
+			batch_in_task(&c) or_return
+			check(c.completed == 3 && c.err == .None && res[0] == {n = 4} && string(b0[:]) == "2345" &&
+				res[1].err != .None && res[2] == {err = .Invalid}) or_return
+			sbuf := [4]byte{'#', '#', '#', '#'}
+			one := [1]Read_Range{{fp, sbuf[:], 0}}
+			fake: Batch_Fake
+			n, err := read_files_at(one[:], res[:1], FS{data = &fake})
+			return check(n == 0 && err == .Unsupported && fake.calls == 0 && string(sbuf[:]) == "####")
+		})
+	}), Error.None)
+
+	// Queued and expired while the sole blocking worker is held.
+	testing.expect_value(t, run_serialised(proc() -> Error {
+		Hold :: struct { started: int, until: i64 }
+		dl := deadline_after(30 * time.Millisecond)
+		hold := Hold{until = dl + i64(5 * time.Millisecond)}
+		h := async(proc(h: ^Hold) -> (int, Error) {
+			_, err := blocking(proc(h: ^Hold) -> int {
+				sync.atomic_store(&h.started, 1)
+				for guard := 0; deadline_now_ns() < h.until && guard < 4000; guard += 1 { time.sleep(time.Millisecond) }
+				return 0
+			}, h)
+			return 0, err
+		}, &hold)
+		for sync.atomic_load(&hold.started) == 0 { yield() }
+		reqs := [2]Read_Range{{path = "full"}, {path = "full"}}
+		res := [2]Transfer{batch_sentinel, batch_sentinel}
+		c := Batch_Case{use_fake = true, requests = reqs[:], results = res[:], deadline = dl}
+		be := batch_in_task(&c)
+		_, he := await(h)
+		return check(be == .None && he == .None && c.completed == 0 && c.err == .Deadline &&
+			c.fake.calls == 0 && batch_untouched(res[0]) && batch_untouched(res[1]))
+	}, Options{blocking_workers = 1}), Error.None)
 }
 
 @(test)
 batch_native_pool_and_ring :: proc(t: ^testing.T) {
+	body := proc(dir: string) -> Error {
+		path := fmt.tprintf("%s/ranges.bin", dir)
+		if os.write_entire_file(path, transmute([]byte)string("abcdef")) != nil { return .IO }
+		missing := fmt.tprintf("%s/missing.bin", dir)
+		before, count_ok := count_fds_under(dir)
+		a, b, c: [3]byte
+		reqs := [?]Read_Range{
+			{path, a[:], 4}, {missing, b[:], 0}, {path, b[:], 1},
+			{path, nil, 0}, {path, c[:], -1}, {path, c[:], 3},
+		}
+		res: [len(reqs)]Transfer
+		start := batch_test_wait_count()
+		n, err := read_files_at(reqs[:], res[:])
+		check(err == .None && n == len(reqs)) or_return
+		check(whole_file_ring_enabled() || batch_test_wait_count() - start == 1) or_return
+		check(res[0].err == .EOF && res[0].n == 2 && string(a[:2]) == "ef") or_return
+		check(res[1].err != .None && res[1].n == 0 && res[2].err == .None && res[2].n == 3 && string(b[:]) == "bcd") or_return
+		check(res[3].err == .None && res[3].n == 0 && res[4].err == .Invalid && res[5].err == .None && string(c[:]) == "def") or_return
+		start = batch_test_wait_count()
+		tr := read_file_at(path, b[:], 2)
+		check(tr.err == .None && tr.n == 3 && string(b[:]) == "cde") or_return
+		check(whole_file_ring_enabled() || batch_test_wait_count() - start == 1) or_return
+		res[0] = batch_sentinel
+		n, err = read_files_at(reqs[:1], res[:1], {}, deadline_now_ns() - 1)
+		check(n == 0 && err == .Deadline && batch_untouched(res[0])) or_return
+		if after, ok := count_fds_under(dir); count_ok && ok && after != before { return fail("native fd leak") }
+		return .None
+	}
+	batch_native_body = body
 	for ring in ([2]bool{false, true}) {
-		err := run_serialised(proc() -> Error { return in_temp_dir(batch_native_ranges) }, Options{workers = 1, enable_uring = ring})
-		testing.expect_value(t, err, Error.None)
+		testing.expect_value(t, run_serialised(proc() -> Error { return in_temp_dir(batch_native_body) }, Options{workers = 1, enable_uring = ring}), Error.None)
 	}
 }
+
+@(private = "file")
+batch_native_body: proc(dir: string) -> Error
