@@ -146,8 +146,8 @@ file_stat :: proc(f: ^File) -> (File_Info, Error) { return file_stat_until(f, 0)
 
 // file_stat_until is file_stat with an absolute deadline. A stat that ran after the deadline returns its
 // info with .Deadline.
-file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (File_Info, Error) {
-	if err := file_begin_op(f); err != .None { return {}, err }
+file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (info: File_Info, err: Error) {
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, stat_job, f.handle, true, deadline_ns, true)
@@ -166,7 +166,7 @@ file_sync :: proc(f: ^File) -> Error { return file_sync_until(f, 0) }
 // file_sync_until is file_sync with an absolute deadline. A sync that is skipped because the deadline
 // passed first leaves the data unsynced; one that completed after the deadline reports .Deadline.
 file_sync_until :: proc(f: ^File, deadline_ns: i64) -> Error {
-	if err := file_begin_op(f); err != .None { return err }
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, sync_os, f.handle, true, deadline_ns, true)

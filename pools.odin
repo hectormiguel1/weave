@@ -349,9 +349,8 @@ pool_invoke :: proc($A: typeid, $R: typeid) -> proc(rawptr) {
 pool_submit_wait :: proc(pool: ^Pool, invoke: proc(rawptr), data: rawptr, finished: ^int, gate := true, deadline_ns: i64 = 0, inherit_deadline := false) -> Error {
 	// One runtime critical section covers the gate, the deadline (with inherit_deadline, the shorter
 	// of deadline_ns and the task's own, as call_deadline) and the wait registration.
-	wait, deadline, err := wait_begin_pool(gate, inherit_deadline, deadline_ns)
-	if err != .None { return err }
-	err = pool_enqueue(pool, {invoke = invoke, data = data, wait = wait, deadline_ns = deadline, finished = finished, rt = tls_runtime})
+	wait, deadline := wait_begin_pool(gate, inherit_deadline, deadline_ns) or_return
+	err := pool_enqueue(pool, {invoke = invoke, data = data, wait = wait, deadline_ns = deadline, finished = finished, rt = tls_runtime})
 	if err != .None {
 		wait_abort(wait)
 		return err

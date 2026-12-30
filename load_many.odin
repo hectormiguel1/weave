@@ -38,8 +38,7 @@ load_many :: proc(paths: []string, out: []Load_Result, fs: FS = {}, concurrency:
 	defer delete(items, heap)
 	for path, i in paths {items[i] = {path, &out[i]}}
 	if len(items) >= 1024 {
-		_, e := cpu_until(load_sort, items, deadline_ns)
-		if e != .None {return e}
+		cpu_until(load_sort, items, deadline_ns) or_return
 	} else {_ = load_sort(items)}
 	jobs, je := make([]Load_Run, len(items), heap)
 	if je != nil {return .Out_Of_Memory}

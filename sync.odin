@@ -8,8 +8,7 @@ Semaphore :: struct { tokens: Chan(Unit), limit: int }
 
 semaphore_init :: proc(s: ^Semaphore, limit, initial: int) -> Error {
 	if limit < 0 || initial < 0 || initial > limit { return .Invalid }
-	ch, err := chan_make(Unit, limit)
-	if err != .None { return err }
+	ch := chan_make(Unit, limit) or_return
 	s.tokens, s.limit = ch, limit
 	// No waiter can observe the semaphore until init returns.
 	s.tokens.count = initial

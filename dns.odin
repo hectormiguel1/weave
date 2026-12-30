@@ -39,12 +39,12 @@ without a lookup, and a lookup still queued when the deadline passes is skipped.
 never abandoned: when it finishes after the deadline, its addresses are returned with .Deadline.
 A cancellation during the lookup still discards the addresses, as in resolve.
 */
-resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (Resolved_Addresses, Error) {
+resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (addrs: Resolved_Addresses, err: Error) {
 	// The SDK handles numeric endpoints before consulting any OS resolver.
 	// Keep this bounded fast path available even when every worker is busy.
 	if tls_task != 0 && !blocking_region_active() && len(hostname_and_maybe_port) <= 128 {
 		if ep, ok := net.parse_endpoint(hostname_and_maybe_port); ok {
-			if e := check_cancel(); e != .None { return {}, e }
+			check_cancel() or_return
 			if deadline_expired(deadline_ns) { return {}, .Deadline }
 			if _, v4 := ep.address.(net.IP4_Address); v4 { return {ip4 = ep, has_ip4 = true}, .None }
 			return {ip6 = ep, has_ip6 = true}, .None

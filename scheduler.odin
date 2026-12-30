@@ -1195,7 +1195,7 @@ check_cancel :: proc() -> Error {
 
 checkpoint :: proc() -> Error {
 	if blocking_region_active() { return .Invalid }
-	if err := check_cancel(); err != .None { return err }
+	check_cancel() or_return
 	yield()
 	return check_cancel()
 }
@@ -1229,7 +1229,7 @@ yield :: proc() { _ = scheduler_yield(false) }
 
 sleep :: proc(duration: time.Duration) -> Error {
     if duration <= 0 { yield(); return check_cancel() }
-    if err := check_cancel(); err != .None { return err }
+    check_cancel() or_return
     return sleep_until(deadline_after(duration))
 }
 
@@ -1251,8 +1251,7 @@ task_join_internal :: proc(tok: Task_Token, interruptible: bool, observe: bool, 
 @(private) join_pending_locked :: proc(rt: ^Runtime, t: ^Task_Record, interruptible: bool, deadline: i64) -> Error {
     for t.state != .Complete {
         if tls_task == 0 || blocking_region_active() { return .Invalid }
-        w, err := wait_register_locked(rt, current_task(), interruptible, .Join, deadline)
-        if err != .None { return err }
+        w := wait_register_locked(rt, current_task(), interruptible, .Join, deadline) or_return
         t.join_waiter, t.has_join_waiter = w, true
         result := wait_park_locked(rt, interruptible)
         if t.has_join_waiter && t.join_waiter == w { t.has_join_waiter = false }

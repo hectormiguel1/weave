@@ -45,7 +45,7 @@ dispatcher_attach :: proc(d: ^Dispatcher) -> Error {
 	if d == nil { return .Invalid }
 	dispatcher_lock(d)
 	defer dispatcher_unlock(d)
-	if err := dispatcher_storage_error(d); err != .None { return err }
+	dispatcher_storage_error(d) or_return
 	if d.attached { return .Busy }
 	d.owner_thread = sync.current_thread_id()
 	d.attached = true
@@ -113,7 +113,7 @@ dispatcher_pop_locked :: #force_inline proc(d: ^Dispatcher) -> Dispatcher_Item {
 @(private) dispatcher_reserve :: proc(d: ^Dispatcher) -> Error {
 	dispatcher_lock(d)
 	defer dispatcher_unlock(d)
-	if err := dispatcher_storage_error(d); err != .None { return err }
+	dispatcher_storage_error(d) or_return
 	if d.count+d.reserved == len(d.items) { return .Capacity }
 	d.reserved += 1
 	return .None
@@ -297,9 +297,9 @@ queue_completion :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callbac
 	if queue == nil || callback == nil || (owned && on_discard == nil) { return .Invalid }
 	if blocking_region_active() { return .Invalid }
 	if !f.failed {
-		if _, validate_err := owned_data(f.token); validate_err != .None { return validate_err }
+		owned_data(f.token) or_return
 	}
-	if reserve_err := dispatcher_reserve(queue); reserve_err != .None { return reserve_err }
+	dispatcher_reserve(queue) or_return
 	Plain :: F == (proc(T, Error))
 	Completion :: Dispatcher_Completion(T) when Plain else Captured_Completion(T, C)
 	c, alloc_err := new(Completion, queue.allocator)

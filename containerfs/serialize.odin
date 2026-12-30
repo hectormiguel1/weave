@@ -28,8 +28,8 @@ mount_populated :: proc(c: ^Container, user: rawptr, populate: proc(rawptr, w.FS
 // names and data expire on return. The visitor must not mutate this mount.
 visit_tree :: proc(c: ^Container, user: rawptr, visit: proc(rawptr, string, w.FS_Info, []byte) -> w.Error) -> w.Error {
 	if c == nil || visit == nil { return .Invalid }
-	_, err := open_tree(c, true)
-	if err != .None { return err }
+	open_tree(c, true) or_return
+	err: w.Error
 	sync.mutex_unlock(&c.tree.mu)
 	defer {
 		sync.mutex_unlock(&c.tree.writer)
@@ -41,8 +41,7 @@ visit_tree :: proc(c: ^Container, user: rawptr, visit: proc(rawptr, string, w.FS
 		if n.blob != nil {
 			data = n.blob.bytes[:]
 		} else if n.record != nil {
-			data, err = entry_bytes(c, n.record)
-			if err != .None { return err }
+			data = entry_bytes(c, n.record) or_return
 		}
 		err = visit(user, n.path, node_info(n), data)
 		if n.record != nil { release_bytes(n.record.slot) }

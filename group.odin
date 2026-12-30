@@ -102,8 +102,7 @@ await_any :: proc(futures: []Future($T), deadline_ns: i64 = 0) -> (index: int, v
 // in errors[i]. A timeout or cancellation leaves live handles unconsumed for retry.
 await_all :: proc(futures: []Future($T), values: []T, errors: []Error, deadline_ns: i64 = 0) -> Error {
 	if len(futures) == 0 || len(values) != len(futures) || len(errors) != len(futures) { return .Invalid }
-	check, e := group_validate(futures)
-	if e != .None { return e }
+	check := group_validate(futures) or_return
 	// Join sequentially in input order. A non-joined .Deadline is this waiter's
 	// deadline; a joined .Deadline is the child's result and must be retained.
 	if check.first_pending >= 0 {
@@ -128,7 +127,7 @@ await_all :: proc(futures: []Future($T), values: []T, errors: []Error, deadline_
 // handle/admission error. It does not join or consume any future.
 cancel_all :: proc(futures: []Future($T)) -> Error {
 	if len(futures) == 0 { return .Invalid }
-	if _, e := group_validate(futures); e != .None { return e }
+	group_validate(futures) or_return
 	first: Error
 	for f in futures {
 		e := cancel(f)

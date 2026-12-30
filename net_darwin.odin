@@ -95,9 +95,8 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	return 0, .Failed
 }
 
-_net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner)
-	if serr != .None { return {}, serr }
+_net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+	r := _net_scope(owner) or_return
 	sync.lock(&r.mu)
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return {}, .Closed }
 	a: Net_Sockaddr

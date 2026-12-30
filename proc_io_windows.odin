@@ -61,9 +61,8 @@ Pipe_Writer :: struct { handle: win.HANDLE, open: bool }
 
 // pipe_make returns a connected pair of endpoints. Reads never block; writes are
 // polled, so a full pipe yields to the scheduler instead of parking the worker.
-pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
-	server, client, err := named_pipe_pair()
-	if err != .None { return {}, {}, err }
+pipe_make :: proc() -> (reader: Pipe_Reader, writer: Pipe_Writer, err: Error) {
+	server, client := named_pipe_pair() or_return
 	return Pipe_Reader{handle=server, open=true, named=true}, Pipe_Writer{handle=client, open=true}, .None
 }
 
@@ -101,11 +100,11 @@ pipe_writer_close :: proc(w: ^Pipe_Writer) {
 }
 
 // pipe_read returns .EOF once every writer has closed and the buffered bytes are drained.
-pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Error) {
+pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (count: int, err: Error) {
 	if r == nil || !r.open { return 0, .Closed }
 	if len(dst) == 0 { return 0, .None }
 	for {
-		if err := check_cancel(); err != .None { return 0, err }
+		check_cancel() or_return
 		n, step := pipe_try_read(r.handle, dst)
 		switch step {
 		case .Data:   return n, .None
@@ -114,7 +113,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Err
 		case .Empty:
 		}
 		if deadline_expired(deadline_ns) { return 0, .Deadline }
-		if err := sleep(time.Millisecond); err != .None { return 0, err }
+		sleep(time.Millisecond) or_return
 	}
 }
 

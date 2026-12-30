@@ -94,8 +94,7 @@ mount :: proc(c: ^cf.Container, path: string, format: Format, source: w.FS = {},
 	if !ran { return wait_err }
 	if result != .None { return result }
 	if wait_err != .None {
-		cleanup, _, pool_err := w.pool_run_cleanup(.Blocking, cf.unmount, c)
-		if pool_err != .None { return pool_err }
+		cleanup, _ := w.pool_run_cleanup(.Blocking, cf.unmount, c) or_return
 		if cleanup != .None { return cleanup }
 	}
 	return wait_err

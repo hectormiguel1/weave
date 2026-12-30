@@ -35,10 +35,10 @@ write_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dea
 }
 
 @(private)
-file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64, write: bool, concurrent := false) -> (int, Error) {
+file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64, write: bool, concurrent := false) -> (done: int, err: Error) {
 	if len(results) < len(ranges) { return 0, .Invalid }
 	if len(ranges) == 0 { return 0, .None }
-	if err := file_begin_op(f); err != .None { return 0, err }
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 	deadline := call_deadline(deadline_ns)
 	job := File_Ranges_Job{f.handle, ranges, results, deadline, write, tls_runtime, tls_task}
@@ -55,8 +55,8 @@ file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadlin
 		}
 	}
 	pool_job :: proc(j: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(j, nil) }
-	res, ran, err := pool_run(.Blocking, pool_job, job, true, deadline)
-	if !ran { return 0, err }
+	res, ran, pool_err := pool_run(.Blocking, pool_job, job, true, deadline)
+	if !ran { return 0, pool_err }
 	if res.err != .None { return res.completed, res.err }
 	return res.completed, err
 }

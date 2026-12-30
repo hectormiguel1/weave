@@ -34,8 +34,8 @@ Catalog :: struct {
 
 // This synchronous operation can map files and decode the parent member.
 // For children, path is the parent's logical member name.
-catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry, options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil) -> (^Container, w.Error) {
-	if e := catalog_write(t); e != .None { return nil, e }
+catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry, options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil) -> (container: ^Container, err: w.Error) {
+	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	context.allocator = runtime.heap_allocator()
 	parent_index := -1
@@ -51,7 +51,7 @@ catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry,
 	opts.budget = &t.budget
 	c, alloc_err := new(Container)
 	if alloc_err != nil { return nil, .Out_Of_Memory }
-	err := mount_over(c, parent, path, entries, opts)
+	err = mount_over(c, parent, path, entries, opts)
 	if err != .None { free(c); return nil, err }
 	if _, e := append(&t.sources, Source{c = c, layer = layer, priority = priority}); e != nil {
 		_ = unmount(c)
@@ -88,8 +88,7 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 	if t == nil { return .Invalid }
 	context.allocator = runtime.heap_allocator()
 	// Copy before taking the exclusive catalog reservation.
-	b, err := prepare_blob(nil, {}, len(bytes), 0, bytes, false)
-	if err != .None { return err }
+	b := prepare_blob(nil, {}, len(bytes), 0, bytes, false) or_return
 	published := false
 	defer if !published { drop_blob(b) }
 	catalog_write(t) or_return
@@ -132,12 +131,12 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 }
 
 catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
-	if e := catalog_write(t); e != .None { return e }
+	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	i := edit_index(t, path)
 	if i < 0 { return .Invalid }
 	c := t.sources[i].c
-	if e := unmount(c); e != .None { return e }
+	unmount(c) or_return
 	free(c, runtime.heap_allocator())
 	ordered_remove(&t.sources, i)
 	return .None
@@ -192,10 +191,9 @@ resolve_source :: proc(t: ^Catalog, path: string, wait: bool) -> (c: ^Container,
 
 @(private) Catalog_Request :: struct { t: ^Catalog, path: string, offset, size: i64 }
 
-@(private) catalog_borrow :: proc(q: Catalog_Request, wait: bool) -> (View, w.Error) {
+@(private) catalog_borrow :: proc(q: Catalog_Request, wait: bool) -> (view: View, err: w.Error) {
 	if q.offset < 0 || q.size < -1 { return {}, .Invalid }
-	c, r, blob, e := resolve_source(q.t, q.path, wait)
-	if e != .None { return {}, e }
+	c, r, blob := resolve_source(q.t, q.path, wait) or_return
 	return borrow_selected({c, q.path, q.offset, q.size}, r, blob, wait)
 }
 
@@ -222,7 +220,7 @@ catalog_filesystem :: proc(t: ^Catalog) -> w.FS {
 // Quiesce direct users of borrowed container pointers before teardown.
 // Outstanding leases and rings return Busy before any source is retired.
 catalog_destroy :: proc(t: ^Catalog) -> w.Error {
-	if e := catalog_write(t); e != .None { return e }
+	catalog_write(t) or_return
 	for src in t.sources {
 		if sync.atomic_load(&src.c.refs) != 1+src.children {
 			sync.atomic_store(&t.access, 0)
