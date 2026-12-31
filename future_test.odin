@@ -58,18 +58,40 @@ fut_dispatcher_callback :: proc(value: int, err: Error) {
 }
 
 fut_sleep_value :: proc() -> (int, Error) {
-	if err := sleep(30 * time.Millisecond); err != .None { return 0, err }
+	if err := sleep(5 * time.Millisecond); err != .None { return 0, err }
 	return 42, .None
 }
 
+fut_wait_stage :: proc(want: int) -> bool {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
+		if sync.atomic_load(&future_stage) == want { return true }
+		yield()
+	}
+	return sync.atomic_load(&future_stage) == want
+}
+
+fut_wait_ready :: proc(f: Future($T)) -> bool {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
+		if f->is_ready() { return true }
+		yield()
+	}
+	return f->is_ready()
+}
+
 // Blocks for longer than the test may take. Cancellation must wake it.
-fut_block_sleep :: proc() -> (int, Error) { return 0, sleep(5 * time.Second) }
+fut_block_sleep :: proc() -> (int, Error) { return 0, sleep(100 * time.Millisecond) }
 
 // Signals that it started, then polls until the root releases it. It ignores
 // cancellation so the noninterruptible await has to drain it.
 fut_poll_gate :: proc() -> (int, Error) {
 	sync.atomic_store(&future_stage, 1)
-	for sync.atomic_load(&future_stage) != 2 { yield() }
+	deadline := deadline_after(100 * time.Millisecond)
+	for sync.atomic_load(&future_stage) != 2 {
+		if deadline_expired(deadline) { return 0, .Deadline }
+		yield()
+	}
 	return 40, .None
 }
 
@@ -273,7 +295,7 @@ app_timed_wait :: proc() -> Error {
 	v, e := await_until(f, deadline_after(time.Millisecond))
 	check(v == 0 && e == .Deadline) or_return
 	// The timed-out wait left the handle unconsumed, so a longer wait succeeds.
-	v2, e2 := await_until(f, deadline_after(5 * time.Second))
+	v2, e2 := await_until(f, deadline_after(100 * time.Millisecond))
 	check(v2 == 42 && e2 == .None) or_return
 	_, e3 := await(f)
 	check(e3 == .Invalid_Future) or_return
@@ -283,7 +305,7 @@ app_timed_wait :: proc() -> Error {
 // A completed child whose own error is .Deadline is a result, not a timeout.
 app_deadline_payload :: proc() -> Error {
 	f := async(fut_deadline_payload)
-	v, e := await_until(f, deadline_after(5 * time.Second))
+	v, e := await_until(f, deadline_after(100 * time.Millisecond))
 	check(v == 0 && e == .Deadline) or_return
 	return .None
 }
@@ -293,9 +315,9 @@ app_deadline_payload :: proc() -> Error {
 app_cancelled_waiter :: proc() -> Error {
 	sync.atomic_store(&future_stage, 0)
 	f := async(fut_poll_gate)
-	for sync.atomic_load(&future_stage) != 1 { yield() }
+	if !fut_wait_stage(1) { _ = cancel_and_join(f); return .Deadline }
 	check(task_cancel(current_task()) == .None) or_return
-	_, te, completed := await_until_outcome(f, deadline_after(5 * time.Second))
+	_, te, completed := await_until_outcome(f, deadline_after(100 * time.Millisecond))
 	check(te == .Cancelled && !completed) or_return
 	sync.atomic_store(&future_stage, 2)
 	x, e := await(f)
@@ -349,18 +371,18 @@ app_future_methods :: proc() -> Error {
 app_future_outcome :: proc() -> Error {
 	// A child error named Deadline is consumed as a child result.
 	f := async(fut_deadline_payload)
-	v, err, completed := f->await_until_outcome(deadline_after(5 * time.Second))
+	v, err, completed := f->await_until_outcome(deadline_after(100 * time.Millisecond))
 	check(v == 0 && err == .Deadline && completed) or_return
 	// An immediate timed-out waiter returns completed=false and leaves the handle.
 	g := async(fut_sleep_value)
 	_, timeout_err := g->await_timeout(0)
 	did_finish := timeout_err == .None
 	check(timeout_err == .Deadline && !did_finish && !g->is_ready()) or_return
-	v2, err2, done2 := g->await_until_outcome(deadline_after(5 * time.Second))
+	v2, err2, done2 := g->await_until_outcome(deadline_after(100 * time.Millisecond))
 	check(v2 == 42 && err2 == .None && done2) or_return
 	h := async(fut_until_cancel)
 	check(h->cancel() == .None) or_return
-	_, child_cancel_err, child_cancelled := h->await_until_outcome(deadline_after(5 * time.Second))
+	_, child_cancel_err, child_cancelled := h->await_until_outcome(deadline_after(100 * time.Millisecond))
 	check(child_cancel_err == .Cancelled && child_cancelled) or_return
 	return .None
 }
@@ -405,18 +427,18 @@ app_nil_future :: proc() -> Error {
 app_future_status_transitions :: proc() -> Error {
 	sync.atomic_store(&future_stage, 0)
 	f := async(fut_poll_gate)
-	for sync.atomic_load(&future_stage) != 1 { yield() }
+	if !fut_wait_stage(1) { _ = cancel_and_join(f); return .Deadline }
 	check(f->status() == .Pending && !f->is_ready()) or_return
 	check(f->cancel() == .None && f->is_cancelled()) or_return
 	sync.atomic_store(&future_stage, 2)
-	for !f->is_ready() { yield() }
+	if !fut_wait_ready(f) { _, _ = await(f); return .Deadline }
 	check(f->status() == .Ready) or_return
 	x, e := f->await()
 	check(x == 40 && e == .None && f->status() == .Stale) or_return
 
 	g := async(fut_until_cancel)
 	check(g->cancel() == .None) or_return
-	for !g->is_ready() { yield() }
+	if !fut_wait_ready(g) { _, _ = await(g); return .Deadline }
 	check(g->status() == .Cancelled && g->is_cancelled()) or_return
 	_, ge := g->await()
 	check(ge == .Cancelled) or_return
@@ -616,4 +638,25 @@ app_blocked_sibling_reversed :: proc() -> Error {
 @(test)
 test_future_blocked_sibling_reversed :: proc(t: ^testing.T) {
 	run_blocked_sibling_test(t, app_blocked_sibling_reversed)
+}
+
+@(test)
+test_future_finish_completed_child_in_blocking_region :: proc(t: ^testing.T) {
+	app := proc() -> Error {
+		child := async(fut_value0)
+		for _ in 0..<1000 {
+			if child->is_ready() { break }
+			yield()
+		}
+		if !child->is_ready() { return .Deadline }
+
+		if enter_blocking() != .None { return .Invalid }
+		finish_err := finish(child.token)
+		leave_blocking()
+		if finish_err != .Invalid { return .Invalid }
+
+		value, child_err := await(child)
+		return .None if value == 40 && child_err == .None else .Invalid
+	}
+	run_future_test(t, app, Options{workers = 1, spare_workers = 1, max_tasks = 64})
 }
