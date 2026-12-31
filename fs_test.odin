@@ -59,7 +59,7 @@ fs_slow_load :: proc(data: rawptr, path: string, allocator: runtime.Allocator) -
 	p := (^Fs_Probe)(data)
 	_ = sync.atomic_add(&p.loads, 1)
 	sync.atomic_store(&p.started, 1)
-	for i := 0; i < 5000 && sync.atomic_load(&p.release) == 0; i += 1 {
+	for i := 0; i < 100 && sync.atomic_load(&p.release) == 0; i += 1 {
 		time.sleep(time.Millisecond)
 	}
 	return fs_make_text("partial", allocator)
@@ -86,7 +86,8 @@ fs_read_at_partial :: proc(data: rawptr, path: string, dst: []byte, offset: i64)
 
 @(private)
 fs_wait_ready :: proc(f: Future([]byte)) -> bool {
-	for _ in 0..<5000 {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
 		if is_ready(f) {
 			return true
 		}
@@ -112,6 +113,12 @@ test_fs_native_fallback :: proc(t: ^testing.T) {
 
 @(private)
 fs_native_body :: proc(dir: string) -> Error {
+	empty_path := fmt.tprintf("%s/empty.bin", dir)
+	if werr := os.write_entire_file(empty_path, []byte{}); werr != nil do return fail("write empty fixture", .IO)
+	empty, empty_err := read_file(empty_path)
+	defer delete(empty)
+	if empty_err != .None || len(empty) != 0 { return fail("native empty read", empty_err) }
+
 	path := fmt.tprintf("%s/native.bin", dir)
 	payload := make([]byte, 100 * 1024 + 3)
 	defer delete(payload)
@@ -287,8 +294,8 @@ fs_queued_deadline_app :: proc() -> Error {
 		_, _ = await(slow)
 		return fail("slow callback never started")
 	}
-	queued := async_read_file("virtual.txt", FS{data = &p, load = fs_ok_load}, deadline_after(10 * time.Millisecond))
-	if err := sleep(50 * time.Millisecond); err != .None {
+	queued := async_read_file("virtual.txt", FS{data = &p, load = fs_ok_load}, deadline_after(2 * time.Millisecond))
+	if err := sleep(5 * time.Millisecond); err != .None {
 		_, _ = await(slow)
 		return err
 	}
