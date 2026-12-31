@@ -565,3 +565,24 @@ dl_cycle_break_app :: proc() -> Error {
 deadline_breaks_mutual_wait_cycle :: proc(t: ^testing.T) {
 	testing.expect_value(t, run(dl_cycle_break_app, Options{workers = 2, max_tasks = 16}), Error.None)
 }
+
+@(test)
+channel_deadline_matrix :: proc(t: ^testing.T) {
+	cases := []proc() -> Error{
+		dl_timeout_recv_app,
+		dl_timeout_send_app,
+		dl_past_deadline_app,
+		dl_zero_is_no_timeout_app,
+		dl_arrives_before_deadline_app,
+		dl_select_timeout_app,
+		dl_select_ready_at_expiry_app,
+		dl_repeated_timeouts_app,
+		dl_stream_no_loss_app,
+		dl_close_wins_app,
+		dl_send_closed_deadline_app,
+		dl_cancel_app,
+	}
+	for app in cases {
+		testing.expect_value(t, run(app, Options{workers = 2, max_tasks = 32}), Error.None)
+	}
+}
