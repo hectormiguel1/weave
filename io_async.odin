@@ -11,8 +11,13 @@ import "core:os"
 
 // The caller owns the opened handle even if it later discards the future.
 // Use a zero File and check for a live handle after joining.
-async_open_file_into :: proc(f: ^File, path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File, deadline_ns: i64 = 0) -> Future(Unit) {
-	return async(proc(a: struct{f: ^File, path: string, flags: os.File_Flags, perm: os.Permissions, deadline: i64}) -> (Unit, Error) {
+async_open_file_into :: proc(
+	f: ^File, path: string, flags: os.File_Flags = {.Read},
+	perm: os.Permissions = os.Permissions_Default_File, deadline_ns: i64 = 0,
+) -> Future(Unit) {
+	return async(proc(a: struct {
+		f: ^File, path: string, flags: os.File_Flags, perm: os.Permissions, deadline: i64,
+	}) -> (Unit, Error) {
 		if a.f == nil { return {}, .Invalid }
 		if _, ok := intrinsics.atomic_compare_exchange_strong(&a.f.busy, 0, 1); !ok { return {}, .Busy }
 		defer file_end_op(a.f)
@@ -40,7 +45,9 @@ async_file_sync :: proc(f: ^File, deadline_ns: i64 = 0) -> Future(Unit) {
 }
 
 @(private)
-async_positional :: proc($fn: proc(^File, []byte, i64, i64) -> Transfer, f: ^File, buf: []byte, off, d: i64) -> Future(int) {
+async_positional :: proc(
+	$fn: proc(^File, []byte, i64, i64) -> Transfer, f: ^File, buf: []byte, off, d: i64,
+) -> Future(int) {
 	return async(proc(a: struct { f: ^File, buf: []byte, off, d: i64 }) -> (int, Error) {
 		t := fn(a.f, a.buf, a.off, a.d)
 		return t.n, t.err
@@ -65,7 +72,9 @@ async_read_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer
 	}, {f, ranges, results, deadline_ns})
 }
 
-async_write_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0) -> Future(int) {
+async_write_ranges_at :: proc(
+	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0,
+) -> Future(int) {
 	return async(proc(a: struct{f: ^File, ranges: []File_Range, results: []Transfer, deadline: i64}) -> (int, Error) {
 		return write_ranges_at(a.f, a.ranges, a.results, a.deadline)
 	}, {f, ranges, results, deadline_ns})
@@ -88,7 +97,9 @@ async_read_file_at :: proc(path: string, dst: []byte, offset: i64, fs: FS = {}, 
 	return read_files_at(a.requests,a.results,a.fs,deadline)
 }
 
-async_read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0) -> Future(int) {
+async_read_files_at :: proc(
+	requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0,
+) -> Future(int) {
 	j := Batch_Read_Job{requests=requests,results=results,fs=fs,deadline_ns=deadline_ns}
 	return direct_async(int, j, deadline_ns,
 	proc(a: Batch_Read_Job, rt: ^Runtime, slot: u32, d: i64)->(int,Error) {
@@ -96,7 +107,7 @@ async_read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS 
 		if !fs_is_native(a.fs) && a.fs.read_at==nil {return 0,.Unsupported}
 		job := a
 		job.rt, job.slot, job.deadline_ns = rt,slot,d
-		r := batch_read_pool_job(job)
+		r := batch_read(job, false)
 		return r.completed,r.err
 	}, batch_fallback, use_pool = !fs_is_native(fs) || !whole_file_ring_enabled())
 }
@@ -165,7 +176,9 @@ async_pipe_write :: proc(w: ^Pipe_Writer, src: []byte, deadline_ns: i64 = 0) -> 
 }
 
 // Supply an exclusive, empty output. Delete both dynamic arrays after joining.
-async_process_into :: proc(out: ^Process_Result, argv: []string, deadline_ns: i64 = 0, output_limit: int = 8*1024*1024) -> Future(Unit) {
+async_process_into :: proc(
+	out: ^Process_Result, argv: []string, deadline_ns: i64 = 0, output_limit: int = 8*1024*1024,
+) -> Future(Unit) {
 	return async(proc(a: struct{out: ^Process_Result, argv: []string, deadline: i64, limit: int}) -> (Unit, Error) {
 		if a.out == nil || cap(a.out.stdout) != 0 || cap(a.out.stderr) != 0 { return {}, .Invalid }
 		result, err := process_run(a.argv, a.deadline, a.limit, runtime.heap_allocator())

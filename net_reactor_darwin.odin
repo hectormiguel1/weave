@@ -50,7 +50,8 @@ Net_Entry :: struct {
 	r.kqfd = kqfd
 	wake := [1]kq.KEvent{{ident = NET_KQUEUE_WAKE_IDENT, filter = .User, flags = {.Add, .Clear}}}
 	if _, werr := kq.kevent(kqfd, wake[:], nil, nil); werr != .NONE {
-		_ = posix.close(kqfd); return .IO
+		_ = posix.close(kqfd)
+		return .IO
 	}
 	return .None
 }
@@ -162,14 +163,18 @@ Net_Entry :: struct {
 		if errno == .EINTR { continue }
 		if errno != .NONE { _net_die(r); return }
 		if n == 0 {
-			sync.lock(&r.mu); stop := r.stopping; sync.unlock(&r.mu)
+			sync.lock(&r.mu)
+			stop := r.stopping
+			sync.unlock(&r.mu)
 			if stop { return }
 			continue
 		}
 		for i in 0..<int(n) {
 			ev := events[i]
 			if ev.filter == .User {
-				sync.lock(&r.mu); stop := r.stopping; sync.unlock(&r.mu)
+				sync.lock(&r.mu)
+				stop := r.stopping
+				sync.unlock(&r.mu)
 				if stop { return }
 				continue
 			}

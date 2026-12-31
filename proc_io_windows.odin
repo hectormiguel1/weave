@@ -52,7 +52,8 @@ Pipe_Writer :: struct { handle: win.HANDLE, open: bool }
 	}
 	// The client already connected, so this returns at once with ERROR_PIPE_CONNECTED.
 	if !win.ConnectNamedPipe(server, nil) && win.GetLastError() != win.ERROR_PIPE_CONNECTED {
-		_ = win.CloseHandle(client); _ = win.CloseHandle(server)
+		_ = win.CloseHandle(client)
+		_ = win.CloseHandle(server)
 		return nil, nil, .IO
 	}
 	return server, client, .None
@@ -60,9 +61,8 @@ Pipe_Writer :: struct { handle: win.HANDLE, open: bool }
 
 // pipe_make returns a connected pair of endpoints. Reads never block; writes are
 // polled, so a full pipe yields to the scheduler instead of parking the worker.
-pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
-	server, client, err := named_pipe_pair()
-	if err != .None { return {}, {}, err }
+pipe_make :: proc() -> (reader: Pipe_Reader, writer: Pipe_Writer, err: Error) {
+	server, client := named_pipe_pair() or_return
 	return Pipe_Reader{handle=server, open=true, named=true}, Pipe_Writer{handle=client, open=true}, .None
 }
 
@@ -100,11 +100,11 @@ pipe_writer_close :: proc(w: ^Pipe_Writer) {
 }
 
 // pipe_read returns .EOF once every writer has closed and the buffered bytes are drained.
-pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Error) {
+pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (count: int, err: Error) {
 	if r == nil || !r.open { return 0, .Closed }
 	if len(dst) == 0 { return 0, .None }
 	for {
-		if err := check_cancel(); err != .None { return 0, err }
+		check_cancel() or_return
 		n, step := pipe_try_read(r.handle, dst)
 		switch step {
 		case .Data:   return n, .None
@@ -113,7 +113,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Err
 		case .Empty:
 		}
 		if deadline_expired(deadline_ns) { return 0, .Deadline }
-		if err := sleep(time.Millisecond); err != .None { return 0, err }
+		sleep(time.Millisecond) or_return
 	}
 }
 
@@ -194,7 +194,8 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 	read, write: win.HANDLE
 	if !win.CreatePipe(&read, &write, &sa, PIPE_BUFFER_BYTES) { return {}, {}, .IO }
 	if !win.SetHandleInformation(read, win.HANDLE_FLAG_INHERIT, 0) {
-		_ = win.CloseHandle(read); _ = win.CloseHandle(write)
+		_ = win.CloseHandle(read)
+		_ = win.CloseHandle(write)
 		return {}, {}, .IO
 	}
 	return Pipe_Reader{handle=read, open=true}, Pipe_Writer{write, true}, .None
@@ -210,7 +211,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 		append_windows_arg(&b, arg)
 	}
 	wide := win.utf8_to_utf16(string(b[:]), context.temp_allocator)
-	out := make([]u16, len(wide)+1, allocator)
+	out, ae := make([]u16, len(wide)+1, allocator)
+	if ae != nil { return nil, .Out_Of_Memory }
 	copy(out, wide)
 	out[len(wide)] = 0
 	return out, .None
@@ -264,7 +266,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 	attr := rawptr(&attr_store[0])
 	if !win.InitializeProcThreadAttributeList(attr, 1, 0, &attr_bytes) { return {err=.IO} }
 	defer win.DeleteProcThreadAttributeList(attr)
-	if !win.UpdateProcThreadAttribute(attr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles[0], size_of(handles), nil, nil) {
+	if !win.UpdateProcThreadAttribute(attr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles[0],
+	   size_of(handles), nil, nil) {
 		return {err=.IO}
 	}
 	si: win.STARTUPINFOEXW
@@ -276,7 +279,8 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 	si.lpAttributeList = attr
 	pi: win.PROCESS_INFORMATION
 	flags: win.DWORD = win.EXTENDED_STARTUPINFO_PRESENT | win.CREATE_NO_WINDOW
-	if !win.CreateProcessW(nil, cast(win.LPCWSTR)raw_data(a.cmdline), nil, nil, true, flags, nil, nil, &si.StartupInfo, &pi) {
+	if !win.CreateProcessW(nil, cast(win.LPCWSTR)raw_data(a.cmdline), nil, nil, true, flags, nil, nil,
+	   &si.StartupInfo, &pi) {
 		return {err=.IO}
 	}
 	_ = win.CloseHandle(pi.hThread)
@@ -317,7 +321,8 @@ capture_start :: proc(argv: []string, out_w, err_w: ^Pipe_Writer, deadline: i64)
 	cmdline := windows_command_line(argv, context.allocator) or_return
 	defer delete(cmdline)
 	sa := win.SECURITY_ATTRIBUTES{nLength=size_of(win.SECURITY_ATTRIBUTES), bInheritHandle=true}
-	nul := win.CreateFileW(win.utf8_to_wstring("NUL"), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+	nul := win.CreateFileW(win.utf8_to_wstring("NUL"), win.GENERIC_READ,
+		win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 	if nul == win.INVALID_HANDLE_VALUE { return {}, .IO }
 	defer win.CloseHandle(nul)
 	args := Spawn_Args{cmdline, {nul, out_w.handle, err_w.handle}}

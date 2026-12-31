@@ -58,7 +58,8 @@ Options :: struct {
 			continue
 		}
 		if fi.size < 0 || fi.size > remaining { return .Capacity }
-		if fi.size > 0 && fi.compressed_size >= 0 && (fi.size-1)/i64(limit.max_ratio) >= fi.compressed_size { return .Capacity }
+		if fi.size > 0 && fi.compressed_size >= 0 &&
+		   (fi.size-1)/i64(limit.max_ratio) >= fi.compressed_size { return .Capacity }
 		remaining -= fi.size
 		if slash := strings.last_index_byte(fi.path, '/'); slash > 0 {
 			fs.ops.change(fs.data, {op = .Mkdir_All, path = fi.path[:slash]}).err or_return
@@ -81,7 +82,10 @@ Options :: struct {
 	return cf.mount_populated(job.c, &local, populate)
 }
 
-mount :: proc(c: ^cf.Container, path: string, format: Format, source: w.FS = {}, options: Options = {}, deadline_ns: i64 = 0) -> w.Error {
+mount :: proc(
+	c: ^cf.Container, path: string, format: Format,
+	source: w.FS = {}, options: Options = {}, deadline_ns: i64 = 0,
+) -> w.Error {
 	opts := options
 	if format > .Zip || c == nil || opts.max_bytes < 0 || opts.max_entries < 0 || opts.max_ratio < 0 { return .Invalid }
 	if opts.max_bytes == 0 { opts.max_bytes = 256<<20 }
@@ -94,15 +98,20 @@ mount :: proc(c: ^cf.Container, path: string, format: Format, source: w.FS = {},
 	if !ran { return wait_err }
 	if result != .None { return result }
 	if wait_err != .None {
-		cleanup, _, pool_err := w.pool_run_cleanup(.Blocking, cf.unmount, c)
-		if pool_err != .None { return pool_err }
+		cleanup, _ := w.pool_run_cleanup(.Blocking, cf.unmount, c) or_return
 		if cleanup != .None { return cleanup }
 	}
 	return wait_err
 }
 
-async_mount :: proc(c: ^cf.Container, path: string, format: Format, source: w.FS = {}, options: Options = {}, deadline_ns: i64 = 0) -> w.Future(w.Unit) {
-	return w.async(proc(a: struct{c: ^cf.Container, path: string, format: Format, source: w.FS, options: Options, deadline: i64}) -> (w.Unit, w.Error) {
+async_mount :: proc(
+	c: ^cf.Container, path: string, format: Format,
+	source: w.FS = {}, options: Options = {}, deadline_ns: i64 = 0,
+) -> w.Future(w.Unit) {
+	return w.async(proc(a: struct {
+		c: ^cf.Container, path: string, format: Format,
+		source: w.FS, options: Options, deadline: i64,
+	}) -> (w.Unit, w.Error) {
 		return {}, mount(a.c, a.path, a.format, a.source, a.options, a.deadline)
 	}, {c, path, format, source, options, deadline_ns})
 }
@@ -110,7 +119,9 @@ async_mount :: proc(c: ^cf.Container, path: string, format: Format, source: w.FS
 @(private) Output :: struct { data: [dynamic]byte, err: w.Error }
 
 @(private)
-sink :: proc(p: rawptr, mode: io.Stream_Mode, data: []byte, offset: i64, whence: io.Seek_From) -> (n: i64, err: io.Error) {
+sink :: proc(
+	p: rawptr, mode: io.Stream_Mode, data: []byte, offset: i64, whence: io.Seek_From,
+) -> (n: i64, err: io.Error) {
 	o := (^Output)(p)
 	#partial switch mode {
 	case .Query: return io.query_utility({.Write, .Flush, .Query})
@@ -169,8 +180,14 @@ save :: proc(c: ^cf.Container, path: string, format: Format, destination: w.FS =
 	return .None
 }
 
-async_save :: proc(c: ^cf.Container, path: string, format: Format, destination: w.FS = {}, deadline_ns: i64 = 0) -> w.Future(w.Unit) {
-	return w.async(proc(a: struct{c: ^cf.Container, path: string, format: Format, dest: w.FS, deadline: i64}) -> (w.Unit, w.Error) {
+async_save :: proc(
+	c: ^cf.Container, path: string, format: Format,
+	destination: w.FS = {}, deadline_ns: i64 = 0,
+) -> w.Future(w.Unit) {
+	return w.async(proc(a: struct {
+		c: ^cf.Container, path: string, format: Format,
+		dest: w.FS, deadline: i64,
+	}) -> (w.Unit, w.Error) {
 		return {}, save(a.c, a.path, a.format, a.dest, a.deadline)
 	}, {c, path, format, destination, deadline_ns})
 }

@@ -140,10 +140,10 @@ member :: proc(c: ^Container, path: string, wait: bool) -> (^Record, ^Edit_Blob,
 
 tree_ops := w.FS_Ops{open = tree_open, borrow = tree_lease, stat = tree_stat, list = tree_list, change = tree_change}
 
-open_tree :: proc(p: rawptr, writing := false) -> (^Container, w.Error) {
+open_tree :: proc(p: rawptr, writing := false) -> (container: ^Container, err: w.Error) {
 	c := (^Container)(p)
 	if c == nil { return nil, .Invalid }
-	if err := pin(c); err != .None { return nil, err }
+	pin(c) or_return
 	if writing { sync.mutex_lock(&c.tree.writer) }
 	sync.mutex_lock(&c.tree.mu)
 	if err := tree_init(c); err != .None { close_tree(c, writing); return nil, err }
@@ -156,9 +156,8 @@ close_tree :: proc(c: ^Container, writing := false) {
 	unpin(c)
 }
 
-tree_stat :: proc(p: rawptr, path: string) -> (w.FS_Info, w.Error) {
-	c, err := open_tree(p)
-	if err != .None { return {}, err }
+tree_stat :: proc(p: rawptr, path: string) -> (info: w.FS_Info, err: w.Error) {
+	c := open_tree(p) or_return
 	defer close_tree(c)
 	if path == "." || path == "/" || path == "" { return {kind = .Directory}, .None }
 	i, ok := lookup(&c.tree, path, c.paths)
@@ -166,9 +165,8 @@ tree_stat :: proc(p: rawptr, path: string) -> (w.FS_Info, w.Error) {
 	return node_info(c.tree.nodes[i]), .None
 }
 
-tree_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> ([]w.Dir_Entry, w.Error) {
-	c, err := open_tree(p)
-	if err != .None { return {}, err }
+tree_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> (entries: []w.Dir_Entry, err: w.Error) {
+	c := open_tree(p) or_return
 	defer close_tree(c)
 	dir := ""
 	if path != "." && path != "/" && path != "" {

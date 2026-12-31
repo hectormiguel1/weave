@@ -20,41 +20,27 @@ Read_Range :: struct { path: string, dst: []byte, offset: i64 }
 
 @(private) Batch_Read_Outcome :: struct { completed: int, err: Error }
 
-// read_files_at performs a batch of positional reads in request order and stores request i's result in
-// results[i]. It returns how many requests were processed, and an aggregate error for the batch.
+// read_files_at runs a batch of positional reads in request order, storing request i's result in
+// results[i], and returns the processed count with an aggregate error.
 //
-// Result semantics:
-//   - completed is the length of the processed prefix. Those requests were each invoked, or refused as
-//     invalid, and their results are written. Requests at index >= completed are not touched. The results
-//     slice is written only in that prefix.
-//   - An errored request still counts toward completed. Its error is in results[i].err, and its progress
-//     is in results[i].n. The aggregate err never reports a per-request failure.
-//   - The aggregate err describes only dispatch and timing: .Invalid (bad arguments), .Unsupported (partial FS),
-//     .No_Scope (called outside a task, with work to do), .Cancelled, .Deadline, or a pool error such as
-//     .Closed or .Capacity. It is .None when every request was processed.
-//   - A request whose offset is negative gets .Invalid in its result, and it is never dispatched. Every other
-//     request, including one with an empty path, goes to the backend in order, which owns its own errors.
+// completed is the processed-prefix length: only results[:completed] is written, each invoked or
+// refused as invalid. An errored request still counts; its error and progress sit in results[i],
+// never in the aggregate err. The aggregate covers only dispatch and timing: .Invalid, .Unsupported,
+// .No_Scope (outside a task with work to do), .Cancelled, .Deadline, or a pool error; .None means all
+// ran. A negative offset yields .Invalid without dispatch; every other request, empty path included,
+// runs in order under backend-owned errors. An empty batch returns (0, .None) with no pool trip.
 //
-// Dispatch and cancellation:
-//   - A zero-length request list does nothing and returns (0, .None). It takes no pool trip.
-//   - Custom callbacks (fs.read_at != nil): the whole batch runs in one pool trip on a blocking worker.
-//     Requests run in order on that worker. Before each request the worker checks the caller's current
-//     cancel flag, the caller's current effective deadline (its own or the one it inherited), and the explicit
-//     deadline_ns. A cancel or deadline is seen only between callbacks. A callback that has started is
-//     never interrupted, so a cancel or deadline that arrives during a call takes effect after that call
-//     returns. A batch that is still queued when its deadline passes is skipped as a whole, and completed is 0.
-//   - Native reads use one pool trip for the batch, with an independent open and close per path.
-//     With io_uring enabled, retain the staged path to submit eligible reads to the ring.
-//     Interruptions during a native request keep its progress and stop the batch.
-//   - A FS with any field set but read_at nil is rejected with .Unsupported before anything runs. A missing
-//     read_at never falls back to the host.
+// One pool trip serves the batch. Custom callbacks run in order on one blocking worker, which checks
+// the caller's cancel flag and effective deadline (own or inherited) between callbacks only: a started
+// callback runs to completion, and an already-expired queued batch skips whole with completed 0.
+// Native reads open and close per path (ring-staged when io_uring is on), keeping progress and
+// stopping the batch on interruption. Fields set with read_at nil is .Unsupported; never host fallback.
 //
-// Rules for custom callbacks: a callback runs on a blocking pool worker with no task context. It must not
-// call any weave blocking, file, or pool operation, because that would nest a pool trip inside the worker
-// and can deadlock. It must not wait on another task. It is a plain synchronous function.
-//
-// deadline_ns is an absolute deadline on the deadline_now_ns clock. 0 means none.
-read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0) -> (completed: int, err: Error) {
+// A callback runs on a blocking worker with no task context: no weave blocking/file/pool calls and no
+// waiting on tasks, or it can deadlock. deadline_ns is absolute on deadline_now_ns; 0 is none.
+read_files_at :: proc(
+	requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0,
+) -> (completed: int, err: Error) {
 	if len(results) < len(requests) { return 0, .Invalid }
 	native := fs_is_native(fs)
 	if !native && fs.read_at == nil { return 0, .Unsupported }
@@ -65,12 +51,9 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 		out := batch_read(job, true)
 		return out.completed, out.err
 	}
-	out, _, gate := pool_run(.Blocking, batch_read_pool_job, job, true, deadline_ns, true)
+	pool_job :: proc(j: Batch_Read_Job) -> Batch_Read_Outcome { return batch_read(j, false) }
+	out, _, gate := pool_run(.Blocking, pool_job, job, true, deadline_ns, true)
 	return out.completed, out.err != .None ? out.err : gate
-}
-
-@(private) batch_read_pool_job :: proc(job: Batch_Read_Job) -> Batch_Read_Outcome {
-	return batch_read(job, false)
 }
 
 // Only native interruptions stop a batch. A provider owns its per-request
@@ -78,7 +61,7 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 @(private) batch_read :: proc(job: Batch_Read_Job, $ring: bool) -> Batch_Read_Outcome {
 	native := fs_is_native(job.fs)
 	for req, i in job.requests {
-		if stop := batch_read_worker_stop(job); stop != .None { return {i, stop} }
+		if stop := io_worker_stop(job.rt, job.slot, job.deadline_ns); stop != .None { return {i, stop} }
 		t: Transfer
 		if req.offset < 0 {
 			t.err = .Invalid
@@ -95,20 +78,16 @@ read_files_at :: proc(requests: []Read_Range, results: []Transfer, fs: FS = {}, 
 	return {len(job.requests), .None}
 }
 
-@(private) batch_read_worker_stop :: proc(job: Batch_Read_Job) -> Error {
-	return io_worker_stop(job.rt, job.slot, job.deadline_ns)
-}
-
 // Resolve each path independently so a change of file between reads remains
 // visible. Keep the handle on this worker, including on EOF and cancellation.
 @(private) batch_read_native :: proc(job: Batch_Read_Job, req: Read_Range) -> (t: Transfer) {
 	opened := open_job({path = req.path, flags = {.Read}, perm = os.Permissions_Default_File})
 	if opened.value == nil { return {err = opened.err} }
 	t.err = opened.err
-	if t.err == .None { t.err = batch_read_worker_stop(job) }
+	if t.err == .None { t.err = io_worker_stop(job.rt, job.slot, job.deadline_ns) }
 	if t.err == .None && len(req.dst) > 0 {
 		t = transfer_job({handle = opened.value, p = req.dst, offset = req.offset, positional = true})
-		if t.err == .None { t.err = batch_read_worker_stop(job) }
+		if t.err == .None { t.err = io_worker_stop(job.rt, job.slot, job.deadline_ns) }
 	}
 	cerr := close_job(opened.value)
 	if t.err == .None { t.err = cerr }

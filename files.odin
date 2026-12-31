@@ -43,7 +43,9 @@ On error the File is closed and the result is the zero File. A cancellation that
 while the open runs also yields .Cancelled and the zero File: the descriptor is released
 before returning, so nothing leaks.
 */
-open_file :: proc(path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file :: proc(
+	path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	return open_file_until(path, 0, flags, perm)
 }
 
@@ -53,12 +55,16 @@ before the open runs. A deadline that passes while the open is queued skips it. 
 always completes: when it succeeds after the deadline, the descriptor is closed and the result is
 .Deadline with the zero File.
 */
-open_file_until :: proc(path: string, deadline_ns: i64, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file_until :: proc(
+	path: string, deadline_ns: i64,
+	flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	when ODIN_OS == .Windows {
 		// win_positional borrows a stack OVERLAPPED on synchronous handles.
 		if .Non_Blocking in flags { return {}, .Unsupported }
 	}
-	res, ran, berr := pool_run(.Blocking, open_handle_job, Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}, true, deadline_ns, true)
+	args := Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}
+	res, ran, berr := pool_run(.Blocking, open_handle_job, args, true, deadline_ns, true)
 	if !ran { return {}, berr }
 	if res.value != nil && (res.err != .None || berr != .None) {
 		// A descriptor exists but no File will own it. Release it even though the caller was cancelled.
@@ -146,8 +152,8 @@ file_stat :: proc(f: ^File) -> (File_Info, Error) { return file_stat_until(f, 0)
 
 // file_stat_until is file_stat with an absolute deadline. A stat that ran after the deadline returns its
 // info with .Deadline.
-file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (File_Info, Error) {
-	if err := file_begin_op(f); err != .None { return {}, err }
+file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (info: File_Info, err: Error) {
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, stat_job, f.handle, true, deadline_ns, true)
@@ -158,15 +164,15 @@ file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (File_Info, Error) {
 
 /*
 Commits the file's data and metadata to stable storage. Linux uses fsync. Darwin uses F_FULLFSYNC, which also
-flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives during the
-sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
+flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives
+during the sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
 */
 file_sync :: proc(f: ^File) -> Error { return file_sync_until(f, 0) }
 
 // file_sync_until is file_sync with an absolute deadline. A sync that is skipped because the deadline
 // passed first leaves the data unsynced; one that completed after the deadline reports .Deadline.
 file_sync_until :: proc(f: ^File, deadline_ns: i64) -> Error {
-	if err := file_begin_op(f); err != .None { return err }
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, sync_os, f.handle, true, deadline_ns, true)
@@ -198,17 +204,14 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 		// io_uring is enabled explicitly: keep the staged shape so positional reads still use the ring.
 		return read_entire_file_staged(path, deadline)
 	}
-	if context.allocator == runtime.heap_allocator() {
-		job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
-		result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
-		if !ran { return nil, err }
-		if result.err != .None { return result.value, result.err }
-		return result.value, err
-	}
-	return read_entire_file_two_trip(path, deadline)
+	job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
+	result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
+	if !ran { return nil, err }
+	data, adopt_err := fs_adopt(result.value, runtime.heap_allocator(), context.allocator)
+	if result.err != .None { return data, result.err }
+	if err != .None { return data, err }
+	return data, adopt_err
 }
-
-// ---- Internal: operation gate -------------------------------------------------
 
 // Claims the file for one operation. Pair every successful call with file_end_op.
 @(private) file_begin_op :: proc(f: ^File) -> Error {
@@ -245,7 +248,9 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 
 // Shared body of read_at, write_at, and the cursor-based stream operations.
 @(private)
-file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64) -> Transfer {
+file_transfer :: proc(
+	f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64,
+) -> Transfer {
 	deadline_ns := explicit_deadline_ns
 	if positional && offset < 0 { return {err = .Invalid} }
 	if err := file_begin_op(f); err != .None { return {err = err} }
@@ -276,7 +281,6 @@ file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool,
 	return res
 }
 
-// ---- Internal: blocking jobs ---------------------------------------------------
 // Each job runs on a worker thread. It receives and returns plain values and never
 // touches a task's context allocator or temporary storage.
 
@@ -327,8 +331,6 @@ file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool,
 		err   = map_os_error(err),
 	}
 }
-
-// ---- Internal: error mapping -----------------------------------------------------
 
 // Maps an os error onto weave's Error. Names with no direct equivalent fall back to .IO.
 @(private) map_os_error :: proc(err: os.Error) -> Error {

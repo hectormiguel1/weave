@@ -13,23 +13,8 @@ import "core:time"
 // unclaimed-release counter is process-wide.
 
 @(private)
-fs_test_lock: sync.Mutex
-
-@(private)
 fs_run :: proc(app: proc() -> Error) -> Error {
-	sync.mutex_lock(&fs_test_lock)
-	defer sync.mutex_unlock(&fs_test_lock)
-	return run(app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1, pool_capacity = 16})
-}
-
-@(private)
-fs_fail :: proc(what: string, err: Error = .None, loc := #caller_location) -> Error {
-	return fail(what, err, "weave fs test", loc)
-}
-
-@(private)
-fs_in_temp_dir :: proc(body: proc(dir: string) -> Error, loc := #caller_location) -> Error {
-	return in_temp_dir(body, "weave fs test", "weave-fs-*", loc)
+	return run_serialised(app, Options{workers = 2, blocking_workers = 1, cpu_workers = 1, pool_capacity = 16})
 }
 
 // Fs_Probe is shared between a test and its callbacks. The atomic fields are written from workers.
@@ -74,7 +59,7 @@ fs_slow_load :: proc(data: rawptr, path: string, allocator: runtime.Allocator) -
 	p := (^Fs_Probe)(data)
 	_ = sync.atomic_add(&p.loads, 1)
 	sync.atomic_store(&p.started, 1)
-	for i := 0; i < 5000 && sync.atomic_load(&p.release) == 0; i += 1 {
+	for i := 0; i < 100 && sync.atomic_load(&p.release) == 0; i += 1 {
 		time.sleep(time.Millisecond)
 	}
 	return fs_make_text("partial", allocator)
@@ -99,23 +84,10 @@ fs_read_at_partial :: proc(data: rawptr, path: string, dst: []byte, offset: i64)
 	return {n = copy(dst, "xyz"), err = .EOF}
 }
 
-// fs_wait_flag polls an atomic flag through weave's sleep, for a bounded time.
-@(private)
-fs_wait_flag :: proc(flag: ^int) -> bool {
-	for _ in 0..<5000 {
-		if sync.atomic_load(flag) != 0 {
-			return true
-		}
-		if err := sleep(time.Millisecond); err != .None {
-			return false
-		}
-	}
-	return false
-}
-
 @(private)
 fs_wait_ready :: proc(f: Future([]byte)) -> bool {
-	for _ in 0..<5000 {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
 		if is_ready(f) {
 			return true
 		}
@@ -136,44 +108,50 @@ fs_owned_by :: proc(track: ^mem.Tracking_Allocator, data: []byte) -> bool {
 
 @(test)
 test_fs_native_fallback :: proc(t: ^testing.T) {
-	testing.expect_value(t, fs_run(proc() -> Error { return fs_in_temp_dir(fs_native_body) }), Error.None)
+	testing.expect_value(t, fs_run(proc() -> Error { return in_temp_dir(fs_native_body) }), Error.None)
 }
 
 @(private)
 fs_native_body :: proc(dir: string) -> Error {
+	empty_path := fmt.tprintf("%s/empty.bin", dir)
+	if werr := os.write_entire_file(empty_path, []byte{}); werr != nil do return fail("write empty fixture", .IO)
+	empty, empty_err := read_file(empty_path)
+	defer delete(empty)
+	if empty_err != .None || len(empty) != 0 { return fail("native empty read", empty_err) }
+
 	path := fmt.tprintf("%s/native.bin", dir)
 	payload := make([]byte, 100 * 1024 + 3)
 	defer delete(payload)
 	for i in 0..<len(payload) {
 		payload[i] = u8((i * 13) & 255)
 	}
-	if werr := os.write_entire_file(path, payload); werr != nil do return fs_fail("write fixture", .IO)
+	if werr := os.write_entire_file(path, payload); werr != nil do return fail("write fixture", .IO)
 
 	got, gerr := read_file(path)
 	defer delete(got)
 	want, serr := read_entire_file(path)
 	defer delete(want)
 	if gerr != .None || serr != .None {
-		return fs_fail("native read_file", gerr if gerr != .None else serr)
+		return fail("native read_file", gerr if gerr != .None else serr)
 	}
 	if string(got) != string(payload) || string(want) != string(payload) {
-		return fs_fail("native read_file contents")
+		return fail("native read_file contents")
 	}
 
 	buf := make([]byte, 16)
 	defer delete(buf)
 	t := read_file_at(path, buf, 5)
 	if t.err != .None || t.n != len(buf) || string(buf) != string(payload[5:21]) {
-		return fs_fail("native read_file_at", t.err)
+		return fail("native read_file_at", t.err)
 	}
 	end := read_file_at(path, buf, i64(len(payload)))
-	if end.n != 0 || end.err != .EOF do return fs_fail("native read_file_at at end of file", end.err)
+	if end.n != 0 || end.err != .EOF do return fail("native read_file_at at end of file", end.err)
 	return .None
 }
 
 @(test)
 test_fs_native_missing_and_invalid :: proc(t: ^testing.T) {
-	testing.expect_value(t, fs_run(proc() -> Error { return fs_in_temp_dir(fs_missing_body) }), Error.None)
+	testing.expect_value(t, fs_run(proc() -> Error { return in_temp_dir(fs_missing_body) }), Error.None)
 }
 
 @(private)
@@ -181,14 +159,14 @@ fs_missing_body :: proc(dir: string) -> Error {
 	path := fmt.tprintf("%s/absent.bin", dir)
 	data, err := read_file(path)
 	defer delete(data)
-	if err == .None || data != nil do return fs_fail("missing native read must fail", err)
+	if err == .None || data != nil do return fail("missing native read must fail", err)
 	buf := make([]byte, 4)
 	defer delete(buf)
 	if t := read_file_at(path, buf, 0); t.err == .None || t.n != 0 {
-		return fs_fail("missing native read_file_at must fail", t.err)
+		return fail("missing native read_file_at must fail", t.err)
 	}
 	if t := read_file_at(path, buf, -1); t.err != .Invalid {
-		return fs_fail("negative offset must be Invalid", t.err)
+		return fail("negative offset must be Invalid", t.err)
 	}
 	return .None
 }
@@ -205,9 +183,9 @@ fs_custom_load_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := read_file("virtual/never-on-disk.txt", FS{data = &p, load = fs_ok_load})
 	defer delete(data)
-	if err != .None || string(data) != fs_ok_text do return fs_fail("custom load result", err)
+	if err != .None || string(data) != fs_ok_text do return fail("custom load result", err)
 	if sync.atomic_load(&p.loads) != 1 || sync.atomic_load(&p.heap_ok) != 1 {
-		return fs_fail("custom load must run once and receive the heap allocator")
+		return fail("custom load must run once and receive the heap allocator")
 	}
 	return .None
 }
@@ -215,14 +193,14 @@ fs_custom_load_app :: proc() -> Error {
 // Custom FS with no load or read_at is Unsupported, even when the host file exists.
 @(test)
 test_fs_invalid_and_missing_procs :: proc(t: ^testing.T) {
-	testing.expect_value(t, fs_run(proc() -> Error { return fs_in_temp_dir(fs_invalid_body) }), Error.None)
+	testing.expect_value(t, fs_run(proc() -> Error { return in_temp_dir(fs_invalid_body) }), Error.None)
 }
 
 @(private)
 fs_invalid_body :: proc(dir: string) -> Error {
 	host := fmt.tprintf("%s/host.txt", dir)
 	if werr := os.write_entire_file(host, transmute([]byte)string("host bytes")); werr != nil {
-		return fs_fail("write fixture", .IO)
+		return fail("write fixture", .IO)
 	}
 	p: Fs_Probe
 	buf := make([]byte, 4)
@@ -230,24 +208,24 @@ fs_invalid_body :: proc(dir: string) -> Error {
 
 	empty := FS{data = &p}
 	if data, err := read_file(host, empty); err != .Unsupported || data != nil {
-		return fs_fail("empty custom FS read_file must be Unsupported", err)
+		return fail("empty custom FS read_file must be Unsupported", err)
 	}
 	if t := read_file_at(host, buf, 0, empty); t.err != .Unsupported || t.n != 0 {
-		return fs_fail("empty custom FS read_file_at must be Unsupported", t.err)
+		return fail("empty custom FS read_file_at must be Unsupported", t.err)
 	}
 	read_only := FS{data = &p, read_at = fs_read_at_custom}
 	if data, err := read_file(host, read_only); err != .Unsupported || data != nil {
-		return fs_fail("read_at-only FS read_file must be Unsupported", err)
+		return fail("read_at-only FS read_file must be Unsupported", err)
 	}
 	load_only := FS{data = &p, load = fs_ok_load}
 	if t := read_file_at(host, buf, 0, load_only); t.err != .Unsupported || t.n != 0 {
-		return fs_fail("load-only FS read_file_at must be Unsupported", t.err)
+		return fail("load-only FS read_file_at must be Unsupported", t.err)
 	}
 	if t := read_file_at(host, buf, -1, read_only); t.err != .Invalid {
-		return fs_fail("negative offset with custom FS must be Invalid", t.err)
+		return fail("negative offset with custom FS must be Invalid", t.err)
 	}
 	if sync.atomic_load(&p.loads) != 0 || sync.atomic_load(&p.reads) != 0 {
-		return fs_fail("refused custom calls must not reach a callback")
+		return fail("refused custom calls must not reach a callback")
 	}
 	return .None
 }
@@ -264,14 +242,14 @@ fs_partial_app :: proc() -> Error {
 	data, err := read_file("virtual.txt", FS{data = &p, load = fs_partial_load})
 	defer delete(data)
 	if err != .IO || string(data) != "abcd" {
-		return fs_fail("partial load must keep its bytes with the error", err)
+		return fail("partial load must keep its bytes with the error", err)
 	}
 
 	buf := make([]byte, 8)
 	defer delete(buf)
 	t := read_file_at("virtual.txt", buf, 0, FS{read_at = fs_read_at_partial})
 	if t.err != .EOF || t.n != 3 || string(buf[:3]) != "xyz" {
-		return fs_fail("partial read_at must report n with EOF", t.err)
+		return fail("partial read_at must report n with EOF", t.err)
 	}
 	return .None
 }
@@ -290,14 +268,14 @@ fs_deadline_app :: proc() -> Error {
 	expired := deadline_now_ns() - 1
 	data, err := read_file("virtual.txt", fs, expired)
 	defer delete(data)
-	if err != .Deadline || data != nil do return fs_fail("expired custom read_file", err)
+	if err != .Deadline || data != nil do return fail("expired custom read_file", err)
 	buf := make([]byte, 4)
 	defer delete(buf)
 	if t := read_file_at("virtual.txt", buf, 0, fs, expired); t.err != .Deadline || t.n != 0 {
-		return fs_fail("expired custom read_file_at", t.err)
+		return fail("expired custom read_file_at", t.err)
 	}
 	if sync.atomic_load(&p.loads) != 0 || sync.atomic_load(&p.reads) != 0 {
-		return fs_fail("expired calls must not run a callback")
+		return fail("expired calls must not run a callback")
 	}
 	return .None
 }
@@ -312,12 +290,12 @@ test_fs_slow_callback_one_worker_queued_deadline :: proc(t: ^testing.T) {
 fs_queued_deadline_app :: proc() -> Error {
 	p: Fs_Probe
 	slow := async_read_file("virtual.txt", FS{data = &p, load = fs_slow_load})
-	if !fs_wait_flag(&p.started) {
+	if !wait_flag(&p.started) {
 		_, _ = await(slow)
-		return fs_fail("slow callback never started")
+		return fail("slow callback never started")
 	}
-	queued := async_read_file("virtual.txt", FS{data = &p, load = fs_ok_load}, deadline_after(10 * time.Millisecond))
-	if err := sleep(50 * time.Millisecond); err != .None {
+	queued := async_read_file("virtual.txt", FS{data = &p, load = fs_ok_load}, deadline_after(2 * time.Millisecond))
+	if err := sleep(5 * time.Millisecond); err != .None {
 		_, _ = await(slow)
 		return err
 	}
@@ -327,12 +305,12 @@ fs_queued_deadline_app :: proc() -> Error {
 	defer delete(slow_data, runtime.heap_allocator())
 	_, queued_err := await(queued)
 	if slow_err != .None || string(slow_data) != "partial" {
-		return fs_fail("slow callback result", slow_err)
+		return fail("slow callback result", slow_err)
 	}
 	if queued_err != .Deadline {
-		return fs_fail("queued read past its deadline must be Deadline", queued_err)
+		return fail("queued read past its deadline must be Deadline", queued_err)
 	}
-	if sync.atomic_load(&p.loads) != 1 do return fs_fail("queued callback ran after its deadline")
+	if sync.atomic_load(&p.loads) != 1 do return fail("queued callback ran after its deadline")
 	return .None
 }
 
@@ -346,16 +324,16 @@ test_fs_cancel_keeps_partial_progress :: proc(t: ^testing.T) {
 fs_cancel_app :: proc() -> Error {
 	p: Fs_Probe
 	f := async_read_file("virtual.txt", FS{data = &p, load = fs_slow_load})
-	if !fs_wait_flag(&p.started) {
+	if !wait_flag(&p.started) {
 		_, _ = await(f)
-		return fs_fail("slow callback never started")
+		return fail("slow callback never started")
 	}
-	if cerr := cancel(f); cerr != .None do return fs_fail("cancel request", cerr)
+	if cerr := cancel(f); cerr != .None do return fail("cancel request", cerr)
 	sync.atomic_store(&p.release, 1)
 	data, err := await(f)
 	defer delete(data, runtime.heap_allocator())
 	if err != .Cancelled || string(data) != "partial" {
-		return fs_fail("cancelled read must keep partial bytes", err)
+		return fail("cancelled read must keep partial bytes", err)
 	}
 	return .None
 }
@@ -378,10 +356,10 @@ fs_context_allocator_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := read_file("virtual.txt", FS{data = &p, load = fs_ok_load})
 	if err != .None || string(data) != fs_ok_text || !fs_owned_by(&track, data) {
-		return fs_fail("result must come from the context allocator", err)
+		return fail("result must come from the context allocator", err)
 	}
 	delete(data)
-	if len(track.allocation_map) != 0 do return fs_fail("context allocator result leaked")
+	if len(track.allocation_map) != 0 do return fail("context allocator result leaked")
 	return .None
 }
 
@@ -401,8 +379,8 @@ fs_scratch_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := fs_read_file_with("virtual.txt", FS{data = &p, load = fs_partial_load}, 0, heap, mem.tracking_allocator(&track))
 	defer delete(data, heap)
-	if err != .IO || string(data) != "abcd" do return fs_fail("partial scratch result", err)
-	if len(track.allocation_map) != 0 do return fs_fail("scratch buffer leaked after error")
+	if err != .IO || string(data) != "abcd" do return fail("partial scratch result", err)
+	if len(track.allocation_map) != 0 do return fail("scratch buffer leaked after error")
 	return .None
 }
 
@@ -418,12 +396,12 @@ fs_no_copy_app :: proc() -> Error {
 	p: Fs_Probe
 	data, err := fs_read_file_with("virtual.txt", FS{data = &p, load = fs_ok_load}, 0, heap, heap)
 	defer delete(data, heap)
-	if err != .None || string(data) != fs_ok_text do return fs_fail("copy-free result", err)
+	if err != .None || string(data) != fs_ok_text do return fail("copy-free result", err)
 	if p.returned != rawptr(raw_data(data)) {
-		return fs_fail("matching allocators must not copy the bytes")
+		return fail("matching allocators must not copy the bytes")
 	}
 	if sync.atomic_load(&p.heap_ok) != 1 {
-		return fs_fail("callback must receive the scratch (heap) allocator")
+		return fail("callback must receive the scratch (heap) allocator")
 	}
 	return .None
 }
@@ -432,7 +410,7 @@ fs_no_copy_app :: proc() -> Error {
 
 @(test)
 test_fs_async_chaining :: proc(t: ^testing.T) {
-	testing.expect_value(t, fs_run(proc() -> Error { return fs_in_temp_dir(fs_chain_body_dir) }), Error.None)
+	testing.expect_value(t, fs_run(proc() -> Error { return in_temp_dir(fs_chain_body_dir) }), Error.None)
 }
 
 @(private)
@@ -444,13 +422,13 @@ fs_chain_body_dir :: proc(dir: string) -> Error {
 	for i in 0..<len(b) {
 		b[i] = u8(i & 255)
 	}
-	if werr := os.write_entire_file(b_path, b); werr != nil do return fs_fail("write b", .IO)
+	if werr := os.write_entire_file(b_path, b); werr != nil do return fail("write b", .IO)
 	if werr := os.write_entire_file(a_path, transmute([]byte)b_path); werr != nil {
-		return fs_fail("write a", .IO)
+		return fail("write a", .IO)
 	}
 	f := async(fs_chain_app, a_path)
 	n, err := await(f)
-	if err != .None || n != len(b) do return fs_fail("chained async reads", err)
+	if err != .None || n != len(b) do return fail("chained async reads", err)
 	return .None
 }
 
@@ -484,20 +462,20 @@ fs_release_app :: proc() -> Error {
 	f := async_read_file("virtual.txt", fs)
 	if !fs_wait_ready(f) {
 		_ = cancel_and_join(f)
-		return fs_fail("unawaited read never finished")
+		return fail("unawaited read never finished")
 	}
 	before := fs_unclaimed_count()
-	if err := cancel_and_join(f); err != .None do return fs_fail("cancel_and_join", err)
+	if err := cancel_and_join(f); err != .None do return fail("cancel_and_join", err)
 	if fs_unclaimed_count() != before + 1 {
-		return fs_fail("cancel_and_join must free the unclaimed result once")
+		return fail("cancel_and_join must free the unclaimed result once")
 	}
 
 	// An awaited result is claimed and must not be counted or freed by the cleanup.
 	g := async_read_file("virtual.txt", fs)
 	data, err := await(g)
 	defer delete(data, heap)
-	if err != .None || string(data) != fs_ok_text do return fs_fail("awaited read", err)
-	if fs_unclaimed_count() != before + 1 do return fs_fail("awaited result was treated as unclaimed")
+	if err != .None || string(data) != fs_ok_text do return fail("awaited read", err)
+	if fs_unclaimed_count() != before + 1 do return fail("awaited result was treated as unclaimed")
 	return .None
 }
 
@@ -511,9 +489,9 @@ fs_unobserved_app :: proc() -> Error {
 	p: Fs_Probe
 	before := fs_unclaimed_count()
 	f := async(fs_dropping_parent, &p)
-	if _, err := await(f); err != .None do return fs_fail("dropping parent", err)
+	if _, err := await(f); err != .None do return fail("dropping parent", err)
 	if fs_unclaimed_count() != before + 1 {
-		return fs_fail("unobserved result must be freed when its owner finishes")
+		return fail("unobserved result must be freed when its owner finishes")
 	}
 	return .None
 }

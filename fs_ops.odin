@@ -152,7 +152,10 @@ fs_change :: proc(request: FS_Change, fs: FS = {}, deadline_ns: i64 = 0) -> Tran
 	if q.op == .Truncate { return {err = map_os_error(os.truncate(f, q.offset))} }
 	if q.op == .Create { return {} }
 	for t.n < len(q.bytes) {
-		part := transfer_job({handle = f, write = true, p = q.bytes[t.n:], offset = q.offset+i64(t.n), positional = q.op == .Write_At})
+		part := transfer_job({
+			handle = f, write = true, p = q.bytes[t.n:],
+			offset = q.offset+i64(t.n), positional = q.op == .Write_At,
+		})
 		t.n += part.n
 		if part.err != .None { t.err = part.err; break }
 		if part.n == 0 { t.err = .IO; break }

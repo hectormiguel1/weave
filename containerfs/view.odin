@@ -16,10 +16,10 @@ try_view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -
 	return borrow({c, path, offset, size}, false)
 }
 
-@(private) borrow :: proc(req: View_Request, allow_decode: bool) -> (View, w.Error) {
+@(private) borrow :: proc(req: View_Request, allow_decode: bool) -> (view: View, err: w.Error) {
 	c := req.c
 	if c == nil || req.offset < 0 || req.size < -1 { return {}, .Invalid }
-	if err := pin(c); err != .None { return {}, err }
+	pin(c) or_return
 	r, blob, lookup_err := member(c, req.path, allow_decode)
 	if lookup_err != .None { unpin(c); return {}, lookup_err }
 	return borrow_selected(req, r, blob, allow_decode)
@@ -28,7 +28,9 @@ try_view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -
 // Takes ownership of both the mount pin and the selected version reference.
 // No directory lookup is needed after the catalog reservation is dropped.
 @(private)
-borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool) -> (View, w.Error) {
+borrow_selected :: proc(
+	req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool,
+) -> (view: View, err: w.Error) {
 	c := req.c
 	keep := false
 	defer if !keep {
@@ -48,9 +50,7 @@ borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_d
 		if !try_borrow(r.slot) { return {}, .Busy }
 		bytes = r.slot.data[:]
 	} else {
-		err: w.Error
-		bytes, err = entry_bytes(c, r)
-		if err != .None { return {}, err }
+		bytes = entry_bytes(c, r) or_return
 	}
 	keep = true
 	return View{bytes[req.offset:end], c, r.slot, nil}, .None
@@ -83,11 +83,11 @@ view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -> (V
 }
 
 // A subview has its own lease and may outlive the original View.
-subview :: proc(parent: ^View, offset, size: int) -> (View, w.Error) {
+subview :: proc(parent: ^View, offset, size: int) -> (view: View, err: w.Error) {
 	if parent == nil || parent.owner == nil || offset < 0 || size < 0 || offset > len(parent.bytes)-size {
 		return {}, .Invalid
 	}
-	if err := pin(parent.owner); err != .None { return {}, err }
+	pin(parent.owner) or_return
 	if parent.slot != nil && !try_borrow(parent.slot) {
 		unpin(parent.owner)
 		return {}, .Closed

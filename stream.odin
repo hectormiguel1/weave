@@ -20,9 +20,8 @@ Stream_Listener :: struct($T: typeid) {
 Sink :: struct($T: typeid) { stream: ^Stream(T) }
 Source :: struct($T: typeid) { stream: ^Stream(T) }
 
-stream_make :: proc($T: typeid, capacity: int) -> (Stream(T), Error) {
-	channel, err := chan_make(T, capacity)
-	if err != .None { return {}, err }
+stream_make :: proc($T: typeid, capacity: int) -> (stream: Stream(T), err: Error) {
+	channel := chan_make(T, capacity) or_return
 	return Stream(T){channel = channel}, .None
 }
 
@@ -60,10 +59,9 @@ try_receive :: proc(s: Source($T)) -> (T, Error) {
 
 // Waits for the first value, then drains immediately available values. If any
 // value was received, closure during the drain still returns .None.
-receive_many :: proc(s: Source($T), dst: []T, deadline_ns: i64 = 0) -> (int, Error) {
+receive_many :: proc(s: Source($T), dst: []T, deadline_ns: i64 = 0) -> (count: int, err: Error) {
 	if s.stream == nil || len(dst) == 0 { return 0, .Invalid }
-	value, err := receive(s, deadline_ns)
-	if err != .None { return 0, err }
+	value := receive(s, deadline_ns) or_return
 	dst[0] = value
 	if len(dst) == 1 { return 1, .None }
 	n, _ := try_receive_many(s, dst[1:])
@@ -141,7 +139,8 @@ register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback
 	if s == nil || d == nil || callback == nil || batch <= 0 { return .Invalid }
 	c := &s.channel
 	{
-		chan_lock(c); defer chan_unlock(c)
+		chan_lock(c)
+		defer chan_unlock(c)
 		listener_status(s) or_return
 		dispatcher_reserve(d) or_return
 	}
@@ -152,9 +151,11 @@ register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback
 	b.allocator, b.capture, b.callback = d.allocator, capture, callback
 	defer if err != .None { dispatcher_completion_free(b) }
 	{
-		chan_lock(c); defer chan_unlock(c)
+		chan_lock(c)
+		defer chan_unlock(c)
 		listener_status(s) or_return
-		dispatcher_lock(d); defer dispatcher_unlock(d)
+		dispatcher_lock(d)
+		defer dispatcher_unlock(d)
 		d.listeners += 1
 		s.listener = {
 			dispatcher = d, user = b, batch = batch,

@@ -148,8 +148,12 @@ _net_close_tcp :: proc(sock: TCP_Socket) { _net_close(sock.runtime, sock.fd, soc
 _net_close_udp :: proc(sock: UDP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
 
 local_endpoint :: proc { _net_local_tcp, _net_local_udp }
-_net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) { return _net_local(sock.runtime, sock.fd, sock.generation) }
-_net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) { return _net_local(sock.runtime, sock.fd, sock.generation) }
+_net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) {
+	return _net_local(sock.runtime, sock.fd, sock.generation)
+}
+_net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) {
+	return _net_local(sock.runtime, sock.fd, sock.generation)
+}
 
 when ODIN_OS != .Linux {
 	@(private) _net_is_parked :: proc(r: ^Net_Runtime, fd: Socket_Fd, gen: u64, read: bool) -> bool {

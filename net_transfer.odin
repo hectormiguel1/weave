@@ -9,7 +9,9 @@ import "core:sync"
 // Specialize by operation. Each syscall runs with a live handle. Drop the pin
 // or table lock before parking and validate the generation again on every retry.
 @(private)
-_net_transfer :: proc(r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, deadline_ns: i64) -> (n: int, parked: bool, err: Error) {
+_net_transfer :: proc(
+	r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, deadline_ns: i64,
+) -> (n: int, parked: bool, err: Error) {
 	read :: op == .Receive || op == .Receive_From || op == .Accept
 	fd, gen := sock.fd, sock.generation
 	when ODIN_OS == .Windows { defer _net_release(r, fd, gen, read) }

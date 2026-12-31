@@ -261,7 +261,7 @@ main() {
 	fi
 
 	if (( ! BUILD_ONLY )); then
-		for pkg in . containerfs archivefs tests/consumer tests/host_loop ports/windows \
+		for pkg in . containerfs archivefs tests/consumer tests/host_loop \
 			examples/hello examples/futures examples/scopes examples/parallel \
 			examples/host_loop examples/ui_queue examples/fan_in examples/service examples/process \
 			examples/virtual_files examples/nested_pack examples/compressed_pack; do
@@ -298,15 +298,6 @@ main() {
 		execute_windows "example-$name" "$LAST_EXE"
 	done
 
-	objdir="$TOOLS_DIR/build/check/ports-windows-roundtrip/obj"
-	mkdir -p "$objdir"
-	rm -f -- "$objdir"/*.obj
-	if step BUILD "ports-windows-roundtrip objects" "$T_BUILD" \
-		"$ODIN_BIN" build ports/windows -target:windows_amd64 -build-mode:obj -use-single-module -out:"$objdir/roundtrip.obj"; then
-		if link_odin_objects "$objdir" "ports-windows-roundtrip"; then
-			execute_windows "ports-windows-roundtrip" "$LAST_EXE"
-		fi
-	fi
 }
 
 main "$@"

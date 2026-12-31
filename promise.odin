@@ -32,7 +32,7 @@ Promise :: struct($T: typeid) { using methods: ^Promise_Methods(T), token: Task_
 		return f.result.err
 	}
 	cleanup := proc(data: rawptr) {
-		when T == Blob {blob_release((^Promise_Frame(T))(data).result.value)}
+		when T == Blob {release_result((^Promise_Frame(T))(data).result.value)}
 		frame_free(data)
 	}
 	token, e := task_submit(entry, frame, cleanup, ready = ready, ready_result = err)

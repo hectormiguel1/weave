@@ -127,7 +127,8 @@ fs_read_file_with :: proc(path: string, fs: FS, deadline_ns: i64, dst, scratch: 
 		return read_entire_file_until(path, deadline_ns)
 	}
 	if fs.load == nil { return nil, .Unsupported }
-	res, err, ran := blocking_until_outcome(fs_load_job, Fs_Load_Args{fs = fs, path = path, allocator = scratch}, deadline_ns)
+	args := Fs_Load_Args{fs = fs, path = path, allocator = scratch}
+	res, err, ran := blocking_until_outcome(fs_load_job, args, deadline_ns)
 	if !ran { return nil, err }
 	// Keep the bytes and the error from a callback that ran, even when the call was cancelled or expired.
 	data, aerr := fs_adopt(res.data, scratch, dst)
@@ -164,7 +165,7 @@ fs_read_file_with :: proc(path: string, fs: FS, deadline_ns: i64, dst, scratch: 
 	if a.req.offset < 0 { return {err = .Invalid} }
 	if fs_is_native(a.fs) {
 		job := Batch_Read_Job{rt = a.rt, slot = a.slot, deadline_ns = a.deadline}
-		if stop := batch_read_worker_stop(job); stop != .None { return {err = stop} }
+		if stop := io_worker_stop(job.rt, job.slot, job.deadline_ns); stop != .None { return {err = stop} }
 		return batch_read_native(job, a.req)
 	}
 	if a.fs.read_at == nil { return {err = .Unsupported} }

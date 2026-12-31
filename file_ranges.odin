@@ -15,7 +15,9 @@ read_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dead
 // Independent positional reads. Each wave drains before cancellation is
 // reported. Results retain input order. A short read is reported as EOF.
 // Falls back to a single pool job when native batching is unavailable.
-read_ranges_concurrent_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0) -> (int,Error) {
+read_ranges_concurrent_at :: proc(
+	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64 = 0,
+) -> (int,Error) {
 	return file_ranges(f,ranges,results,deadline_ns,false,true)
 }
 
@@ -35,10 +37,13 @@ write_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dea
 }
 
 @(private)
-file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64, write: bool, concurrent := false) -> (int, Error) {
+file_ranges :: proc(
+	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64,
+	write: bool, concurrent := false,
+) -> (done: int, err: Error) {
 	if len(results) < len(ranges) { return 0, .Invalid }
 	if len(ranges) == 0 { return 0, .None }
-	if err := file_begin_op(f); err != .None { return 0, err }
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 	deadline := call_deadline(deadline_ns)
 	job := File_Ranges_Job{f.handle, ranges, results, deadline, write, tls_runtime, tls_task}
@@ -54,13 +59,16 @@ file_ranges :: proc(f: ^File, ranges: []File_Range, results: []Transfer, deadlin
 			}
 		}
 	}
-	res, ran, err := pool_run(.Blocking, file_ranges_job, job, true, deadline)
-	if !ran { return 0, err }
-	if res.err != .None { return res.completed, res.err }
-	return res.completed, err
+	pool_job :: proc(j: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(j, nil) }
+	res, ran, pool_err := pool_run(.Blocking, pool_job, job, true, deadline)
+	if !ran { return 0, pool_err }
+	return res.completed, file_ranges_pool_error(res.err, pool_err)
 }
 
-@(private) file_ranges_job :: proc(job: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(job, nil) }
+@(private) file_ranges_pool_error :: proc(worker_err, pool_err: Error) -> Error {
+	if worker_err != .None { return worker_err }
+	return pool_err
+}
 
 @(private) file_ranges_loop :: proc(job: File_Ranges_Job, ring: ^Pools_Ring_State) -> Batch_Read_Outcome {
 	for req, i in job.ranges {

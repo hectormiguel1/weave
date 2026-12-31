@@ -40,11 +40,13 @@ dispatcher_init :: proc(d: ^Dispatcher, capacity: int, wake: Dispatcher_Wake = n
 	return .None
 }
 
-// Binds pumping to the calling OS thread. Pumping requires attachment. Closing does not, and attaching after close returns .Closed.
+// Binds pumping to the calling OS thread. Pumping requires attachment.
+// Closing does not, and attaching after close returns .Closed.
 dispatcher_attach :: proc(d: ^Dispatcher) -> Error {
 	if d == nil { return .Invalid }
-	dispatcher_lock(d); defer dispatcher_unlock(d)
-	if err := dispatcher_storage_error(d); err != .None { return err }
+	dispatcher_lock(d)
+	defer dispatcher_unlock(d)
+	dispatcher_storage_error(d) or_return
 	if d.attached { return .Busy }
 	d.owner_thread = sync.current_thread_id()
 	d.attached = true
@@ -58,7 +60,9 @@ dispatcher_post :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr) -
 }
 
 @(private)
-dispatcher_post_owned :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup) -> Error {
+dispatcher_post_owned :: proc(
+	d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup,
+) -> Error {
 	if d == nil || fn == nil { return .Invalid }
 	dispatcher_lock(d)
 	if err := dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return err }
@@ -110,8 +114,9 @@ dispatcher_pop_locked :: #force_inline proc(d: ^Dispatcher) -> Dispatcher_Item {
 // Reserves a slot so close and destroy cannot race with publish. Pair each
 // reservation with exactly one publish or unreserve.
 @(private) dispatcher_reserve :: proc(d: ^Dispatcher) -> Error {
-	dispatcher_lock(d); defer dispatcher_unlock(d)
-	if err := dispatcher_storage_error(d); err != .None { return err }
+	dispatcher_lock(d)
+	defer dispatcher_unlock(d)
+	dispatcher_storage_error(d) or_return
 	if d.count+d.reserved == len(d.items) { return .Capacity }
 	d.reserved += 1
 	return .None
@@ -126,7 +131,9 @@ dispatcher_pop_locked :: #force_inline proc(d: ^Dispatcher) -> Dispatcher_Item {
 // Consumes one reservation on every path. On error, the caller keeps ownership
 // and must not unreserve again.
 @(private)
-dispatcher_publish_reserved :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup) -> Error {
+dispatcher_publish_reserved :: proc(
+	d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup,
+) -> Error {
 	dispatcher_lock(d)
 	if d.reserved <= 0 { dispatcher_unlock(d); return .Invalid }
 	d.reserved -= 1
@@ -211,7 +218,8 @@ dispatcher_destroy :: proc(d: ^Dispatcher) -> Error {
 		if closed { return .Closed }
 		return .Invalid
 	}
-	if !d.closed || d.count != 0 || d.reserved != 0 || d.listeners != 0 || d.active_pumps != 0 || d.active_wakes != 0 || d.active_discards != 0 {
+	if !d.closed || d.count != 0 || d.reserved != 0 || d.listeners != 0 ||
+	   d.active_pumps != 0 || d.active_wakes != 0 || d.active_discards != 0 {
 		dispatcher_unlock(d)
 		return .Busy
 	}
@@ -271,7 +279,9 @@ then_on :: proc{then_on_plain, then_on_captured}
 	return queue_completion(f, queue, Unit{}, callback, (proc(T, Error))(nil), false)
 }
 
-@(private) then_on_captured :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callback: proc(C, T, Error)) -> Error {
+@(private) then_on_captured :: proc(
+	f: Future($T), queue: ^Dispatcher, capture: $C, callback: proc(C, T, Error),
+) -> Error {
 	return queue_completion(f, queue, capture, callback, (proc(C, T, Error))(nil), false)
 }
 
@@ -282,22 +292,30 @@ then_on :: proc{then_on_plain, then_on_captured}
 // must remain valid until its selected callback returns.
 then_on_owned :: proc{then_on_owned_plain, then_on_owned_captured}
 
-@(private) then_on_owned_plain :: proc(f: Future($T), queue: ^Dispatcher, callback: proc(T, Error), on_discard: proc(T, Error)) -> Error {
+@(private) then_on_owned_plain :: proc(
+	f: Future($T), queue: ^Dispatcher, callback: proc(T, Error), on_discard: proc(T, Error),
+) -> Error {
 	return queue_completion(f, queue, Unit{}, callback, on_discard, true)
 }
 
-@(private) then_on_owned_captured :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callback: proc(C, T, Error), on_discard: proc(C, T, Error)) -> Error {
+@(private) then_on_owned_captured :: proc(
+	f: Future($T), queue: ^Dispatcher, capture: $C,
+	callback: proc(C, T, Error), on_discard: proc(C, T, Error),
+) -> Error {
 	return queue_completion(f, queue, capture, callback, on_discard, true)
 }
 
 @(private)
-queue_completion :: proc(f: Future($T), queue: ^Dispatcher, capture: $C, callback: $F, on_discard: $D, owned: bool) -> Error {
+queue_completion :: proc(
+	f: Future($T), queue: ^Dispatcher, capture: $C,
+	callback: $F, on_discard: $D, owned: bool,
+) -> Error {
 	if queue == nil || callback == nil || (owned && on_discard == nil) { return .Invalid }
 	if blocking_region_active() { return .Invalid }
 	if !f.failed {
-		if _, validate_err := owned_data(f.token); validate_err != .None { return validate_err }
+		owned_data(f.token) or_return
 	}
-	if reserve_err := dispatcher_reserve(queue); reserve_err != .None { return reserve_err }
+	dispatcher_reserve(queue) or_return
 	Plain :: F == (proc(T, Error))
 	Completion :: Dispatcher_Completion(T) when Plain else Captured_Completion(T, C)
 	c, alloc_err := new(Completion, queue.allocator)

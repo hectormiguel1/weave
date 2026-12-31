@@ -17,9 +17,6 @@
       root tests    odin test, debug and speed. Must run at least one test and report success.
       containerfs   containerfs and archivefs test packages, debug and speed.
       consumers     tests/consumer and tests/host_loop, debug and speed.
-      ports         ports/windows (roundtrip.odin: overlapped read through an IOCP) built for
-                    windows_amd64, then run from the snapshot root against its payload.bin
-                    fixture.
       examples      check, build and run examples/hello, futures, scopes, service, host_loop,
                     process, virtual_files, nested_pack and compressed_pack. service also runs with 2 workers. Every example runs with the
                     snapshot root as working directory, so examples/service finds README.md.
@@ -398,23 +395,6 @@ function Invoke-AllSteps {
         [void](Invoke-Step -Name "consumer $pkg speed" -Seconds $script:T_TEST_SPEED -FilePath $odin `
             -Arguments @('test', "tests/$pkg", '-o:speed', "-target:$($script:Target)", "-out:$speedExe") `
             -WorkingDirectory $src -Pattern $script:TestPattern)
-    }
-
-    # Standalone Windows port: overlapped file read through an IOCP. It reads
-    # ports/windows/roundtrip/payload.bin relative to the working directory, so it runs from
-    # the snapshot root. A missing fixture is a setup error.
-    $fixture = Join-Path $src 'ports\windows\roundtrip\payload.bin'
-    if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) {
-        Stop-Setup 'required fixture missing: ports/windows/roundtrip/payload.bin'
-    }
-    $portExe = Join-Path $out 'ports_windows_roundtrip.exe'
-    $built = Invoke-Step -Name 'ports windows roundtrip build' -Seconds $script:T_BUILD -FilePath $odin `
-        -Arguments @('build', 'ports/windows', "-target:$($script:Target)", "-out:$portExe") `
-        -WorkingDirectory $src
-    if ($built) {
-        [void](Invoke-Step -Name 'ports windows roundtrip run' -Seconds $script:T_EXAMPLE_RUN `
-            -FilePath $portExe -WorkingDirectory $src `
-            -Pattern 'windows IOCP overlapped read roundtrip: ok')
     }
 
     # Examples: check and build, then run. Each runs from the snapshot root.

@@ -10,7 +10,7 @@ import "core:time"
 io_async_files_and_ranges :: proc(t: ^testing.T) {
 	for ring in ([?]bool{false, true}) {
 		err := run(proc() -> Error {
-			return whole_file_in_temp_dir(io_async_ranges_body)
+			return in_temp_dir(io_async_ranges_body)
 		}, {workers = 1, enable_uring = ring})
 		testing.expect_value(t, err, Error.None)
 	}

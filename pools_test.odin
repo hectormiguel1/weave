@@ -12,7 +12,11 @@ Pool_Test_Gate :: struct { started: int, release: int }
 pools_test_add :: proc(x: int) -> int { return x + 7 }
 pools_test_gate_job :: proc(gate: ^Pool_Test_Gate) -> int {
 	sync.atomic_store(&gate.started, 1)
-	for sync.atomic_load(&gate.release) == 0 { sync.cpu_relax() }
+	deadline := deadline_after(100 * time.Millisecond)
+	for sync.atomic_load(&gate.release) == 0 {
+		if deadline_expired(deadline) { return 0 }
+		sync.cpu_relax()
+	}
 	return 73
 }
 pools_test_cancel_child :: proc(gate: ^Pool_Test_Gate) -> (int, Error) {
@@ -40,7 +44,11 @@ pools_test_work_app :: proc() -> Error {
 	// alive, the completed result (73) is kept, and the caller learns of the cancellation.
 	gate: Pool_Test_Gate
 	future := async(pools_test_cancel_child, &gate)
-	for sync.atomic_load(&gate.started) == 0 { yield() }
+	if !wait_flag(&gate.started) {
+		sync.atomic_store(&gate.release, 1)
+		_, _ = await(future)
+		return .Deadline
+	}
 	if cancel(future) != .None {
 		sync.atomic_store(&gate.release, 1)
 		cancel_and_join(future)
@@ -150,10 +158,15 @@ pools_test_outcome_gate_child :: proc(a: Pool_Test_Deadline_Arg) -> (Pool_Test_O
 }
 
 // pools_test_hold_workers occupies both blocking workers with gate jobs. Pair it with pools_test_join_workers.
-pools_test_hold_workers :: proc(h: ^Pool_Test_Hold) {
+pools_test_hold_workers :: proc(h: ^Pool_Test_Hold) -> Error {
 	h.fa = async(pools_test_cancel_child, &h.gate_a)
 	h.fb = async(pools_test_cancel_child, &h.gate_b)
-	for sync.atomic_load(&h.gate_a.started) == 0 || sync.atomic_load(&h.gate_b.started) == 0 { yield() }
+	deadline := deadline_after(100 * time.Millisecond)
+	for sync.atomic_load(&h.gate_a.started) == 0 || sync.atomic_load(&h.gate_b.started) == 0 {
+		if deadline_expired(deadline) { pools_test_join_workers(h); return .Deadline }
+		yield()
+	}
+	return .None
 }
 
 // pools_test_join_workers releases both gates and joins their futures. It is idempotent, so every path may call it.
@@ -173,9 +186,10 @@ pools_test_join_held_child :: proc(h: ^Pool_Test_Hold, child: Future(Pool_Test_O
 }
 
 // pools_test_wait_queued waits until exactly one job is queued and returns that job's absolute deadline.
-// It gives up after a long bound, so a pool that never queues fails the test rather than hanging it.
+// It gives up after 100 ms, so a pool that never queues fails promptly.
 pools_test_wait_queued :: proc(bp: ^Pool) -> (deadline: i64, ok: bool) {
-	for _ in 0..<30_000 {
+	limit := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < limit {
 		sync.mutex_lock(&bp.lock)
 		if bp.count == 1 {
 			deadline = bp.jobs[bp.head].deadline_ns
@@ -183,7 +197,7 @@ pools_test_wait_queued :: proc(bp: ^Pool) -> (deadline: i64, ok: bool) {
 			return deadline, true
 		}
 		sync.mutex_unlock(&bp.lock)
-		if err := sleep(time.Millisecond); err != .None { return 0, false }
+		yield()
 	}
 	return 0, false
 }
@@ -227,7 +241,7 @@ pools_test_outcome_basic :: proc(t: ^testing.T) {
 // that reaches it must skip the invocation. The caller reports .Deadline with ran = false, and count stays 0.
 pools_test_queued_skip_app :: proc() -> Error {
 	h: Pool_Test_Hold
-	pools_test_hold_workers(&h)
+	if err := pools_test_hold_workers(&h); err != .None { return err }
 	defer pools_test_join_workers(&h)
 
 	count: int
@@ -254,7 +268,7 @@ pools_test_queued_skip :: proc(t: ^testing.T) {
 // carry the shorter, inherited deadline, and skipping it on expiry must follow from that.
 pools_test_inherited_skip_app :: proc() -> Error {
 	h: Pool_Test_Hold
-	pools_test_hold_workers(&h)
+	if err := pools_test_hold_workers(&h); err != .None { return err }
 	defer pools_test_join_workers(&h)
 
 	count: int
@@ -278,16 +292,16 @@ pools_test_inherited_deadline_skips_queued :: proc(t: ^testing.T) {
 	pools_test_expect_locked(t, pools_test_inherited_skip_app)
 }
 
-// Started, then late: the job is queued with a deadline two seconds away. Its queued deadline is cleared,
+// Started, then late: the job is queued with a short deadline. Its queued deadline is cleared,
 // so a worker invokes it whatever the time. The deadline then passes while it runs. The result is kept,
 // reported with .Deadline, and ran is true.
 pools_test_started_late_app :: proc() -> Error {
 	h: Pool_Test_Hold
-	pools_test_hold_workers(&h)
+	if err := pools_test_hold_workers(&h); err != .None { return err }
 	defer pools_test_join_workers(&h)
 
 	job_gate: Pool_Test_Gate
-	deadline := deadline_after(2 * time.Second)
+	deadline := deadline_after(2 * time.Millisecond)
 	child := async(pools_test_outcome_gate_child, Pool_Test_Deadline_Arg{gate = &job_gate, deadline = deadline})
 	child_joined := false
 	defer {
@@ -478,7 +492,11 @@ pools_test_detach_thread :: proc(d: ^Pool_Test_Detach) {
 pools_test_detach_app :: proc() -> Error {
 	gate: Pool_Test_Gate
 	future := async(pools_test_cancel_child, &gate)
-	for sync.atomic_load(&gate.started) == 0 { yield() }
+	if !wait_flag(&gate.started) {
+		sync.atomic_store(&gate.release, 1)
+		_, _ = await(future)
+		return .Deadline
+	}
 
 	d := Pool_Test_Detach{id = runtime_id()}
 	th := thread.create_and_start_with_poly_data(&d, pools_test_detach_thread)
@@ -488,9 +506,13 @@ pools_test_detach_app :: proc() -> Error {
 		return .Invalid
 	}
 	defer { thread.join(th); thread.destroy(th) }
-	for sync.atomic_load(&d.entered) == 0 { yield() }
+	if !wait_flag(&d.entered) {
+		sync.atomic_store(&gate.release, 1)
+		_, _ = await(future)
+		return .Deadline
+	}
 	// Wait until shutdown has cleared the shortcut and released the registry lock. The gate is still closed.
-	deadline := deadline_now_ns() + i64(2 * time.Second)
+	deadline := deadline_now_ns() + i64(100 * time.Millisecond)
 	detached := false
 	for !detached && deadline_now_ns() < deadline {
 		if sync.atomic_load(&tls_runtime.pools) == nil && sync.mutex_try_lock(&scheduler_registry_mutex) {
@@ -503,7 +525,7 @@ pools_test_detach_app :: proc() -> Error {
 	held := detached && sync.atomic_load(&d.done) == 0 // the job is still running, so shutdown must still wait
 	sync.atomic_store(&gate.release, 1)
 	value, err := await(future)
-	for sync.atomic_load(&d.done) == 0 { _ = sleep(time.Millisecond) }
+	if !wait_flag(&d.done) { return .Deadline }
 	if !held || value != 73 || err != .None { return .Invalid }
 	if sync.atomic_load(&tls_runtime.pools) != nil || sync.atomic_load(&tls_runtime.pools_users) != 0 { return .Invalid }
 	if v, cerr := blocking(pools_test_add, 1); cerr != .Closed || v != 0 { return .Invalid }

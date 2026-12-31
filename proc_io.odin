@@ -51,8 +51,7 @@ Pipe_Writer :: struct { fd: Native_Fd, open: bool, state: Pipe_State }
 // old bounded timer fallback so pipe progress never needs a spare slot.
 @(private) pipe_wait :: proc(s: ^Pipe_State, fd: Native_Fd, read: bool, deadline: i64) -> Error {
 	if deadline_expired(deadline) { return .Deadline }
-	r, err := _net_scope(runtime_id())
-	if err != .None { return err }
+	r := _net_scope(runtime_id()) or_return
 	gen, tracked := _net_track(r, fd)
 	if tracked == .Capacity {
 		delay := time.Millisecond

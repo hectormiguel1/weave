@@ -12,15 +12,37 @@ async_stat_path :: proc(path: string, fs: FS = {}, deadline_ns: i64 = 0) -> Futu
 		})
 }
 
+@(private) Async_LS_Frame :: struct { result: Result([]Dir_Entry), arg: Path_Job, deadline: i64 }
+
+@(private) async_ls_cleanup :: proc(data: rawptr) {
+	f := (^Async_LS_Frame)(data)
+	release_result(f.result.value)
+	frame_free(data)
+}
+
 async_ls :: proc(path: string, fs: FS = {}, deadline_ns: i64 = 0) -> Future([]Dir_Entry) {
-	return direct_async([]Dir_Entry, Path_Job{fs, path}, deadline_ns,
-		proc(j: Path_Job, _: ^Runtime, _: u32, _: i64) -> ([]Dir_Entry, Error) {
-			ops := path_ops(j.fs)
-			if ops == nil || ops.list == nil { return nil, .Unsupported }
-			r := list_job(j)
-			return r.value, r.err
-		},
-		proc(j: Path_Job, d: i64) -> ([]Dir_Entry, Error) { return ls(j.path, j.fs, d) })
+	frame, ok := alloc_frame(Async_LS_Frame)
+	if !ok { return future_launch_failed([]Dir_Entry, .Out_Of_Memory) }
+	frame.arg, frame.deadline = Path_Job{fs, path}, deadline_ns
+	entry := proc(data: rawptr) -> Error {
+		f := (^Async_LS_Frame)(data)
+		f.result.value, f.result.err = ls(f.arg.path, f.arg.fs, f.deadline)
+		return f.result.err
+	}
+	direct := proc(data: rawptr, _: ^Runtime, _: u32, _: i64) -> Error {
+		f := (^Async_LS_Frame)(data)
+		ops := path_ops(f.arg.fs)
+		if ops == nil || ops.list == nil {
+			f.result.value, f.result.err = nil, .Unsupported
+			return .Unsupported
+		}
+		r := list_job(f.arg)
+		f.result.value, f.result.err = r.value, r.err
+		return f.result.err
+	}
+	token, err := task_submit(entry, frame, async_ls_cleanup, direct = direct, direct_deadline = deadline_ns)
+	if err != .None { async_ls_cleanup(frame); return future_launch_failed([]Dir_Entry, err) }
+	return Future([]Dir_Entry){ops = future_ops([]Dir_Entry), token = token}
 }
 
 @(private) change_direct :: proc(a: Change_Job) -> Transfer {

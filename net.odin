@@ -58,7 +58,9 @@ Net_Entry :: struct #align(64) {
 	r.wake = wake_fd
 	wev := linux.EPoll_Event{events = {.IN}, data = {u64 = 0}}
 	if linux.epoll_ctl(r.epoll, .ADD, r.wake, &wev) != .NONE {
-		linux.close(r.wake); linux.close(r.epoll); return .IO
+		linux.close(r.wake)
+		linux.close(r.epoll)
+		return .IO
 	}
 	return .None
 }
@@ -153,7 +155,9 @@ Net_Entry :: struct #align(64) {
 // passes, the task is cancelled, or the handle is closed. Returns (parked, .None) when the fd
 // may be ready so the caller must retry its syscall.
 @(private)
-_net_wait :: proc(r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64, deadline_ns: i64) -> (bool, Error) {
+_net_wait :: proc(
+	r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64, deadline_ns: i64,
+) -> (parked: bool, err: Error) {
 	e := _net_slot(r, gen)
 	if e == nil { return false, .Closed }
 
@@ -162,8 +166,7 @@ _net_wait :: proc(r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64,
 	edges := read ? &e.read_seq : &e.write_seq
 	if sync.atomic_load_explicit(edges, .Acquire) != seq { return false, .None }
 	reason: Wait_Reason = read ? .Socket_Read : .Socket_Write
-	w, err := wait_begin(current_task(), reason = reason, deadline = deadline_ns)
-	if err != .None { return false, err }
+	w := wait_begin(current_task(), reason = reason, deadline = deadline_ns) or_return
 	armed := false
 	defer if !armed { wait_abort(w) }
 	active := read ? &e.read_active : &e.write_active
@@ -175,7 +178,7 @@ _net_wait :: proc(r: ^Net_Runtime, fd: linux.Fd, gen: u64, read: bool, seq: u64,
 		if active^ { return false, .Busy }
 		if e.registered && sync.atomic_load_explicit(edges, .Acquire) != seq { return false, .None }
 		// The reactor takes e.mu before advancing either edge sequence or consuming a waiter.
-		if arm_err := _net_arm_et_locked(r, e); arm_err != .None { return false, arm_err }
+		_net_arm_et_locked(r, e) or_return
 		active^, token^ = true, w
 	}
 	armed = true
@@ -248,10 +251,12 @@ _net_address :: proc(ep: stdnet.Endpoint) -> (linux.Sock_Addr_Any, Error) {
 	switch x in ep.address {
 	case stdnet.IP4_Address:
 		a.ipv4 = linux.Sock_Addr_In{sin_family=.INET, sin_port=u16be(ep.port), sin_addr=([4]u8)(x)}
+		return a, .None
 	case stdnet.IP6_Address:
 		a.ipv6 = linux.Sock_Addr_In6{sin6_family=.INET6, sin6_port=u16be(ep.port), sin6_addr=transmute([16]u8)x}
+		return a, .None
 	}
-	return a, .None
+	return a, .Invalid
 }
 
 _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
@@ -273,7 +278,9 @@ _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	n: int
 	err: linux.Errno
 	switch op {
@@ -352,8 +359,8 @@ _net_close :: proc(owner: u64, fd: linux.Fd, gen: u64) {
 	if wa { _ = wait_wake(ww, .Closed) }
 }
 
-_net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner); if serr != .None { return {}, serr }
+_net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+	r := _net_scope(owner) or_return
 	e := _net_pin(r, fd, gen)
 	if e == nil { return {}, .Closed }
 	a: linux.Sock_Addr_Any

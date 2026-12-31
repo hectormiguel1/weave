@@ -18,15 +18,13 @@ view_lease :: proc(v: View) -> (w.Byte_Lease, w.Error) {
 	return {v.bytes, p, view_drop}, .None
 }
 
-tree_lease :: proc(p: rawptr, path: string) -> (w.Byte_Lease, w.Error) {
-	v, e := borrow({(^Container)(p), path, 0, -1}, true)
-	if e != .None {return {}, e}
+tree_lease :: proc(p: rawptr, path: string) -> (lease: w.Byte_Lease, err: w.Error) {
+	v := borrow({(^Container)(p), path, 0, -1}, true) or_return
 	return view_lease(v)
 }
 
-catalog_lease :: proc(p: rawptr, path: string) -> (w.Byte_Lease, w.Error) {
-	v, e := catalog_borrow({(^Catalog)(p), path, 0, -1}, true)
-	if e != .None {return {}, e}
+catalog_lease :: proc(p: rawptr, path: string) -> (lease: w.Byte_Lease, err: w.Error) {
+	v := catalog_borrow({(^Catalog)(p), path, 0, -1}, true) or_return
 	return view_lease(v)
 }
 
@@ -34,40 +32,45 @@ open_lease :: proc(lease: w.Byte_Lease) -> w.Open_File {
 	return {data = lease.user, read = proc(p: rawptr, buf: []byte, offset: i64) -> w.Transfer {
 			if len(buf) == 0 { return {} }
 			return read_view_at((^View)(p)^, buf, offset)
-		}, close = proc(p: rawptr) -> w.Error {view_drop(p, nil);return .None}}
+		},
+		close = proc(p: rawptr) -> w.Error {
+			view_drop(p, nil)
+			return .None
+		},
+	}
 }
 
-catalog_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (w.Open_File, w.Error) {
+catalog_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (file: w.Open_File, err: w.Error) {
 	if mode != .Read {return {}, .Unsupported}
-	lease, e := catalog_lease(p, path)
-	if e != .None {return {}, e}
+	lease := catalog_lease(p, path) or_return
 	return open_lease(lease), .None
 }
 
 Edit_Handle :: struct { c: ^Container, path: string }
 
-tree_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (w.Open_File, w.Error) {
+tree_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (file: w.Open_File, err: w.Error) {
 	if mode == .Read {
-		lease, e := tree_lease(p, path)
-		if e != .None {return {}, e}
+		lease := tree_lease(p, path) or_return
 		return open_lease(lease), .None
 	}
 	context.allocator = runtime.heap_allocator()
 	c := (^Container)(p)
-	if e := pin(c); e != .None {return {}, e}
+	pin(c) or_return
 	succeeded := false
 	defer if !succeeded {unpin(c)}
 	h, ae := new(Edit_Handle)
 	if ae != nil {return {}, .Out_Of_Memory}
-	defer if !succeeded {delete(h.path);free(h)}
+	defer if !succeeded {
+		delete(h.path)
+		free(h)
+	}
 	h.c = c
 	h.path, ae = strings.clone(path)
 	if ae != nil {return {}, .Out_Of_Memory}
 	if mode == .Create {
 		if e := tree_change(p, {op = .Write, path = path}).err; e != .None {return {}, e}
 	} else {
-		info, e := tree_stat(p, path)
-		if e != .None {return {}, e}
+		info := tree_stat(p, path) or_return
 		if info.kind != .File {return {}, .Invalid}
 	}
 	succeeded = true

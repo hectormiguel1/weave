@@ -51,7 +51,10 @@ discarding the container, including when the Future's Unit result is ignored.
 If the blocking operation completes after its deadline or cancellation, this
 function unmounts the mount on a blocking worker and returns that late error.
 */
-async_mount :: proc(c: ^Container, path: string, entries: []Entry, deadline_ns: i64 = 0, options: Mount_Options = {}) -> w.Future(w.Unit) {
+async_mount :: proc(
+	c: ^Container, path: string, entries: []Entry,
+	deadline_ns: i64 = 0, options: Mount_Options = {},
+) -> w.Future(w.Unit) {
 	return w.async(async_mount_entry, Async_Mount_Args{
 		container = c,
 		path = path,
@@ -71,7 +74,10 @@ On .None, the caller owns the child mount and must unmount it, even when the
 Future's Unit result is ignored. A late deadline or cancellation after a
 successful mount triggers cleanup on a blocking worker.
 */
-async_mount_child :: proc(c: ^Container, parent: ^Container, path: string, entries: []Entry, deadline_ns: i64 = 0, options: Mount_Options = {}) -> w.Future(w.Unit) {
+async_mount_child :: proc(
+	c: ^Container, parent: ^Container, path: string, entries: []Entry,
+	deadline_ns: i64 = 0, options: Mount_Options = {},
+) -> w.Future(w.Unit) {
 	return w.async(async_mount_entry, Async_Mount_Args{
 		container = c,
 		parent = parent,

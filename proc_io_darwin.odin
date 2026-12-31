@@ -21,7 +21,8 @@ pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	if posix.socketpair(.UNIX, .STREAM, .IP, &fds) != .OK { return 0, 0, false }
 	for fd in fds {
 		if !_net_prepare_socket(fd) {
-			_ = posix.close(fds[0]); _ = posix.close(fds[1])
+			_ = posix.close(fds[0])
+			_ = posix.close(fds[1])
 			return 0, 0, false
 		}
 	}
@@ -32,7 +33,8 @@ pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	fds: [2]posix.FD
 	if posix.pipe(&fds) != .OK { return 0, 0, false }
 	if !pio_set_cloexec(fds[0]) || !pio_set_cloexec(fds[1]) || !pio_set_nonblock(fds[0]) {
-		_ = posix.close(fds[0]); _ = posix.close(fds[1])
+		_ = posix.close(fds[0])
+		_ = posix.close(fds[1])
 		return 0, 0, false
 	}
 	return fds[0], fds[1], true

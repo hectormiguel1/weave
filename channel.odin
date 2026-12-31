@@ -55,10 +55,7 @@ chan_init :: proc($T: typeid, capacity: int) -> (Chan(T), Error) {
 			if capacity > max(int)/size_of(T) { return {}, .Out_Of_Memory }
 			allocator := context.allocator
 			buf, err := make([]T, capacity, allocator)
-			if err != nil || len(buf) != capacity {
-				if len(buf) > 0 { delete(buf, allocator) }
-				return {}, .Out_Of_Memory
-			}
+			if err != nil { return {}, .Out_Of_Memory }
 			c.buffer = buf
 			c.allocator = allocator
 		}

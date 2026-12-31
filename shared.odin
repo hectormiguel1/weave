@@ -42,7 +42,10 @@ shared :: proc(f: Future($T)) -> (s: Shared_Future(T)) {
 	t := &rt.tasks[f.token.slot]
 	if t.parent != current_task() ||
 	   t.completion != nil ||
-	   t.shared_result != nil {s.err = .Invalid_Future;return}
+	   t.shared_result != nil {
+		s.err = .Invalid_Future
+		return
+	}
 	p.token, p.frame, p.cleanup, p.refs = f.token, t.data, t.cleanup, 2
 	t.shared_result, t.observed = p, true
 	if t.state == .Complete {shared_publish_locked(rt, t)}
@@ -89,7 +92,7 @@ shared_release :: proc(f: Shared_Future($T)) {
 	shared_drop(p)
 }
 
-shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
+shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (out: T, err: Error) {
 	if f.err != .None {return {}, f.err}
 	rt, p := tls_runtime, f.state
 	if rt == nil || p == nil || rt.id != p.token.runtime || tls_task == 0 || blocking_region_active() {
@@ -98,8 +101,7 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
 	{
 		sync.guard(&rt.mutex)
 		if !p.ready {
-			w, err := wait_register_locked(rt, current_task(), true, .Join, deadline_ns)
-			if err != .None { return {}, err }
+			w := wait_register_locked(rt, current_task(), true, .Join, deadline_ns) or_return
 			// The stack node stays live through publication or unlink on interruption.
 			node := Shared_Waiter{token = w, next = p.waiters}
 			p.waiters = (^Shared_Waiter)(rawptr(&node))
@@ -114,7 +116,13 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
 	result := (^Result(T))(p.frame)
 	value := result.value
 	when T == Blob { value = blob_retain(value) }
-	return value, result.err != .None ? result.err : p.err
+	err = result.err != .None ? result.err : p.err
+	when T == []Dir_Entry {
+		// Owned async_ls listings read nil on error. The frame still owns
+		// the storage until the last release runs the producer cleanup.
+		if err != .None && p.cleanup == async_ls_cleanup { return nil, err }
+	}
+	return value, err
 }
 
 @(private) Continuation :: struct($A, $B, $C, $F: typeid) {
@@ -148,7 +156,7 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (T, Error) {
 	}
 	cleanup := proc(data: rawptr) {
 		a := (^Continuation(A, B, C, F))(data)
-		when B == Blob {blob_release(a.result.value)}
+		when B == Blob {release_result(a.result.value)}
 		shared_release(a.input)
 		frame_free(data)
 	}

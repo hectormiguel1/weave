@@ -154,6 +154,58 @@ uring_reads_native_or_fallback :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, Error.None)
 }
 
+// A refused fallback reports -1: with the only blocking worker held and its single queue slot
+// taken, the fallback job never runs, so ring_read and ring_write return -1 with .Capacity,
+// like every other refused ring_io path.
+@(private)
+uring_fallback_refused_body :: proc(dir: string) -> Error {
+	path := fmt.tprintf("%s/refused.bin", dir)
+	fd, errno := linux.open(fmt.ctprintf("%s", path), {.CREAT, .RDWR, .TRUNC}, {.IRUSR, .IWUSR})
+	if errno != nil { return fail("open refused file", .IO) }
+	defer linux.close(fd)
+
+	hold: Pool_Test_Gate
+	holder := async(pools_test_cancel_child, &hold)
+	start_deadline := deadline_after(10 * time.Second)
+	for sync.atomic_load(&hold.started) == 0 {
+		if deadline_expired(start_deadline) {
+			sync.atomic_store(&hold.release, 1)
+			_, _ = await(holder)
+			return fail("holder never started")
+		}
+		yield()
+	}
+
+	queued: Pool_Test_Gate
+	queued_child := async(pools_test_cancel_child, &queued)
+	// One teardown releases both gates before joining either child. The queued job cannot
+	// start while the holder spins, so separate defers would deadlock in LIFO order.
+	defer {
+		sync.atomic_store(&hold.release, 1)
+		sync.atomic_store(&queued.release, 1)
+		_, _ = await(holder)
+		_, _ = await(queued_child)
+	}
+	pool := pools_find(runtime_id())
+	if pool == nil { return fail("find pools") }
+	if _, ok := pools_test_wait_queued(&pool.blocking); !ok { return fail("queue fallback job") }
+
+	fallback: Ring
+	buffer := make([]byte, 8, context.temp_allocator)
+	if n, err := ring_read(&fallback, fd, buffer, 0); err != .Capacity || n != -1 {
+		return fail("refused fallback read", err)
+	}
+	if n, err := ring_write(&fallback, fd, buffer, 0); err != .Capacity || n != -1 {
+		return fail("refused fallback write", err)
+	}
+	return .None
+}
+
+@(test)
+uring_fallback_refused_reports_minus_one :: proc(t: ^testing.T) {
+	test_in_dir(t, uring_fallback_refused_body, {blocking_workers = 1, pool_capacity = 1})
+}
+
 // Reads the kernel path without any fault. A native ring must use the kernel for each short op.
 // Without native setup the ring falls back to the pool, and the test reports that.
 @(private)

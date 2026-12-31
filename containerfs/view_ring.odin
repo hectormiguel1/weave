@@ -41,11 +41,14 @@ View_Completion :: struct { ticket: u64, view: View, err: w.Error }
 
 // Use fresh, zero-initialized storage. The optional wake hook runs outside
 // locks on the loop task. It should notify the host and return promptly.
-view_ring_init :: proc(r: ^View_Ring, c: ^Container, capacity: int, wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {}) -> w.Error {
+view_ring_init :: proc(
+	r: ^View_Ring, c: ^Container, capacity: int,
+	wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {},
+) -> w.Error {
 	if options.parallelism < 0 || options.parallelism > 32 { return .Invalid }
 	if r == nil || c == nil || capacity <= 0 || capacity > max(int)/size_of(View_Slot) { return .Invalid }
 	if r.container != nil { return .Busy }
-	if err := pin(c); err != .None { return err }
+	pin(c) or_return
 	context.allocator = runtime.heap_allocator()
 	slots, err := make([]View_Slot, capacity)
 	if err != nil { unpin(c); return .Out_Of_Memory }
@@ -175,7 +178,7 @@ view_ring_recv :: proc(r: ^View_Ring, deadline_ns: i64 = 0) -> (View_Completion,
 
 // Run once in a Weave task. Close drains admissions. Cancellation stops
 // the loop after any in-flight worker returns. Destroy reclaims unread views.
-view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
+view_ring_run :: proc(r: ^View_Ring) -> (unit: w.Unit, err: w.Error) {
 	if r == nil || r.container == nil { return {}, .Invalid }
 	if _, ok := sync.atomic_compare_exchange_strong(&r.running, 0, 1); !ok { return {}, .Busy }
 	defer {
@@ -183,7 +186,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
 		publish(r)
 	}
 	for {
-		if err := w.check_cancel(); err != .None { return {}, err }
+		w.check_cancel() or_return
 		at := sync.atomic_load(&r.completed)
 		end := sync.atomic_load(&r.submitted)
 		if at == end {
@@ -194,8 +197,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
 				continue
 			}
 			if closed { return {}, .None }
-			_, err := w.chan_recv(&r.work.signal)
-			if err != .None { return {}, err }
+			w.chan_recv(&r.work.signal) or_return
 			continue
 		}
 		i := int(at % u64(len(r.slots)))
@@ -222,7 +224,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
 		}
 		if ready < n {
 			// The consumer may already be reusing the published prefix.
-			if e := decode_cold(batch[ready:], r.options.parallelism); e != .None { return {}, e }
+			decode_cold(batch[ready:], r.options.parallelism) or_return
 			sync.atomic_store(&r.completed, at+u64(n))
 			publish(r)
 		}

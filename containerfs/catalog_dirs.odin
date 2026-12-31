@@ -11,9 +11,9 @@ import w ".."
 // specific mount with filesystem(c) or add a reversible catalog_put edit.
 catalog_ops := w.FS_Ops{open = catalog_open, borrow = catalog_lease, stat = catalog_stat, list = catalog_list}
 
-catalog_stat :: proc(p: rawptr, path: string) -> (w.FS_Info, w.Error) {
+catalog_stat :: proc(p: rawptr, path: string) -> (stat: w.FS_Info, err: w.Error) {
 	t := (^Catalog)(p)
-	if e := catalog_read(t); e != .None { return {}, e }
+	catalog_read(t) or_return
 	defer sync.atomic_sub(&t.access, 1)
 	if path == "" || path == "." || path == "/" { return {kind = .Directory}, .None }
 	best: Source
@@ -34,9 +34,9 @@ catalog_stat :: proc(p: rawptr, path: string) -> (w.FS_Info, w.Error) {
 
 Candidate :: struct { item: w.Dir_Entry, index: int }
 
-catalog_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> ([]w.Dir_Entry, w.Error) {
+catalog_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> (entries: []w.Dir_Entry, err: w.Error) {
 	t := (^Catalog)(p)
-	if e := catalog_read(t); e != .None { return nil, e }
+	catalog_read(t) or_return
 	defer sync.atomic_sub(&t.access, 1)
 	context.allocator = allocator
 	found := path == "" || path == "." || path == "/"
@@ -76,7 +76,8 @@ catalog_list :: proc(p: rawptr, path: string, allocator: runtime.Allocator) -> (
 		best := i
 		for j < len(all) && all[j].item.name == all[i].item.name {
 			a, b := all[j], all[best]
-			if (a.item.kind == .File && b.item.kind != .File) || (a.item.kind == b.item.kind && wins(t.sources[a.index], t.sources[b.index])) {
+			if (a.item.kind == .File && b.item.kind != .File) ||
+			   (a.item.kind == b.item.kind && wins(t.sources[a.index], t.sources[b.index])) {
 				best = j
 			}
 			j += 1

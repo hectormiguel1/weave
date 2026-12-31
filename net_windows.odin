@@ -128,9 +128,8 @@ Net_Entry :: struct {
 	return 0, .Invalid
 }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
-	addr_len, err := _net_address_len(a)
-	if err != .None { return {}, err }
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (sock: Socket_Fd, err: Error) {
+	addr_len := _net_address_len(a) or_return
 	kind := tcp ? win.SOCK_STREAM : win.SOCK_DGRAM
 	protocol := tcp ? win.IPPROTO_TCP : win.IPPROTO_UDP
 	fd := win.socket(win.c_int(a.ss_family), win.c_int(kind), win.c_int(protocol))
@@ -143,7 +142,9 @@ Net_Entry :: struct {
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	ptr, size := raw_data(buf), win.c_int(min(len(buf), int(max(win.c_int))))
 	length := win.c_int(size_of(Net_Sockaddr))
 	n: win.c_int
@@ -167,7 +168,8 @@ Net_Entry :: struct {
 		if resumed {
 			code: win.c_int
 			len := win.c_int(size_of(code))
-			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR || code != 0 {
+			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR ||
+			   code != 0 {
 				return 0, .Failed
 			}
 			return 0, .Done
@@ -188,9 +190,8 @@ Net_Entry :: struct {
 	return 0, .Failed
 }
 
-@(private) _net_local :: proc(owner: u64, fd: win.SOCKET, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner)
-	if serr != .None { return {}, serr }
+@(private) _net_local :: proc(owner: u64, fd: win.SOCKET, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+	r := _net_scope(owner) or_return
 	sync.lock(&r.mu)
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return {}, .Closed }
 	a: win.SOCKADDR_STORAGE_LH

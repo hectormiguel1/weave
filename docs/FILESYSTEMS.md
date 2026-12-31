@@ -68,7 +68,7 @@ edit :: proc(fs: w.FS) -> w.Error {
 
 | Call inside a task | Behavior |
 | --- | --- |
-| `ls(path, fs)` | Returns immediate children sorted by name. Release the snapshot with `free_listing` once, including results from `async_ls`. |
+| `ls(path, fs)` | Returns immediate children sorted by name. Release a successful snapshot with `free_listing` once, including results from `async_ls`. A failed or cancelled listing returns `nil` and an error. |
 | `stat_path(path, fs)` | Returns `FS_Info` with the kind and logical file size. Native stat reports symbolic links themselves. |
 | `mkdir(path, fs)`, `mkdir_all(path, fs)` | Create one directory or ensure a directory and all its parents exist. |
 | `create_file(path, fs)` | Create an empty file exclusively. Fails if it exists. |

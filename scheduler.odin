@@ -20,7 +20,10 @@ Options :: struct {
 
 @(private) Task_State :: Task_Status
 @(private) Wait_State :: enum { None, Registering, Parked, Woken }
-Wait_Reason :: enum { Other, Sleep, Join, Channel_Send, Channel_Receive, Select, Semaphore, Wait_Group, Socket_Read, Socket_Write, Pool_Job, File_IO, Explicit }
+Wait_Reason :: enum {
+	Other, Sleep, Join, Channel_Send, Channel_Receive, Select, Semaphore,
+	Wait_Group, Socket_Read, Socket_Write, Pool_Job, File_IO, Explicit,
+}
 Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, wait_generation: u32, outcome: Error }
 @(private) Task_Record :: struct {
     using task: Task_Header,
@@ -242,7 +245,8 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
 }
 
 @(private) task_valid_locked :: proc(rt: ^Runtime, t: Task_Token) -> bool {
-    return t.runtime == rt.id && int(t.slot) < len(rt.tasks) && t.slot != 0 && rt.tasks[t.slot].generation == t.generation && rt.tasks[t.slot].state != .Free
+    return t.runtime == rt.id && int(t.slot) < len(rt.tasks) && t.slot != 0 &&
+        rt.tasks[t.slot].generation == t.generation && rt.tasks[t.slot].state != .Free
 }
 
 @(private) task_link_child_locked :: proc(rt: ^Runtime, parent_slot, child_slot: u32) {
@@ -250,7 +254,11 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
 	child := &rt.tasks[child_slot]
 	child.sibling_prev = parent.child_tail
 	child.sibling_next = 0
-	if parent.child_tail == 0 { parent.child_head = child_slot } else { rt.tasks[parent.child_tail].sibling_next = child_slot }
+	if parent.child_tail == 0 {
+		parent.child_head = child_slot
+	} else {
+		rt.tasks[parent.child_tail].sibling_next = child_slot
+	}
 	parent.child_tail = child_slot
 }
 
@@ -260,8 +268,16 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
 	if parent_token.slot == 0 || parent_token.slot >= u32(len(rt.tasks)) { return }
 	parent := &rt.tasks[parent_token.slot]
 	if parent.generation != parent_token.generation || parent.state == .Free { return }
-	if child.sibling_prev == 0 { parent.child_head = child.sibling_next } else { rt.tasks[child.sibling_prev].sibling_next = child.sibling_next }
-	if child.sibling_next == 0 { parent.child_tail = child.sibling_prev } else { rt.tasks[child.sibling_next].sibling_prev = child.sibling_prev }
+	if child.sibling_prev == 0 {
+		parent.child_head = child.sibling_next
+	} else {
+		rt.tasks[child.sibling_prev].sibling_next = child.sibling_next
+	}
+	if child.sibling_next == 0 {
+		parent.child_tail = child.sibling_prev
+	} else {
+		rt.tasks[child.sibling_next].sibling_prev = child.sibling_prev
+	}
 	child.sibling_prev, child.sibling_next = 0, 0
 }
 
@@ -348,7 +364,11 @@ Timer_Entry :: struct { deadline_ns: i64, task_slot: u32, task_generation: u32, 
 
 // A running task is permanently pinned to the worker that first dispatches it.
 @(private)
-task_submit :: proc(entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil, owner_worker: int = -1, detached_result: bool = false, direct: Direct_Entry = nil, direct_deadline: i64 = 0, ready: bool = false, ready_result: Error = .None) -> (Task_Token, Error) {
+task_submit :: proc(
+	entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil, owner_worker: int = -1,
+	detached_result: bool = false, direct: Direct_Entry = nil, direct_deadline: i64 = 0,
+	ready: bool = false, ready_result: Error = .None,
+) -> (Task_Token, Error) {
     rt := tls_runtime
     if rt == nil || entry == nil { return {}, .Invalid }
     sync.guard(&rt.mutex)
@@ -414,7 +434,10 @@ task_submit :: proc(entry: Task_Entry, data: rawptr, cleanup: Task_Cleanup = nil
 }
 
 @(private)
-wait_begin :: proc(tok: Task_Token, interruptible: bool = true, reason: Wait_Reason = .Other, deadline: i64 = 0, on_timer: Error = .Deadline) -> (Wait_Token, Error) {
+wait_begin :: proc(
+	tok: Task_Token, interruptible: bool = true, reason: Wait_Reason = .Other,
+	deadline: i64 = 0, on_timer: Error = .Deadline,
+) -> (Wait_Token, Error) {
     rt := tls_runtime
     if rt == nil || tls_task == 0 || tok.runtime != rt.id || blocking_region_active() { return {}, .Invalid }
     sync.guard(&rt.mutex)
@@ -425,7 +448,10 @@ wait_begin :: proc(tok: Task_Token, interruptible: bool = true, reason: Wait_Rea
 // Caller has validated the task. Joins know both deadlines up front, so
 // register the earlier one with a single heap operation.
 @(private)
-wait_register_locked :: proc(rt: ^Runtime, tok: Task_Token, interruptible: bool, reason: Wait_Reason, deadline: i64 = 0, on_timer: Error = .Deadline) -> (Wait_Token, Error) {
+wait_register_locked :: proc(
+	rt: ^Runtime, tok: Task_Token, interruptible: bool, reason: Wait_Reason,
+	deadline: i64 = 0, on_timer: Error = .Deadline,
+) -> (Wait_Token, Error) {
     t := &rt.tasks[tok.slot]
     if interruptible && t.cancelled { return {}, .Cancelled }
     t.wait_generation += 1
@@ -472,7 +498,9 @@ wait_begin_pool :: proc(gate, inherit: bool, explicit_ns: i64) -> (w: Wait_Token
     sync.lock(&rt.mutex)
     if task_valid_locked(rt, w.task) {
         t := &rt.tasks[w.task.slot]
-        if t.wait_generation == w.generation && (t.wait_state == .Registering || t.wait_state == .Woken) { wait_clear_locked(rt, w.task.slot) }
+        if t.wait_generation == w.generation && (t.wait_state == .Registering || t.wait_state == .Woken) {
+            wait_clear_locked(rt, w.task.slot)
+        }
     }
     sync.unlock(&rt.mutex)
 }
@@ -554,7 +582,9 @@ set_deadline_ns :: proc(absolute_ns: i64) -> Error {
 // as they stood when the wait ended. They are read in the critical section that ends the wait, so a
 // caller that must report them (a pool call) does not take the runtime mutex again.
 @(private)
-wait_park_status :: proc(w: Wait_Token, interruptible: bool = true) -> (result: Error, cancelled: bool, task_deadline_ns: i64) {
+wait_park_status :: proc(
+	w: Wait_Token, interruptible: bool = true,
+) -> (result: Error, cancelled: bool, task_deadline_ns: i64) {
     rt := tls_runtime
     if rt == nil || tls_task == 0 { return .Invalid, false, 0 }
     sync.guard(&rt.mutex)
@@ -606,7 +636,6 @@ wait_park_status :: proc(w: Wait_Token, interruptible: bool = true) -> (result: 
 // microseconds before it sleeps. It is a little longer than a futex sleep and wake round trip,
 // and it is the most CPU time one idle transition can spend.
 SCHEDULER_IDLE_SPIN_NS :: 20_000
-SCHEDULER_ADAPTIVE_SPIN :: #config(WEAVE_ADAPTIVE_SPIN, false)
 SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
 
 // scheduler_idle_spin returns when `seq` no longer holds `seen` or the spin budget is used up.
@@ -620,20 +649,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
             sync.cpu_relax()
         }
         if i64(time.tick_since(start)) >= budget { return false }
-    }
-}
-
-// Per-thread feedback keeps repeated long jobs from paying a full spin
-// on both ends while retaining the short-job fast path for bursts.
-@(private) adaptive_spin :: proc(seq: ^u64, seen: u64, budget: ^i64) {
-    when !SCHEDULER_ADAPTIVE_SPIN {
-        _ = scheduler_idle_spin(seq,seen)
-        return
-    }
-    if scheduler_idle_spin(seq,seen,budget^) {
-        budget^ = min(i64(SCHEDULER_IDLE_SPIN_NS),budget^+4_000)
-    } else {
-        budget^ = max(i64(2_000),budget^/2)
     }
 }
 
@@ -906,8 +921,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     idx := th.user_index
     worker := &rt.workers[idx]
     tls_runtime, tls_worker = rt, idx
-    when CACHE_FRAMES { frame_cache.active = true }
-    defer { when CACHE_FRAMES { frame_cache_flush() } }
     tls_task, tls_generation = 0, 0
     context = runtime.default_context()
     context.logger = rt.logger
@@ -929,7 +942,6 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         }
     }
     spun := false
-    spin_budget := i64(SCHEDULER_IDLE_SPIN_NS)
     for {
         sync.lock(&rt.mutex)
         if rt.live == 0 { rt.stopping = true }
@@ -942,7 +954,10 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
             timer_remove_locked(rt, item.task_slot)
             if item.task_slot >= u32(len(rt.tasks)) { continue }
             t := &rt.tasks[item.task_slot]
-            if t.generation != item.task_generation || t.wait_generation != item.wait_generation || t.wait_deadline_ns != item.deadline_ns || !t.wait_interruptible { continue }
+            if t.generation != item.task_generation || t.wait_generation != item.wait_generation ||
+               t.wait_deadline_ns != item.deadline_ns || !t.wait_interruptible {
+                continue
+            }
             if t.wait_state != .Parked && t.wait_state != .Registering { continue }
             t.wait_deadline_ns = 0
             wait_complete_locked(rt, item.task_slot, item.outcome, timer = true)
@@ -956,7 +971,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
                 spun = true
                 seen := sync.atomic_load(&worker.wake_seq)
                 sync.unlock(&rt.mutex)
-                adaptive_spin(&worker.wake_seq, seen, &spin_budget)
+                _ = scheduler_idle_spin(&worker.wake_seq, seen)
                 continue
             }
             earliest: i64 = 0
@@ -1052,21 +1067,16 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     rt.logger = context.logger
     rt.stack_size = options.stack_size
     if rt.stack_size < 64*1024 { rt.stack_size = 256*1024 }
-    if u64(max_tasks) > u64(max(u32)) || max_tasks > max(int)/size_of(Task_Record) || max_tasks > max(int)/size_of(Timer_Entry) {
+    if u64(max_tasks) > u64(max(u32)) || max_tasks > max(int)/size_of(Task_Record) ||
+       max_tasks > max(int)/size_of(Timer_Entry) {
         return .Out_Of_Memory
     }
     tasks, tasks_err := make([]Task_Record, max_tasks)
-    if tasks_err != nil || len(tasks) != max_tasks {
-        if len(tasks) > 0 { delete(tasks) }
-        return .Out_Of_Memory
-    }
+    if tasks_err != nil { return .Out_Of_Memory }
     rt.tasks = tasks
     defer delete(rt.tasks)
     timer_heap, timer_err := make([]Timer_Entry, max_tasks)
-    if timer_err != nil || len(timer_heap) != max_tasks {
-        if len(timer_heap) > 0 { delete(timer_heap) }
-        return .Out_Of_Memory
-    }
+    if timer_err != nil { return .Out_Of_Memory }
     rt.timer_heap = timer_heap
     defer delete(rt.timer_heap)
     for i in 0..<max_tasks { rt.tasks[i].timer_index = -1 }
@@ -1077,10 +1087,7 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     total_workers := n + options.spare_workers
     if total_workers > max(int)/size_of(Worker) { return .Out_Of_Memory }
     workers_buf, workers_err := make([]Worker, total_workers)
-    if workers_err != nil || len(workers_buf) != total_workers {
-        if len(workers_buf) > 0 { delete(workers_buf) }
-        return .Out_Of_Memory
-    }
+    if workers_err != nil { return .Out_Of_Memory }
     rt.workers = workers_buf
     defer delete(rt.workers)
     rt.base_workers = n
@@ -1213,7 +1220,7 @@ check_cancel :: proc() -> Error {
 
 checkpoint :: proc() -> Error {
 	if blocking_region_active() { return .Invalid }
-	if err := check_cancel(); err != .None { return err }
+	check_cancel() or_return
 	yield()
 	return check_cancel()
 }
@@ -1247,7 +1254,7 @@ yield :: proc() { _ = scheduler_yield(false) }
 
 sleep :: proc(duration: time.Duration) -> Error {
     if duration <= 0 { yield(); return check_cancel() }
-    if err := check_cancel(); err != .None { return err }
+    check_cancel() or_return
     return sleep_until(deadline_after(duration))
 }
 
@@ -1269,8 +1276,7 @@ task_join_internal :: proc(tok: Task_Token, interruptible: bool, observe: bool, 
 @(private) join_pending_locked :: proc(rt: ^Runtime, t: ^Task_Record, interruptible: bool, deadline: i64) -> Error {
     for t.state != .Complete {
         if tls_task == 0 || blocking_region_active() { return .Invalid }
-        w, err := wait_register_locked(rt, current_task(), interruptible, .Join, deadline)
-        if err != .None { return err }
+        w := wait_register_locked(rt, current_task(), interruptible, .Join, deadline) or_return
         t.join_waiter, t.has_join_waiter = w, true
         result := wait_park_locked(rt, interruptible)
         if t.has_join_waiter && t.join_waiter == w { t.has_join_waiter = false }

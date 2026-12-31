@@ -9,19 +9,12 @@ import "core:testing"
 import "core:time"
 
 future_hits: int
-future_fail: runtime.Source_Code_Location
 
-// Tests share counters and a failure location, so each body holds this lock for
+// Tests share counters, so each body holds this lock for
 // its whole run. This is test instrumentation protection, not a runtime limit.
 future_test_mutex: sync.Mutex
 
 Aligned :: struct #align(64) { lanes: [8]u64 }
-
-future_check :: proc(cond: bool, loc := #caller_location) -> Error {
-	if cond { return .None }
-	future_fail = loc
-	return .Invalid
-}
 
 // ---- procedures used as async/spawn bodies ----
 
@@ -65,18 +58,40 @@ fut_dispatcher_callback :: proc(value: int, err: Error) {
 }
 
 fut_sleep_value :: proc() -> (int, Error) {
-	if err := sleep(30 * time.Millisecond); err != .None { return 0, err }
+	if err := sleep(5 * time.Millisecond); err != .None { return 0, err }
 	return 42, .None
 }
 
+fut_wait_stage :: proc(want: int) -> bool {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
+		if sync.atomic_load(&future_stage) == want { return true }
+		yield()
+	}
+	return sync.atomic_load(&future_stage) == want
+}
+
+fut_wait_ready :: proc(f: Future($T)) -> bool {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
+		if f->is_ready() { return true }
+		yield()
+	}
+	return f->is_ready()
+}
+
 // Blocks for longer than the test may take. Cancellation must wake it.
-fut_block_sleep :: proc() -> (int, Error) { return 0, sleep(5 * time.Second) }
+fut_block_sleep :: proc() -> (int, Error) { return 0, sleep(100 * time.Millisecond) }
 
 // Signals that it started, then polls until the root releases it. It ignores
 // cancellation so the noninterruptible await has to drain it.
 fut_poll_gate :: proc() -> (int, Error) {
 	sync.atomic_store(&future_stage, 1)
-	for sync.atomic_load(&future_stage) != 2 { yield() }
+	deadline := deadline_after(100 * time.Millisecond)
+	for sync.atomic_load(&future_stage) != 2 {
+		if deadline_expired(deadline) { return 0, .Deadline }
+		yield()
+	}
 	return 40, .None
 }
 
@@ -84,6 +99,10 @@ fut_poll_gate :: proc() -> (int, Error) {
 // parent, so this await must be rejected without consuming or releasing it.
 fut_await_foreign :: proc(f: Future(int)) -> (int, Error) {
 	return await(f)
+}
+
+fut_finish_foreign :: proc(token: Task_Token) -> Error {
+	return finish(token)
 }
 
 // ---- running apps ----
@@ -99,26 +118,26 @@ app_variants :: proc() -> Error {
 	h := async(fut_aligned_err, 9)
 
 	x := await(a) or_return
-	future_check(x == 40) or_return
+	check(x == 40) or_return
 	y := await(b) or_return
-	future_check(y == 4) or_return
+	check(y == 4) or_return
 	cv, ce := await(c)
-	future_check(cv == 0 && ce == .IO) or_return
+	check(cv == 0 && ce == .IO) or_return
 	dv := await(d) or_return
-	future_check(dv == 5) or_return
+	check(dv == 5) or_return
 	status0 := async(fut_status_value0)
 	status0_value, status0_err := await(status0)
-	future_check(status0_value == .None && status0_err == .None) or_return
+	check(status0_value == .None && status0_err == .None) or_return
 	status1 := async(fut_status_value1, 1)
 	status1_value, status1_err := await(status1)
-	future_check(status1_value == .Invalid && status1_err == .None) or_return
+	check(status1_value == .Invalid && status1_err == .None) or_return
 	_ = await(e) or_return
 	_ = await(f) or_return
-	future_check(sync.atomic_load(&future_hits) == 8) or_return
+	check(sync.atomic_load(&future_hits) == 8) or_return
 	ga := await(g) or_return
-	future_check(ga.lanes[7] == 8) or_return
+	check(ga.lanes[7] == 8) or_return
 	ha, he := await(h)
-	future_check(he == .None && ha.lanes[0] == 9) or_return
+	check(he == .None && ha.lanes[0] == 9) or_return
 	return .None
 }
 
@@ -126,32 +145,32 @@ app_copied_consumed :: proc() -> Error {
 	a := async(fut_value0)
 	b := a
 	x := await(a) or_return
-	future_check(x == 40) or_return
+	check(x == 40) or_return
 	_, e := await(b)
-	future_check(e == .Invalid_Future) or_return
-	future_check(cancel(b) == .Invalid_Future) or_return
-	future_check(cancel_and_join(b) == .Invalid_Future) or_return
+	check(e == .Invalid_Future) or_return
+	check(cancel(b) == .Invalid_Future) or_return
+	check(cancel_and_join(b) == .Invalid_Future) or_return
 	return .None
 }
 
 app_cancel :: proc() -> Error {
 	// Cancelled before its first run: the child sees the request immediately.
 	a := async(fut_until_cancel)
-	future_check(cancel(a) == .None) or_return
+	check(cancel(a) == .None) or_return
 	// The child never ran, so the scheduler's cancellation is the only result.
 	_, e := await(a)
-	future_check(e == .Cancelled) or_return
+	check(e == .Cancelled) or_return
 
 	// Cancel and join in one step, then the handle is stale.
 	b := async(fut_until_cancel)
-	future_check(cancel_and_join(b) == .Cancelled) or_return
+	check(cancel_and_join(b) == .Cancelled) or_return
 	_, be := await(b)
-	future_check(be == .Invalid_Future) or_return
+	check(be == .Invalid_Future) or_return
 
 	// Cancelling a completed child is harmless and does not change its result.
 	c := async(fut_value0)
 	x := await(c) or_return
-	future_check(x == 40) or_return
+	check(x == 40) or_return
 	return .None
 }
 
@@ -159,38 +178,49 @@ app_cross_task :: proc() -> Error {
 	f := async(fut_value0)
 	r := async(fut_await_foreign, f)
 	_, e := await(r)
-	future_check(e == .Invalid_Future) or_return
+	check(e == .Invalid_Future) or_return
 	// The rejected await left the parent's handle intact.
 	x := await(f) or_return
-	future_check(x == 40) or_return
+	check(x == 40) or_return
+	return .None
+}
+
+app_finish_foreign :: proc() -> Error {
+	check(finish(Task_Token{runtime = 0}) == .Invalid) or_return
+	f := async(fut_value0)
+	finisher := async(fut_finish_foreign, f.token)
+	finish_result, finish_err := await(finisher)
+	if finish_err != .None || finish_result != .None { return .Invalid }
+	x := await(f) or_return
+	check(x == 40) or_return
 	return .None
 }
 
 app_capacity :: proc() -> Error {
 	// max_tasks = 2 leaves only the root slot, so every admission fails.
 	f := async(fut_value0)
-	future_check(f->status() == .Launch_Failed && f->is_ready() && !f->is_cancelled()) or_return
-	future_check(f->cancel() == .Capacity) or_return
+	check(f->status() == .Launch_Failed && f->is_ready() && !f->is_cancelled()) or_return
+	check(f->cancel() == .Capacity) or_return
 	_, e := await(f)
-	future_check(e == .Capacity) or_return
+	check(e == .Capacity) or_return
 	g := async(fut_void0)
-	future_check(g->status() == .Launch_Failed && g->is_ready()) or_return
+	check(g->status() == .Launch_Failed && g->is_ready()) or_return
 	_, ge := await(g)
-	future_check(ge == .Capacity) or_return
+	check(ge == .Capacity) or_return
 	return .None
 }
 
 app_spawn :: proc() -> Error {
-	future_check(spawn(fut_void0) == .None) or_return
-	future_check(spawn(fut_void1, 3) == .None) or_return
-	future_check(spawn(fut_status0) == .None) or_return
+	check(spawn(fut_void0) == .None) or_return
+	check(spawn(fut_void1, 3) == .None) or_return
+	check(spawn(fut_status0) == .None) or_return
 	return .None
 }
 
 // The spawned child returns an error. Its scope reap must report it to the
 // owner, so run() returns that error even though the owner succeeded.
 app_spawn_error :: proc() -> Error {
-	future_check(spawn(fut_status1, 4) == .None) or_return
+	check(spawn(fut_status1, 4) == .None) or_return
 	return .None
 }
 
@@ -209,10 +239,10 @@ app_fanout :: proc() -> Error {
 	sum := 0
 	for i := len(futs) - 1; i >= 0; i -= 1 {
 		v := await(futs[i]) or_return
-		future_check(v == i + 2) or_return
+		check(v == i + 2) or_return
 		sum += v
 	}
-	future_check(sum == 31*32/2 + 2*32) or_return
+	check(sum == 31*32/2 + 2*32) or_return
 	return .None
 }
 
@@ -234,12 +264,12 @@ app_blocked_sibling :: proc() -> Error {
 app_observed_errors :: proc() -> Error {
 	a := async(fut_partial)
 	av, ae := await(a)
-	future_check(av == 5 && ae == .IO) or_return
+	check(av == 5 && ae == .IO) or_return
 	b := async(fut_invalid_payload)
 	bv, be := await(b)
-	future_check(bv == 9 && be == .Invalid) or_return
+	check(bv == 9 && be == .Invalid) or_return
 	_, bse := await(b)
-	future_check(bse == .Invalid_Future) or_return
+	check(bse == .Invalid_Future) or_return
 	return .None
 }
 
@@ -255,7 +285,7 @@ app_invalid_payload_releases :: proc() -> Error {
 		}
 		f := async(fn)
 		v, e := await(f)
-		future_check(v == 9 && e == expected) or_return
+		check(v == 9 && e == expected) or_return
 	}
 	return .None
 }
@@ -263,20 +293,20 @@ app_invalid_payload_releases :: proc() -> Error {
 app_timed_wait :: proc() -> Error {
 	f := async(fut_sleep_value)
 	v, e := await_until(f, deadline_after(time.Millisecond))
-	future_check(v == 0 && e == .Deadline) or_return
+	check(v == 0 && e == .Deadline) or_return
 	// The timed-out wait left the handle unconsumed, so a longer wait succeeds.
-	v2, e2 := await_until(f, deadline_after(5 * time.Second))
-	future_check(v2 == 42 && e2 == .None) or_return
+	v2, e2 := await_until(f, deadline_after(100 * time.Millisecond))
+	check(v2 == 42 && e2 == .None) or_return
 	_, e3 := await(f)
-	future_check(e3 == .Invalid_Future) or_return
+	check(e3 == .Invalid_Future) or_return
 	return .None
 }
 
 // A completed child whose own error is .Deadline is a result, not a timeout.
 app_deadline_payload :: proc() -> Error {
 	f := async(fut_deadline_payload)
-	v, e := await_until(f, deadline_after(5 * time.Second))
-	future_check(v == 0 && e == .Deadline) or_return
+	v, e := await_until(f, deadline_after(100 * time.Millisecond))
+	check(v == 0 && e == .Deadline) or_return
 	return .None
 }
 
@@ -285,13 +315,13 @@ app_deadline_payload :: proc() -> Error {
 app_cancelled_waiter :: proc() -> Error {
 	sync.atomic_store(&future_stage, 0)
 	f := async(fut_poll_gate)
-	for sync.atomic_load(&future_stage) != 1 { yield() }
-	future_check(task_cancel(current_task()) == .None) or_return
-	_, te, completed := await_until_outcome(f, deadline_after(5 * time.Second))
-	future_check(te == .Cancelled && !completed) or_return
+	if !fut_wait_stage(1) { _ = cancel_and_join(f); return .Deadline }
+	check(task_cancel(current_task()) == .None) or_return
+	_, te, completed := await_until_outcome(f, deadline_after(100 * time.Millisecond))
+	check(te == .Cancelled && !completed) or_return
 	sync.atomic_store(&future_stage, 2)
 	x, e := await(f)
-	future_check(x == 40 && e == .None) or_return
+	check(x == 40 && e == .None) or_return
 	return .None
 }
 
@@ -305,9 +335,9 @@ app_blocking_region_rejects :: proc() -> Error {
 	_, te := await_until(f, 0)
 	ce := cancel_and_join(f)
 	leave_blocking()
-	future_check(ae == .Invalid && te == .Invalid && ce == .Invalid) or_return
+	check(ae == .Invalid && te == .Invalid && ce == .Invalid) or_return
 	x, e := await(f)
-	future_check(x == 42 && e == .None) or_return
+	check(x == 42 && e == .None) or_return
 	return .None
 }
 
@@ -315,7 +345,7 @@ app_blocking_region_rejects :: proc() -> Error {
 app_zero_deadline_waits :: proc() -> Error {
 	f := async(fut_sleep_value)
 	v, e := await_until(f, 0)
-	future_check(v == 42 && e == .None) or_return
+	check(v == 42 && e == .None) or_return
 	return .None
 }
 
@@ -325,35 +355,35 @@ method_chain_consume :: proc(value: int) -> (int, Error) { return value * 2, .No
 app_future_methods :: proc() -> Error {
 	calls := 0
 	f := async(fut_counted, &calls)
-	future_check(f->status() == .Pending || f->is_ready()) or_return
+	check(f->status() == .Pending || f->is_ready()) or_return
 	v := f->await() or_return
-	future_check(v == 2) or_return
-	future_check(calls == 1) or_return
-	future_check(f->status() == .Stale) or_return
+	check(v == 2) or_return
+	check(calls == 1) or_return
+	check(f->status() == .Stale) or_return
 	_, stale, done := f->try_await()
-	future_check(stale == .Invalid_Future && !done) or_return
+	check(stale == .Invalid_Future && !done) or_return
 	x := async(fut_counted, &calls)->await() or_return
 	doubled, err := method_chain_consume(x)
-	future_check(err == .None && doubled == 6 && calls == 2) or_return
+	check(err == .None && doubled == 6 && calls == 2) or_return
 	return .None
 }
 
 app_future_outcome :: proc() -> Error {
 	// A child error named Deadline is consumed as a child result.
 	f := async(fut_deadline_payload)
-	v, err, completed := f->await_until_outcome(deadline_after(5 * time.Second))
-	future_check(v == 0 && err == .Deadline && completed) or_return
+	v, err, completed := f->await_until_outcome(deadline_after(100 * time.Millisecond))
+	check(v == 0 && err == .Deadline && completed) or_return
 	// An immediate timed-out waiter returns completed=false and leaves the handle.
 	g := async(fut_sleep_value)
 	_, timeout_err := g->await_timeout(0)
 	did_finish := timeout_err == .None
-	future_check(timeout_err == .Deadline && !did_finish && !g->is_ready()) or_return
-	v2, err2, done2 := g->await_until_outcome(deadline_after(5 * time.Second))
-	future_check(v2 == 42 && err2 == .None && done2) or_return
+	check(timeout_err == .Deadline && !did_finish && !g->is_ready()) or_return
+	v2, err2, done2 := g->await_until_outcome(deadline_after(100 * time.Millisecond))
+	check(v2 == 42 && err2 == .None && done2) or_return
 	h := async(fut_until_cancel)
-	future_check(h->cancel() == .None) or_return
-	_, child_cancel_err, child_cancelled := h->await_until_outcome(deadline_after(5 * time.Second))
-	future_check(child_cancel_err == .Cancelled && child_cancelled) or_return
+	check(h->cancel() == .None) or_return
+	_, child_cancel_err, child_cancelled := h->await_until_outcome(deadline_after(100 * time.Millisecond))
+	check(child_cancel_err == .Cancelled && child_cancelled) or_return
 	return .None
 }
 
@@ -368,50 +398,50 @@ app_nil_future :: proc() -> Error {
 	status1_fn: proc(int) -> Error = nil
 	a := async(value_fn)
 	_, ae := a->await()
-	future_check(ae == .Invalid && a->status() == .Launch_Failed && a->is_ready()) or_return
+	check(ae == .Invalid && a->status() == .Launch_Failed && a->is_ready()) or_return
 	b := async(error_fn)
 	_, be := b->await()
-	future_check(be == .Invalid) or_return
+	check(be == .Invalid) or_return
 	c := async(void_fn)
 	_, ce := c->await()
-	future_check(ce == .Invalid) or_return
+	check(ce == .Invalid) or_return
 	d := async(status_fn)
 	_, de := d->await()
-	future_check(de == .Invalid) or_return
+	check(de == .Invalid) or_return
 	e := async(value1_fn, 1)
 	_, ee := e->await()
-	future_check(ee == .Invalid) or_return
+	check(ee == .Invalid) or_return
 	f := async(error1_fn, 1)
 	_, fe := f->await()
-	future_check(fe == .Invalid) or_return
+	check(fe == .Invalid) or_return
 	g := async(void1_fn, 1)
 	_, ge := g->await()
-	future_check(ge == .Invalid) or_return
-	future_check(spawn(void_fn) == .Invalid) or_return
-	future_check(spawn(status_fn) == .Invalid) or_return
-	future_check(spawn(void1_fn, 1) == .Invalid) or_return
-	future_check(spawn(status1_fn, 1) == .Invalid) or_return
+	check(ge == .Invalid) or_return
+	check(spawn(void_fn) == .Invalid) or_return
+	check(spawn(status_fn) == .Invalid) or_return
+	check(spawn(void1_fn, 1) == .Invalid) or_return
+	check(spawn(status1_fn, 1) == .Invalid) or_return
 	return .None
 }
 
 app_future_status_transitions :: proc() -> Error {
 	sync.atomic_store(&future_stage, 0)
 	f := async(fut_poll_gate)
-	for sync.atomic_load(&future_stage) != 1 { yield() }
-	future_check(f->status() == .Pending && !f->is_ready()) or_return
-	future_check(f->cancel() == .None && f->is_cancelled()) or_return
+	if !fut_wait_stage(1) { _ = cancel_and_join(f); return .Deadline }
+	check(f->status() == .Pending && !f->is_ready()) or_return
+	check(f->cancel() == .None && f->is_cancelled()) or_return
 	sync.atomic_store(&future_stage, 2)
-	for !f->is_ready() { yield() }
-	future_check(f->status() == .Ready) or_return
+	if !fut_wait_ready(f) { _, _ = await(f); return .Deadline }
+	check(f->status() == .Ready) or_return
 	x, e := f->await()
-	future_check(x == 40 && e == .None && f->status() == .Stale) or_return
+	check(x == 40 && e == .None && f->status() == .Stale) or_return
 
 	g := async(fut_until_cancel)
-	future_check(g->cancel() == .None) or_return
-	for !g->is_ready() { yield() }
-	future_check(g->status() == .Cancelled && g->is_cancelled()) or_return
+	check(g->cancel() == .None) or_return
+	if !fut_wait_ready(g) { _, _ = await(g); return .Deadline }
+	check(g->status() == .Cancelled && g->is_cancelled()) or_return
 	_, ge := g->await()
-	future_check(ge == .Cancelled) or_return
+	check(ge == .Cancelled) or_return
 	return .None
 }
 
@@ -426,10 +456,10 @@ app_future_then_on :: proc() -> Error {
 	future_callback_value, future_callback_error = 0, .None
 	f := async(fut_partial)
 	if err := f->then_on(&dispatcher, fut_dispatcher_callback); err != .None { return err }
-	future_check(f->status() == .Stale) or_return
+	check(f->status() == .Stale) or_return
 	ran, pump_err := dispatcher_pump(&dispatcher, 1)
-	future_check(pump_err == .None && ran == 1) or_return
-	future_check(future_callback_value == 5 && future_callback_error == .IO) or_return
+	check(pump_err == .None && ran == 1) or_return
+	check(future_callback_value == 5 && future_callback_error == .IO) or_return
 	if err := dispatcher_close(&dispatcher); err != .None { return err }
 	return dispatcher_destroy(&dispatcher)
 }
@@ -437,12 +467,8 @@ app_future_then_on :: proc() -> Error {
 // ---- tests ----
 
 run_future_app :: proc(t: ^testing.T, app: proc() -> Error, options := Options{workers = 1, max_tasks = 64}, loc := #caller_location) {
-	future_fail = {}
 	err := run(app, options)
 	testing.expect_value(t, err, Error.None, loc)
-	if err != .None {
-		testing.expectf(t, false, "failed at %v", future_fail, loc = loc)
-	}
 }
 
 run_future_test :: proc(t: ^testing.T, app: proc() -> Error, options := Options{workers = 1, max_tasks = 64}, loc := #caller_location, reset_hits := false) {
@@ -596,6 +622,11 @@ test_future_then_on_method :: proc(t: ^testing.T) {
 	run_future_test(t, app_future_then_on)
 }
 
+@(test)
+test_future_finish_foreign_valid_token :: proc(t: ^testing.T) {
+	run_future_test(t, app_finish_foreign, Options{workers = 2, max_tasks = 64})
+}
+
 // Same as app_blocked_sibling with the sibling created first, so the failure is
 // found only after the blocked child has been created earlier in the scope.
 app_blocked_sibling_reversed :: proc() -> Error {
@@ -607,4 +638,25 @@ app_blocked_sibling_reversed :: proc() -> Error {
 @(test)
 test_future_blocked_sibling_reversed :: proc(t: ^testing.T) {
 	run_blocked_sibling_test(t, app_blocked_sibling_reversed)
+}
+
+@(test)
+test_future_finish_completed_child_in_blocking_region :: proc(t: ^testing.T) {
+	app := proc() -> Error {
+		child := async(fut_value0)
+		for _ in 0..<1000 {
+			if child->is_ready() { break }
+			yield()
+		}
+		if !child->is_ready() { return .Deadline }
+
+		if enter_blocking() != .None { return .Invalid }
+		finish_err := finish(child.token)
+		leave_blocking()
+		if finish_err != .Invalid { return .Invalid }
+
+		value, child_err := await(child)
+		return .None if value == 40 && child_err == .None else .Invalid
+	}
+	run_future_test(t, app, Options{workers = 1, spare_workers = 1, max_tasks = 64})
 }
