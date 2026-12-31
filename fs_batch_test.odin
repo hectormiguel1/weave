@@ -369,7 +369,7 @@ batch_test_queued_app :: proc() -> Error {
 	deadline := deadline_after(30 * time.Millisecond)
 	hold := Batch_Test_Hold{until = deadline + i64(5 * time.Millisecond)}
 	h := async(batch_test_hold_child, &hold)
-	for sync.atomic_load(&hold.started) == 0 { yield() }
+	if !wait_flag(&hold.started) { _, _ = await(h); return .Deadline }
 
 	reqs := [2]Read_Range{{path = "full", dst = nil}, {path = "full", dst = nil}}
 	results: [2]Transfer

@@ -246,7 +246,11 @@ group_deadline_at_registration_preserves_winner :: proc(t: ^testing.T) {
 		fs := []Future(int){async(group_value, 42)}
 		check := group_validate(fs) or_return
 		if check.ready >= 0 { return .Invalid }
-		for !is_ready(fs[0]) { yield() }
+		deadline := deadline_after(100 * time.Millisecond)
+		for !is_ready(fs[0]) {
+			if deadline_expired(deadline) { _, _ = await(fs[0]); return .Deadline }
+			yield()
+		}
 		set_deadline_ns(deadline_now_ns()-1) or_return
 		index, stop := group_wait_next(fs, 0)
 		set_deadline_ns(0) or_return

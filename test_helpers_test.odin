@@ -55,7 +55,8 @@ in_temp_dir :: proc(body: proc(dir: string) -> Error, pattern := "weave-test-*",
 // wait_flag polls an atomic flag through weave's sleep, for a bounded time.
 @(private)
 wait_flag :: proc(flag: ^int) -> bool {
-	for _ in 0..<5000 {
+	deadline := deadline_after(100 * time.Millisecond)
+	for deadline_now_ns() < deadline {
 		if sync.atomic_load(flag) != 0 {
 			return true
 		}
