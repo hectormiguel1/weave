@@ -2,7 +2,7 @@
 
 Weave uses one path API for disk files, custom providers and mounted containers. A zero `FS` selects the host filesystem. Providers can expose only the operations they support.
 
-Run [`examples/virtual_files`](../examples/virtual_files/main.odin) to read generated files individually and in batches.
+Run [`examples/virtual_files`](https://github.com/hectormiguel1/weave/blob/main/examples/virtual_files/main.odin) to read generated files individually and in batches.
 
 ## Receiver calls
 
@@ -98,7 +98,7 @@ Edits and retained versions use heap memory outside the decoded cache budget. A 
 
 ## TAR and ZIP
 
-Import [archivefs](../archivefs) as `af`, [containerfs](../containerfs) as `cf` and Weave as `w`. Mount reads from any provider with whole-file reads. Save writes to any provider with whole-file writes. Build a new archive with `cf.mount_empty`, edit the tree, then call `af.save`. For a ZIP inside a TAR, save the innermost archive first.
+Import [archivefs](https://github.com/hectormiguel1/weave/tree/main/archivefs) as `af`, [containerfs](https://github.com/hectormiguel1/weave/tree/main/containerfs) as `cf` and Weave as `w`. Mount reads from any provider with whole-file reads. Save writes to any provider with whole-file writes. Build a new archive with `cf.mount_empty`, edit the tree, then call `af.save`. For a ZIP inside a TAR, save the innermost archive first.
 
 ```odin
 update_pack :: proc() -> w.Error {
@@ -120,7 +120,7 @@ update_pack :: proc() -> w.Error {
 }
 ```
 
-`af.async_mount` and `af.async_save` return `Future(Unit)`. Keep the container at a stable address and the provider and paths alive until completion. Await a successful mount before making receiver calls. Always unmount a successful mount. For an executable round trip, see the [nested archive tests](../archivefs/archive_test.odin).
+`af.async_mount` and `af.async_save` return `Future(Unit)`. Keep the container at a stable address and the provider and paths alive until completion. Await a successful mount before making receiver calls. Always unmount a successful mount. For an executable round trip, see the [nested archive tests](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive_test.odin).
 
 Mounting expands regular files into a writable memory tree on a blocking worker. Import defaults to 256 MiB of decoded file data, 65,536 entries and an expansion ratio of 1,032 where stored sizes are known. Configure these with `af.Options`. Encoded input, metadata, later edits and encoding scratch space are outside these limits.
 
@@ -130,7 +130,7 @@ Saving serializes a consistent tree while holding the mount's writer lock. Reads
 
 ## Implementing a provider
 
-Declare only the procedure fields your backend supports, or embed the full [typed table](../fs_provider.odin) with `using callbacks: w.Provider_Ops(^Drive)`. The adapter supplies the typed receiver. For example, this read-only provider serves a range of a borrowed byte slice.
+Declare only the procedure fields your backend supports, or embed the full [typed table](https://github.com/hectormiguel1/weave/blob/main/fs_provider.odin) with `using callbacks: w.Provider_Ops(^Drive)`. The adapter supplies the typed receiver. For example, this read-only provider serves a range of a borrowed byte slice.
 
 ```odin
 Drive :: struct {
@@ -156,13 +156,13 @@ read_header :: proc(bytes: []byte) -> w.Error {
 }
 ```
 
-Keep the receiver and any embedded procedure tables alive and initialized through every operation. Supply your own synchronization for concurrent mutable state. Set the callbacks before binding and keep them fixed. Omitted operations return `.Unsupported`. Weave implements batches and file copies from the underlying read and write callbacks. See the [typed provider tests](../fs_provider_test.odin).
+Keep the receiver and any embedded procedure tables alive and initialized through every operation. Supply your own synchronization for concurrent mutable state. Set the callbacks before binding and keep them fixed. Omitted operations return `.Unsupported`. Weave implements batches and file copies from the underlying read and write callbacks. See the [typed provider tests](https://github.com/hectormiguel1/weave/blob/main/fs_provider_test.odin).
 
 ### Low-level callbacks
 
 Set `FS.ops` to a stable `^w.FS_Ops` with any subset of `stat`, `list` and `change`. Keep the table immutable after publishing it. A list callback allocates the entry slice and each name with the supplied allocator.
 
-The change callback receives a borrowed `w.FS_Change`. Dispatch on `op` and return a `Transfer`. For `.Truncate`, `offset` is the target size. For `.Rename`, `destination` is the new path. Return `.Unsupported` for operations you do not implement. See the [provider definitions](../fs_ops.odin) for signatures.
+The change callback receives a borrowed `w.FS_Change`. Dispatch on `op` and return a `Transfer`. For `.Truncate`, `offset` is the target size. For `.Rename`, `destination` is the new path. Return `.Unsupported` for operations you do not implement. See the [provider definitions](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin) for signatures.
 
 ## Read calls
 
@@ -352,7 +352,7 @@ Mounting the child decodes the parent member once and pins those bytes until chi
 
 A plain member shares its mapped or decoded backing. A compressed leaf decodes in full on its first read, even for a small range. Independently compressed blocks can be indexed separately to bound that cost.
 
-`cf.filesystem(&inner)` makes the same decoded bytes available through ordinary Weave file reads. These calls use the blocking pool and copy into owned or caller-supplied memory. The [compressed pack example](../examples/compressed_pack/main.odin) exercises both paths.
+`cf.filesystem(&inner)` makes the same decoded bytes available through ordinary Weave file reads. These calls use the blocking pool and copy into owned or caller-supplied memory. The [compressed pack example](https://github.com/hectormiguel1/weave/blob/main/examples/compressed_pack/main.odin) exercises both paths.
 
 ### Cache and expansion limits
 
@@ -413,7 +413,7 @@ Mutations through `cf.catalog_filesystem` return `.Unsupported`. Write through `
 
 `catalog_try_view` returns `.Busy` if a mount index is locked or a member needs decoding. `catalog_view` can wait on a blocking worker. Finish setup before publishing the catalog. Keep the catalog at a stable address and do not unmount containers it owns.
 
-Join pending jobs, destroy rings and release views before calling `cf.catalog_destroy`. Stop direct access to borrowed container pointers first. Outstanding pins return `.Busy`. Successful teardown unmounts children before parents and retires the catalog. The [compressed pack example](../examples/compressed_pack/main.odin) demonstrates a nested mount, an asynchronous read of an edit and a revert.
+Join pending jobs, destroy rings and release views before calling `cf.catalog_destroy`. Stop direct access to borrowed container pointers first. Outstanding pins return `.Busy`. Successful teardown unmounts children before parents and retires the catalog. The [compressed pack example](https://github.com/hectormiguel1/weave/blob/main/examples/compressed_pack/main.odin) demonstrates a nested mount, an asynchronous read of an edit and a revert.
 
 ### Picking a read path
 
@@ -444,4 +444,4 @@ Use direct views for ready bytes. The ring is optional and its channel notificat
 
 ## Nested containers
 
-Mount the parent before its child and keep both containers at stable addresses. The child index uses offsets relative to the selected parent entry. A mounted child pins its parent, so unmount the child first. Join every read before unmounting either container. See [`examples/nested_pack`](../examples/nested_pack) for a complete example.
+Mount the parent before its child and keep both containers at stable addresses. The child index uses offsets relative to the selected parent entry. A mounted child pins its parent, so unmount the child first. Join every read before unmounting either container. See [`examples/nested_pack`](https://github.com/hectormiguel1/weave/tree/main/examples/nested_pack) for a complete example.

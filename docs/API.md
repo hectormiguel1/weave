@@ -1,6 +1,6 @@
 # Weave API reference
 
-[Getting started](../README.md) · [Runnable examples](../examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md) · [Lifecycle, ownership and limits](lifecycle.md)
+[Getting started](https://github.com/hectormiguel1/weave/blob/main/README.md) · [Runnable examples](https://github.com/hectormiguel1/weave/tree/main/examples/) · [Filesystem providers](FILESYSTEMS.md) · [Recipes](RECIPES.md) · [Lifecycle, ownership and limits](lifecycle.md)
 
 [Launch](#launching-work) · [Futures](#future-methods) · [Scopes](#explicit-scopes) · [Groups](#groups) · [Deadlines](#deadlines) · [Channels](#channels-and-select) · [Event streams](#event-streams) · [Host threads](#host-threads-dispatcher-and-then_on) · [Pools](#pools) · [Files](#files) · [Sockets](#sockets) · [Processes](#processes-and-pipes) · [Options](#runtime-options) · [Errors](#errors)
 
@@ -101,7 +101,7 @@ scale :: proc(factor: int, n: int) -> (int, w.Error) {
 scaled := w.capture(f, 3)->then(scale)
 ```
 
-`capture` returns an alias of the original future. You can consume it once across all aliases. A worker transform runs only on success and borrows the input for the call. A dispatcher callback receives the result and error, including failures. See [the UI queue](../examples/ui_queue/main.odin) for a complete example.
+`capture` returns an alias of the original future. You can consume it once across all aliases. A worker transform runs only on success and borrows the input for the call. A dispatcher callback receives the result and error, including failures. See [the UI queue](https://github.com/hectormiguel1/weave/blob/main/examples/ui_queue/main.odin) for a complete example.
 
 ### Status
 
@@ -157,7 +157,7 @@ fmt.println(err, st)
 
 ## Explicit scopes
 
-An explicit scope gives one block of work a fixed set of children and a single result. `scope` runs the block and returns its error. `scope_report` also returns a `Scope_Report`. `async_scope` launches the same block and returns a `Future(Scope_Report)`. The procedures and types are in [`scope.odin`](../scope.odin).
+An explicit scope gives one block of work a fixed set of children and a single result. `scope` runs the block and returns its error. `scope_report` also returns a `Scope_Report`. `async_scope` launches the same block and returns a `Future(Scope_Report)`. The procedures and types are in [`scope.odin`](https://github.com/hectormiguel1/weave/blob/main/scope.odin).
 
 The three call groups accept zero-argument bodies or one typed argument. `scope` and `scope_report` run each scope in its own task and wait for it. `async_scope` returns a future for that task. A nil body and calls made inside a blocking region return `.Invalid` without launching the scope task.
 
@@ -427,7 +427,7 @@ Multiple listeners on one source divide the events among them. Use one listener 
 
 ### Deliver events to a host thread
 
-Attach a dispatcher to the destination thread and register a callback on a buffered stream. You can pass a typed capture or omit it for a callback that takes only the event. The [events example](../examples/events/main.odin) connects a worker listener to a host listener through a second bounded stream.
+Attach a dispatcher to the destination thread and register a callback on a buffered stream. You can pass a typed capture or omit it for a callback that takes only the event. The [events example](https://github.com/hectormiguel1/weave/blob/main/examples/events/main.odin) connects a worker listener to a host listener through a second bounded stream.
 
 ```odin
 show_progress :: proc(app: ^App, event: Progress) {
@@ -463,7 +463,7 @@ Weave runs inside `w.run` on its own threads. A host such as a UI toolkit keeps 
 
 ### Run a host session
 
-The [host loop example](../examples/host_loop/README.md) handles a full channel, a full dispatcher and a runner that stops before all jobs finish. The program below uses its [host package](../examples/host_loop/host/host.odin) to submit five jobs. The observer runs on the calling thread. Use it to update UI state.
+The [host loop example](https://github.com/hectormiguel1/weave/blob/main/examples/host_loop/README.md) handles a full channel, a full dispatcher and a runner that stops before all jobs finish. The program below uses its [host package](https://github.com/hectormiguel1/weave/blob/main/examples/host_loop/host/host.odin) to submit five jobs. The observer runs on the calling thread. Use it to update UI state.
 
 ```odin
 package main
@@ -558,7 +558,7 @@ read_header :: proc(f: ^w.File) -> w.Error {
 - Arguments are shallow copies. Keep handles, paths, buffers, request arrays, output pointers and provider state alive and free of conflicting access until the child finishes. A timed-out waiter can still have a running child. Join it before returning from the procedure that owns the storage.
 - A successful dial or accept transfers a socket to the consumer. Close it with `close`. An unconsumed result is closed at child cleanup. `async_accept` and `async_recv_from` take an optional peer address pointer before the deadline.
 - Pass an empty, exclusive `File` or `Process_Result` to the `_into` calls. After joining, release any live file with `close_file_cleanup` and delete the process output arrays. This applies even if you discarded the future's status.
-- Pool saturation can return `.Capacity`. Once an OS operation or callback starts, cancellation waits for it to finish so it cannot touch released memory. An indefinitely blocked native call can occupy its pool thread indefinitely. Other tasks can still run. The [I/O benchmark](../benchmarks/io/README.md) measures the warm paths.
+- Pool saturation can return `.Capacity`. Once an OS operation or callback starts, cancellation waits for it to finish so it cannot touch released memory. An indefinitely blocked native call can occupy its pool thread indefinitely. Other tasks can still run. The [I/O benchmark](https://github.com/hectormiguel1/weave/blob/main/benchmarks/io/README.md) measures the warm paths.
 
 ## Files
 
@@ -569,7 +569,7 @@ read_header :: proc(f: ^w.File) -> w.Error {
 - `read_ranges_at(&f, ranges, results)` and `write_ranges_at` take `[]File_Range` with a buffer and absolute offset per range. Check each `Transfer` in the completed prefix for errors, including EOF. A cancelled batch leaves the remaining result slots untouched.
 - `read_file(path, fs = {}, deadline_ns = 0)` reads through a native or caller-supplied `FS`. It returns bytes allocated with the calling task's `context.allocator`. The caller owns and frees them with `delete(data, context.allocator)`, including when the call returns an error.
 - `async_read_file(path, fs = {}, deadline_ns = 0)` starts a whole-file read and returns `Future([]byte)`. Consume it with `->await()` or another future join. The child allocates the returned bytes with `runtime.heap_allocator()`, and the caller frees them with `delete(data, runtime.heap_allocator())` after taking the result, including when the returned error is not `.None`. An unclaimed result is cleaned up with the child frame.
-- A custom `FS` supplies `data` and a `load` callback with the shape `proc(data: rawptr, path: string, allocator: runtime.Allocator) -> ([]byte, Error)`. The callback allocates its result with the supplied allocator. A custom `FS` never falls back to the host filesystem. See [filesystem providers](FILESYSTEMS.md) and [`examples/virtual_files`](../examples/virtual_files).
+- A custom `FS` supplies `data` and a `load` callback with the shape `proc(data: rawptr, path: string, allocator: runtime.Allocator) -> ([]byte, Error)`. The callback allocates its result with the supplied allocator. A custom `FS` never falls back to the host filesystem. See [filesystem providers](FILESYSTEMS.md) and [`examples/virtual_files`](https://github.com/hectormiguel1/weave/tree/main/examples/virtual_files).
 - `read_file_at` reads a byte range through `FS.read_at`. `read_files_at` processes `Read_Range` requests in order and writes one `Transfer` per request.
 - `file_stat`, `file_sync` and `close_file` complete the handle API. `file_stream(&f)` adapts the file to `core:io` without copying. The file must outlive the stream.
 - A file call runs on the blocking pool. On Linux, `Options.enable_uring` can route positional reads and writes to the ring. Windows accepts and ignores that option. Only one call per `File` may be in flight, and a second returns `.Busy`.
@@ -585,7 +585,7 @@ Use `fs := w.native_fs()` for disk or `fs := w.provider_fs(&drive)` for a [typed
 
 [Writable mounts](FILESYSTEMS.md#writable-paths) keep edits in memory until unmount. Export files with `copy_file` or [save a TAR or ZIP](FILESYSTEMS.md#tar-and-zip) before closing. Release directory listings with `free_listing`.
 
-For repeated reads, borrow a range with `cf.view` and release it once with `defer cf.release_view(&v)`. A cold compressed member decodes in full. See [cache limits](FILESYSTEMS.md#compressed-members-and-nested-packs) and the [compressed pack example](../examples/compressed_pack/main.odin).
+For repeated reads, borrow a range with `cf.view` and release it once with `defer cf.release_view(&v)`. A cold compressed member decodes in full. See [cache limits](FILESYSTEMS.md#compressed-members-and-nested-packs) and the [compressed pack example](https://github.com/hectormiguel1/weave/blob/main/examples/compressed_pack/main.odin).
 
 Await `cf.async_mount` before starting `cf.async_mount_child`. Child offsets are relative to the selected entry. Unmount the child first or the parent returns `.Busy`. To search several mounts by path, use a [catalog](FILESYSTEMS.md#one-filesystem-across-several-mounts).
 

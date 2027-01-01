@@ -4,41 +4,41 @@ This page records how Weave behaves in the sources it links. It inventories exis
 
 ## API groups and dependency direction
 
-A facade is a set of forwarding declarations to the root package. The root import and a facade reach the same declaration, which the [consumer test](../tests/consumer/packages_test.odin) checks. [CONTRIBUTING.md](../CONTRIBUTING.md) asks for a new public alias in the matching facade.
+A facade is a set of forwarding declarations to the root package. The root import and a facade reach the same declaration, which the [consumer test](https://github.com/hectormiguel1/weave/blob/main/tests/consumer/packages_test.odin) checks. [CONTRIBUTING.md](https://github.com/hectormiguel1/weave/blob/main/CONTRIBUTING.md) asks for a new public alias in the matching facade.
 
 | Facade | Aliases | Groups |
 | --- | --- | --- |
-| [`tasks`](../tasks/aliases.odin) | 114 | Futures, launch forms, promises, shared futures, group waits, completion queues, scopes, runtime lifecycle, blocking regions, semaphores, fiber mutexes, wait groups, pool calls, diagnostics, `runtime_status`, `then_on_owned` |
-| [`files`](../files/aliases.odin) | 106 | `File` handles, positional I/O, ranges, Blob, the `FS` record, providers, path mutations, `FS_Handle`, directory walks, async file calls |
-| [`streams`](../streams/aliases.odin) | 44 | Channels, `select`, event streams, listeners, the dispatcher, `then_on`, `then_on_owned` |
-| [`net`](../net/aliases.odin) | 34 | Sockets, DNS, async socket calls |
+| [`tasks`](https://github.com/hectormiguel1/weave/blob/main/tasks/aliases.odin) | 114 | Futures, launch forms, promises, shared futures, group waits, completion queues, scopes, runtime lifecycle, blocking regions, semaphores, fiber mutexes, wait groups, pool calls, diagnostics, `runtime_status`, `then_on_owned` |
+| [`files`](https://github.com/hectormiguel1/weave/blob/main/files/aliases.odin) | 106 | `File` handles, positional I/O, ranges, Blob, the `FS` record, providers, path mutations, `FS_Handle`, directory walks, async file calls |
+| [`streams`](https://github.com/hectormiguel1/weave/blob/main/streams/aliases.odin) | 44 | Channels, `select`, event streams, listeners, the dispatcher, `then_on`, `then_on_owned` |
+| [`net`](https://github.com/hectormiguel1/weave/blob/main/net/aliases.odin) | 34 | Sockets, DNS, async socket calls |
 
 Start with the [API reference](API.md) when choosing a facade. The root also exposes lower-level calls.
 
 - Advanced integration exports own or inspect runtime services. They are the pool lifecycle in `tasks`, the socket-table lifecycle and `NET_*` constants in `net`, diagnostics snapshots and traces, and the explicit `Ring` calls that only the root exports.
-- These root helpers have no facade alias. [`future.odin`](../future.odin) exports `launch`, `finish`, `owned_data`, `alloc_frame` and `frame_free`. [`pools.odin`](../pools.odin) exports `pool_run`, `pool_run_cleanup`, `pool_submit_wait`, `pools_acquire`, `pools_release` and the `POOL_FINISHED_*` values. [`scheduler.odin`](../scheduler.odin) exports `wait_set_deadline`, `task_join_until` and `scheduler_stack_stats`.
-- [`direct_io.odin`](../direct_io.odin) uses `#+private`. Only Weave can call its helpers, including `direct_async` and `owned_async`.
+- These root helpers have no facade alias. [`future.odin`](https://github.com/hectormiguel1/weave/blob/main/future.odin) exports `launch`, `finish`, `owned_data`, `alloc_frame` and `frame_free`. [`pools.odin`](https://github.com/hectormiguel1/weave/blob/main/pools.odin) exports `pool_run`, `pool_run_cleanup`, `pool_submit_wait`, `pools_acquire`, `pools_release` and the `POOL_FINISHED_*` values. [`scheduler.odin`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin) exports `wait_set_deadline`, `task_join_until` and `scheduler_stack_stats`.
+- [`direct_io.odin`](https://github.com/hectormiguel1/weave/blob/main/direct_io.odin) uses `#+private`. Only Weave can call its helpers, including `direct_async` and `owned_async`.
 - `@(private)` keeps a declaration inside its package. For example, the scheduler shares `Task_Token` with other Weave files. Use `@(private = "file")` for file scope. The dispatcher keeps `dispatcher_post_owned` and `queue_completion` package-private.
 
 | Layer | Imports |
 | --- | --- |
-| [`common`](../common/error.odin), [`fsmodel`](../fsmodel/fs.odin) | Nothing from Weave |
-| [`memory`](../memory/blob.odin) | `common` |
+| [`common`](https://github.com/hectormiguel1/weave/blob/main/common/error.odin), [`fsmodel`](https://github.com/hectormiguel1/weave/blob/main/fsmodel/fs.odin) | Nothing from Weave |
+| [`memory`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin) | `common` |
 | Root `weave` | `common`, `memory`, `fsmodel` |
 | `tasks`, `files`, `streams`, `net` | The root only |
-| [`containerfs`](../containerfs/container.odin) | The root |
-| [`archivefs`](../archivefs/archive.odin) | The root and `containerfs` |
+| [`containerfs`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin) | The root |
+| [`archivefs`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin) | The root and `containerfs` |
 
 The root depends on the three data packages. Facades import the root.
 
 ## Operation lifecycle
 
-One task holds one slot of the task table for its whole life. [`scheduler.odin`](../scheduler.odin) keeps a slot in `Free`, `Queued`, `Running`, `Parked` or `Complete`, and a wait moves through `Registering`, `Parked` and `Woken`. `Runtime.mutex` serializes every change to slots, queues, timers and cancellation flags.
+One task holds one slot of the task table for its whole life. [`scheduler.odin`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin) keeps a slot in `Free`, `Queued`, `Running`, `Parked` or `Complete`, and a wait moves through `Registering`, `Parked` and `Woken`. `Runtime.mutex` serializes every change to slots, queues, timers and cancellation flags.
 
 | Step | Lock held | What changes | Outcome of a race |
 | --- | --- | --- | --- |
 | Admit in `task_submit` | `Runtime.mutex` | A free slot becomes `Queued` and a child of the caller. It inherits the caller's effective deadline. | A cancelled or expired parent, a nil entry or a full table refuses before a slot is taken. A scope refusal returns the slot. |
-| Hold for a scope | `Runtime.mutex` | Under `max_concurrency` an admitted child keeps its slot until [`scope_promote_held_locked`](../scope_engine.odin) grants a permit and queues it. | A held child cancelled before dispatch ends `.Cancelled` without running and counts as skipped. |
+| Hold for a scope | `Runtime.mutex` | Under `max_concurrency` an admitted child keeps its slot until [`scope_promote_held_locked`](https://github.com/hectormiguel1/weave/blob/main/scope_engine.odin) grants a permit and queues it. | A held child cancelled before dispatch ends `.Cancelled` without running and counts as skipped. |
 | Submit a direct job | `Runtime.mutex`, then the pool lock | A pool worker runs the body with no fiber. The slot is `Parked` on `Pool_Job` and is not interruptible. | A full or closed pool leaves the child on the ordinary queue. |
 | Dispatch | `Runtime.mutex`, released before the switch | A fresh task gets a stack and an owner worker. | An expired or cancelled fresh task publishes its error without running. A resumed task always runs so its defers execute. |
 | Register a wait | `Runtime.mutex` | The wait generation increments and the timer is armed. | An interruptible wait on a cancelled task returns `.Cancelled` at once. |
@@ -54,17 +54,17 @@ One task holds one slot of the task table for its whole life. [`scheduler.odin`]
 | --- | --- | --- |
 | `scheduler_registry_mutex` | `Runtime.mutex` | `promise_resolve`, `runtime_snapshot`, and `wait_wake` or `task_cancel` from another runtime |
 | Channel or wait-group lock | `Runtime.mutex` | A peer completes a waiter through `wait_wake` |
-| Channel lock | `Dispatcher.mutex` | `stream_signal` and listener registration in [`stream.odin`](../stream.odin) |
+| Channel lock | `Dispatcher.mutex` | `stream_signal` and listener registration in [`stream.odin`](https://github.com/hectormiguel1/weave/blob/main/stream.odin) |
 | `Runtime.mutex` | Pool lock | `direct_submit_locked` enqueues a direct job |
-| Container tree `writer` | Container tree `mu` | Edits and `visit_tree` in [`tree.odin`](../containerfs/tree.odin) |
+| Container tree `writer` | Container tree `mu` | Edits and `visit_tree` in [`tree.odin`](https://github.com/hectormiguel1/weave/blob/main/containerfs/tree.odin) |
 
-The [dispatcher](../dispatcher.odin) releases its mutex before calling delivery and discard handlers. The scheduler drops `Runtime.mutex` around child cleanup in `drain_children_locked`. Pool shutdown removes the pool set from its registry and waits for borrowers to leave.
+The [dispatcher](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin) releases its mutex before calling delivery and discard handlers. The scheduler drops `Runtime.mutex` around child cleanup in `drain_children_locked`. Pool shutdown removes the pool set from its registry and waits for borrowers to leave.
 
-Shutdown is a cancel of the root token in [`shutdown.odin`](../shutdown.odin). `run` returns after `live` reaches zero and the workers are joined. Before the runtime leaves the registry it shuts down pools and the socket table, and `wait_shutdown_until` returns once that removal happened.
+Shutdown is a cancel of the root token in [`shutdown.odin`](https://github.com/hectormiguel1/weave/blob/main/shutdown.odin). `run` returns after `live` reaches zero and the workers are joined. Before the runtime leaves the registry it shuts down pools and the socket table, and `wait_shutdown_until` returns once that removal happened.
 
 ## Ownership matrix
 
-Arguments are shallow copies. A pointer, slice or string passed to a child stays borrowed until the child is joined or its callback has run. Frames come from `runtime.heap_allocator()` in [`future.odin`](../future.odin), and [`direct_io.odin`](../direct_io.odin) adds the retire and unclaimed-result cleanup.
+Arguments are shallow copies. A pointer, slice or string passed to a child stays borrowed until the child is joined or its callback has run. Frames come from `runtime.heap_allocator()` in [`future.odin`](https://github.com/hectormiguel1/weave/blob/main/future.odin), and [`direct_io.odin`](https://github.com/hectormiguel1/weave/blob/main/direct_io.odin) adds the retire and unclaimed-result cleanup.
 
 | Constructor | Input | Allocator | Refused before start | Result when consumed or abandoned | Side effects |
 | --- | --- | --- | --- | --- | --- |
@@ -96,27 +96,27 @@ Use `ran` from the pool `_outcome` calls to check whether the body ran. `Transfe
 | Dispatcher items | `capacity`, with reserved slots counted | Caller sets it | `.Capacity` |
 | Channel and stream events | `capacity` elements. Zero pairs each send with a waiting receiver | Caller sets it | `.Busy` from the try forms |
 | Completion results | `capacity`, one slot reserved per submitted future | Caller sets it | `.Capacity` |
-| io_uring entries | 32 at most, a power of two, in [`uring.odin`](../uring.odin) | 32 | `.Invalid` |
-| Trace records | 256, with the oldest overwritten in [`diagnostics_trace.odin`](../diagnostics_trace.odin) | Off | None |
-| Process output | `output_limit` for stdout and stderr combined in [`process.odin`](../process.odin) | 8 MiB | `.Capacity`, partial output freed |
-| Decoded members | `cache_bytes` per mount, an optional shared budget and a ratio of at most 1032 in [`compression.odin`](../containerfs/compression.odin) | 256 MiB | `.Capacity` or `.Invalid` at mount |
-| Archive import | Decoded payload, entries and ratio in [`archivefs.Options`](../archivefs/archive.odin) | 256 MiB, 65,536 entries, 1032 | `.Capacity`, `.Invalid` or `.Unsupported` |
+| io_uring entries | 32 at most, a power of two, in [`uring.odin`](https://github.com/hectormiguel1/weave/blob/main/uring.odin) | 32 | `.Invalid` |
+| Trace records | 256, with the oldest overwritten in [`diagnostics_trace.odin`](https://github.com/hectormiguel1/weave/blob/main/diagnostics_trace.odin) | Off | None |
+| Process output | `output_limit` for stdout and stderr combined in [`process.odin`](https://github.com/hectormiguel1/weave/blob/main/process.odin) | 8 MiB | `.Capacity`, partial output freed |
+| Decoded members | `cache_bytes` per mount, an optional shared budget and a ratio of at most 1032 in [`compression.odin`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin) | 256 MiB | `.Capacity` or `.Invalid` at mount |
+| Archive import | Decoded payload, entries and ratio in [`archivefs.Options`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin) | 256 MiB, 65,536 entries, 1032 | `.Capacity`, `.Invalid` or `.Unsupported` |
 
-Whole-file reads have no byte cap. `read_file`, `async_read_file`, `load_blob` and `copy_file` hold the entire file, and a native read grows its buffer by doubling. `runtime_status()` in [`status.odin`](../status.odin) returns the task, worker and pool counts of the calling runtime.
+Whole-file reads have no byte cap. `read_file`, `async_read_file`, `load_blob` and `copy_file` hold the entire file, and a native read grows its buffer by doubling. `runtime_status()` in [`status.odin`](https://github.com/hectormiguel1/weave/blob/main/status.odin) returns the task, worker and pool counts of the calling runtime.
 
 ## Filesystem provider semantics
 
-A zero `FS` selects native I/O in [`fs.odin`](../fs.odin). Any set field makes a custom `FS` that never falls back to disk. Callbacks run on blocking workers with the worker's default context and must not use the task context or call task APIs.
+A zero `FS` selects native I/O in [`fs.odin`](https://github.com/hectormiguel1/weave/blob/main/fs.odin). Any set field makes a custom `FS` that never falls back to disk. Callbacks run on blocking workers with the worker's default context and must not use the task context or call task APIs.
 
 | Provider | Whole-file read | Bounded read | Handle identity | Changes |
 | --- | --- | --- | --- | --- |
-| Native | Pool read, or io_uring when enabled | `read_file_at` opens and reads per request. One operation in flight per `File`, a second returns `.Busy` | The descriptor. An `FS_Handle` from [`fs_handles.odin`](../fs_handles.odin) closes only when nothing uses it | All operations. A whole-file write can leave a partial file |
+| Native | Pool read, or io_uring when enabled | `read_file_at` opens and reads per request. One operation in flight per `File`, a second returns `.Busy` | The descriptor. An `FS_Handle` from [`fs_handles.odin`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin) closes only when nothing uses it | All operations. A whole-file write can leave a partial file |
 | Callback `FS` | Needs `load` | Needs `read_at`, else `.Unsupported` | Needs `ops.open` | Needs `ops.change`. A missing callback returns `.Unsupported` |
-| Typed provider from [`provider_fs`](../fs_provider.odin) | Same record built from provider fields | Same | Same | Same. A field left nil is `.Unsupported` |
-| Mounted [`Container`](../containerfs/container.odin) | Copies the entry. A compressed member decodes in full on first use | `read_at` copies from a borrowed view | Read mode leases one version. Write modes follow the path and see the current version | Copy on write in memory, one writer per mount, lost at unmount |
-| [`Catalog`](../containerfs/catalog.odin) | Copies through the layer search | Same | Read only | `.Unsupported` |
-| [`archivefs`](../archivefs/archive.odin) | `mount` expands the archive into an editable tree on a worker | Through its container | Through its container | `save` encodes the tree in memory under the writer lock and replaces the destination with no atomic guarantee |
+| Typed provider from [`provider_fs`](https://github.com/hectormiguel1/weave/blob/main/fs_provider.odin) | Same record built from provider fields | Same | Same | Same. A field left nil is `.Unsupported` |
+| Mounted [`Container`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin) | Copies the entry. A compressed member decodes in full on first use | `read_at` copies from a borrowed view | Read mode leases one version. Write modes follow the path and see the current version | Copy on write in memory, one writer per mount, lost at unmount |
+| [`Catalog`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin) | Copies through the layer search | Same | Read only | `.Unsupported` |
+| [`archivefs`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin) | `mount` expands the archive into an editable tree on a worker | Through its container | Through its container | `save` encodes the tree in memory under the writer lock and replaces the destination with no atomic guarantee |
 
-Bounded reads copy at most `len(dst)` bytes and return `Transfer`. `n` counts the bytes completed before `err`, and a short read reports `.EOF`. [`read_files_at`](../fs_batch.odin) processes requests in order and writes only the completed prefix. A custom batch runs in one pool trip and sees cancel or deadline between callbacks. A compressed member may still require a full decode.
+Bounded reads copy at most `len(dst)` bytes and return `Transfer`. `n` counts the bytes completed before `err`, and a short read reports `.EOF`. [`read_files_at`](https://github.com/hectormiguel1/weave/blob/main/fs_batch.odin) processes requests in order and writes only the completed prefix. A custom batch runs in one pool trip and sees cancel or deadline between callbacks. A compressed member may still require a full decode.
 
-`read_file` returns memory from `context.allocator` and `async_read_file` from the heap. `copy_file` in [`fs_paths.odin`](../fs_paths.odin) reads the whole source before it replaces the destination. `cf.unmount` returns `.Busy` while a read, view or child mount is in flight and changes nothing. A container is one-shot, and every call through its `FS` returns `.Closed` after unmount.
+`read_file` returns memory from `context.allocator` and `async_read_file` from the heap. `copy_file` in [`fs_paths.odin`](https://github.com/hectormiguel1/weave/blob/main/fs_paths.odin) reads the whole source before it replaces the destination. `cf.unmount` returns `.Busy` while a read, view or child mount is in flight and changes nothing. A container is one-shot, and every call through its `FS` returns `.Closed` after unmount.

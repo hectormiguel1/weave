@@ -10,7 +10,7 @@ build-dir = "build/book"
 create-missing = false
 
 [output.html]
-site-url = "https://hectormiguel1.github.io/weave/"
+site-url = "/weave/"
 git-repository-url = "https://github.com/hectormiguel1/weave"
 edit-url-template = "https://github.com/hectormiguel1/weave/edit/main/{path}"
 default-theme = "navy"
