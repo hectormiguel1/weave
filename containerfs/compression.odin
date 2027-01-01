@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:compress"
 import "core:compress/deflate"
 import "core:compress/lz4"
+import "core:log"
 import "core:sync"
 
 import w ".."
@@ -107,8 +108,14 @@ cache_init :: proc(cache: ^Decode_Cache, records: []Record, opts: Mount_Options,
 	case .LZ4_Frame: err = lz4.decompress_frame(&ctx, s.size, opts, allocator = heap)
 	}
 	if err != nil || len(ctx.window) != 0 || len(out) != s.size {
+		got, remaining := len(out), len(ctx.window)
 		delete(out)
-		if _, oom := err.(runtime.Allocator_Error); oom { return nil, .Out_Of_Memory }
+		if _, oom := err.(runtime.Allocator_Error); oom {
+			log.errorf("containerfs: decode OOM (codec=%v expected=%d)", s.codec, s.size)
+			return nil, .Out_Of_Memory
+		}
+		log.warnf("containerfs: decode failed (codec=%v expected=%d got=%d remaining=%d err=%v)",
+			s.codec, s.size, got, remaining, err)
 		return nil, .IO
 	}
 	return out, .None
@@ -211,7 +218,11 @@ cache_init :: proc(cache: ^Decode_Cache, records: []Record, opts: Mount_Options,
 	}
 	charge := max(1, s.size)
 	if !reserve_decode(cache, charge) {
+		local_used, local_limit := cache.used, cache.limit
+		budget_used, budget_cap := cache.budget.used, budget_limit(cache.budget)
 		sync.unlock(&cache.budget.mu)
+		log.warnf("containerfs: decode cache exhausted (charge=%d local=%d/%d budget=%d/%d)",
+			charge, local_used, local_limit, budget_used, budget_cap)
 		return nil, .Capacity
 	}
 	sync.atomic_store(&s.refs, -1)

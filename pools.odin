@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:os"
 import "core:thread"
 import "core:sync"
@@ -80,15 +81,24 @@ pools: [32]^Pools_Runtime
 pools_count: int
 
 pool_init :: proc(p: ^Pool, workers, capacity: int) -> Error {
-	if p == nil || workers <= 0 || capacity <= 0 { return .Invalid }
+	if p == nil || workers <= 0 || capacity <= 0 {
+		log.debugf("weave/pools: invalid pool_init args (has_pool=%v workers=%d capacity=%d)",
+			p != nil, workers, capacity)
+		return .Invalid
+	}
 	if capacity > max(int)/size_of(Pool_Job) || workers > max(int)/size_of(^thread.Thread) {
+		log.errorf("weave/pools: pool_init overflow (workers=%d capacity=%d)", workers, capacity)
 		return .Out_Of_Memory
 	}
 	jobs, jobs_err := make([]Pool_Job, capacity)
-	if jobs_err != nil { return .Out_Of_Memory }
+	if jobs_err != nil {
+		log.errorf("weave/pools: failed to allocate %d pool jobs: %v", capacity, jobs_err)
+		return .Out_Of_Memory
+	}
 	threads, threads_err := make([dynamic]^thread.Thread, 0, workers)
 	if threads_err != nil {
 		delete(jobs)
+		log.errorf("weave/pools: failed to allocate %d worker thread slots: %v", workers, threads_err)
 		return .Out_Of_Memory
 	}
 	p.jobs = jobs
@@ -96,15 +106,17 @@ pool_init :: proc(p: ^Pool, workers, capacity: int) -> Error {
 	p.head, p.count = 0, 0
 	p.closed = false
 	p.spin = SCHEDULER_SPIN_ENABLED && os.get_processor_core_count() > 1
-	for _ in 0..<workers {
+	for i in 0..<workers {
 		worker := thread.create_and_start_with_poly_data2(p, context.logger, pool_worker_start, name = "weave-pool")
 		if worker == nil {
+			log.errorf("weave/pools: failed to start pool worker %d/%d", i, workers)
 			pool_shutdown(p)
 			return .Out_Of_Memory
 		}
 		// Preallocated to workers above, so append does not allocate here.
 		append(&p.threads, worker)
 	}
+	log.debugf("weave/pools: pool initialized (workers=%d capacity=%d spin=%v)", workers, capacity, p.spin)
 	return .None
 }
 
@@ -137,6 +149,7 @@ pool_shutdown :: proc(p: ^Pool) {
 	sync.atomic_add(&p.submit_seq, 1)
 	sync.cond_broadcast(&p.ready)
 	sync.mutex_unlock(&p.lock)
+	count := len(p.threads)
 	for worker in p.threads {
 		thread.join(worker)
 		thread.destroy(worker)
@@ -146,23 +159,36 @@ pool_shutdown :: proc(p: ^Pool) {
 	p.threads = nil
 	p.jobs = nil
 	p.head, p.count = 0, 0
+	log.debugf("weave/pools: pool shutdown complete (workers=%d)", count)
 }
 
 // Wake a sleeping thread only for work that the polling workers cannot
 // cover. Serial bursts stay on a warm worker. More jobs still fan out.
 @(private) pool_enqueue :: proc(p: ^Pool, job: Pool_Job) -> Error {
-	sync.guard(&p.lock)
-	if p.closed { return .Closed }
-	if p.count == len(p.jobs) { return .Capacity }
+	sync.mutex_lock(&p.lock)
+	if p.closed {
+		sync.mutex_unlock(&p.lock)
+		log.debug("weave/pools: enqueue rejected (pool closed)")
+		return .Closed
+	}
+	if p.count == len(p.jobs) {
+		cap_len := len(p.jobs)
+		sync.mutex_unlock(&p.lock)
+		log.debugf("weave/pools: enqueue rejected (queue full, capacity=%d)", cap_len)
+		return .Capacity
+	}
 	p.jobs[(p.head + p.count) % len(p.jobs)] = job
 	p.count += 1
 	if p.spinning > 0 { sync.atomic_add(&p.submit_seq, 1) }
 	if p.waiting > 0 && p.count > p.spinning { sync.cond_signal(&p.ready) }
+	sync.mutex_unlock(&p.lock)
 	return .None
 }
 
 @(private) pool_worker_start :: proc(p: ^Pool, logger: runtime.Logger) {
 	context.logger = logger
+	log.debug("weave/pools: worker started")
+	defer log.debug("weave/pools: worker stopped")
 	pool_worker(p)
 }
 
@@ -226,27 +252,73 @@ pools_init_with_limits :: proc(id: u64, blocking_workers, cpu_workers, capacity:
 pools_init_internal :: proc(
 	id: u64, blocking_workers, cpu_workers, capacity: int, enable_uring: bool, enable_iocp := false,
 ) -> (err: Error) {
-	if blocking_workers <= 0 || cpu_workers <= 0 || capacity <= 0 { return .Invalid }
-	sync.guard(&pools_lock)
-	if pools_index_locked(id) >= 0 { return .Busy }
-	if pools_count == len(pools) { return .Capacity }
+	if blocking_workers <= 0 || cpu_workers <= 0 || capacity <= 0 {
+		log.debugf("weave/pools: invalid pools_init limits for runtime %d (blocking=%d cpu=%d capacity=%d)",
+			id, blocking_workers, cpu_workers, capacity)
+		return .Invalid
+	}
+	sync.lock(&pools_lock)
+	if pools_index_locked(id) >= 0 {
+		sync.unlock(&pools_lock)
+		log.debugf("weave/pools: runtime %d pools already initialized", id)
+		return .Busy
+	}
+	if pools_count == len(pools) {
+		sync.unlock(&pools_lock)
+		log.errorf("weave/pools: pool registry full (limit=%d)", len(pools))
+		return .Capacity
+	}
+	sync.unlock(&pools_lock)
 	runtime := new(Pools_Runtime)
-	if runtime == nil { return .Out_Of_Memory }
+	if runtime == nil {
+		log.errorf("weave/pools: failed to allocate Pools_Runtime for runtime %d", id)
+		return .Out_Of_Memory
+	}
 	defer if err != .None { free(runtime) }
 	runtime.id = id
 	runtime.uring_enabled = enable_uring && POOL_NATIVE_RING_SUPPORTED
 	pool_init(&runtime.blocking, blocking_workers, capacity) or_return
 	defer if err != .None { pool_shutdown(&runtime.blocking) }
 	pool_init(&runtime.cpu, cpu_workers, capacity) or_return
+	defer if err != .None { pool_shutdown(&runtime.cpu) }
 	when ODIN_OS == .Windows {
-		defer if err != .None { pool_shutdown(&runtime.cpu) }
-		if enable_iocp && !file_port_init(&runtime.file_port) { return .IO }
+		if enable_iocp && !file_port_init(&runtime.file_port) {
+			log.errorf("weave/pools: IOCP file port init failed for runtime %d", id)
+			return .IO
+		}
 	} else when POOL_NATIVE_RING_SUPPORTED {
 		// A kernel that refuses the ring still has a working pool fallback.
-		if enable_uring { _ = ring_init(&runtime.uring) }
+		if enable_uring {
+			if ring_err := ring_init(&runtime.uring); ring_err != .None {
+				log.warnf("weave/pools: io_uring requested for runtime %d but unavailable " +
+					"(%v); falling back to blocking pool",
+					id, ring_err)
+			} else {
+				log.infof("weave/pools: io_uring active for runtime %d", id)
+			}
+		}
 	}
+	// Worker startup can log, so recheck the registry after starting outside the lock.
+	defer if err != .None {
+		when POOL_NATIVE_RING_SUPPORTED { ring_close(&runtime.uring) }
+		when ODIN_OS == .Windows { file_port_destroy(&runtime.file_port) }
+	}
+	sync.lock(&pools_lock)
+	if pools_index_locked(id) >= 0 {
+		sync.unlock(&pools_lock)
+		return .Busy
+	}
+	if pools_count == len(pools) {
+		sync.unlock(&pools_lock)
+		log.errorf("weave/pools: pool registry full (limit=%d)", len(pools))
+		return .Capacity
+	}
+	uring_enabled := runtime.uring_enabled
 	pools[pools_count] = runtime
 	pools_count += 1
+	sync.unlock(&pools_lock)
+	log.debugf("weave/pools: initialized runtime %d (blocking=%d cpu=%d capacity=%d uring=%v iocp=%v)",
+		id, blocking_workers, cpu_workers, capacity, uring_enabled, enable_iocp && ODIN_OS == .Windows)
 	return .None
 }
 
@@ -260,7 +332,10 @@ pools_init_internal :: proc(
 // Runtime lifecycle hook. Shutdown waits for outstanding borrows and
 // must run on the host after worker joins, never on a scheduler task.
 pools_shutdown :: proc(id: u64) {
-	if tls_task != 0 { return }
+	if tls_task != 0 {
+		log.debugf("weave/pools: pools_shutdown ignored inside task for runtime %d", id)
+		return
+	}
 	sync.mutex_lock(&pools_lock)
 	idx := pools_index_locked(id)
 	if idx < 0 { sync.mutex_unlock(&pools_lock); return }
@@ -272,11 +347,16 @@ pools_shutdown :: proc(id: u64) {
 	// Removed from the registry, so no new caller can acquire it. Wait for callers already inside it.
 	// Their jobs finish on live workers, which stop only after this wait.
 	scheduler_pools_detach(id)
+	waited := false
 	for {
 		sync.mutex_lock(&pools_lock)
 		busy := runtime.refs
 		sync.mutex_unlock(&pools_lock)
 		if busy == 0 { break }
+		if !waited {
+			log.debugf("weave/pools: waiting for %d active pool ref(s) during shutdown of runtime %d", busy, id)
+			waited = true
+		}
 		time.sleep(time.Millisecond)
 	}
 	when POOL_NATIVE_RING_SUPPORTED {
@@ -286,6 +366,7 @@ pools_shutdown :: proc(id: u64) {
 	pool_shutdown(&runtime.blocking)
 	pool_shutdown(&runtime.cpu)
 	free(runtime)
+	log.debugf("weave/pools: shutdown complete for runtime %d", id)
 }
 
 // pools_find looks up a runtime without taking a reference. It is for inspection in tests and must
@@ -367,7 +448,10 @@ pool_submit_wait :: proc(
 	park_err, cancelled, task_deadline := wait_park_status(wait, interruptible = false)
 	for sync.atomic_load(finished) == POOL_FINISHED_NONE { sync.cpu_relax() }
 	if park_err != .None { return park_err }
-	if sync.atomic_load(finished) == POOL_FINISHED_EXPIRED { return .Deadline }
+	if sync.atomic_load(finished) == POOL_FINISHED_EXPIRED {
+		log.debug("weave/pools: queued job expired before invocation")
+		return .Deadline
+	}
 	if cancelled { return .Cancelled }
 	if deadline_expired(task_deadline) || deadline_expired(deadline) { return .Deadline }
 	return .None
@@ -385,9 +469,15 @@ pool_run :: proc(
 	deadline_ns: i64 = 0, inherit_deadline := false,
 ) -> (result: R, ran: bool, err: Error) {
 	// Refuse a nil proc here. A worker would call it and crash the process.
-	if fn == nil { return {}, false, .Invalid }
+	if fn == nil {
+		log.debugf("weave/pools: pool_run rejected (nil fn, kind=%v)", kind)
+		return {}, false, .Invalid
+	}
 	pool_runtime, direct := current_pools()
-	if pool_runtime == nil { return {}, false, .Closed }
+	if pool_runtime == nil {
+		log.debugf("weave/pools: pool_run rejected (pools closed, kind=%v)", kind)
+		return {}, false, .Closed
+	}
 	defer release_current_pools(pool_runtime, direct)
 	// The noninterruptible wait keeps this frame live until the worker publishes finished.
 	// The heap choice uses the size of the whole Pool_Call, including its argument and result.

@@ -686,7 +686,7 @@ err := w.run(app, w.Options{workers = 4, stack_size = 256 * 1024, max_tasks = 40
 
 ### Logging
 
-Set `context.logger` before calling `run` or `run_with_data`. Weave copies that logger at startup for the root task, child tasks and both the `cpu` and `blocking` pools. The logger can receive concurrent calls. Keep its backing data alive until the run returns.
+Set `context.logger` before calling `run` or `run_with_data`. Weave copies that logger at startup for the root task, child tasks, the `cpu` and `blocking` pools, the network reactor, and the `io_uring` / IOCP file I/O worker. The logger can receive concurrent calls. Keep its backing data alive until the run returns.
 
 Odin's console and file loggers can print the calling OS thread ID. Enable it once on the application logger before starting Weave.
 

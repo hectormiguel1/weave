@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:sync"
 
@@ -79,9 +80,15 @@ FS_Handle :: struct {
 
 open_path :: proc(path: string, mode: Open_Mode = .Read, fs: FS = {}, deadline_ns: i64 = 0) -> (^FS_Handle, Error) {
 	ops := path_ops(fs)
-	if ops == nil || ops.open == nil {return nil, .Unsupported}
+	if ops == nil || ops.open == nil {
+		log.debugf("weave/fs: open_path unsupported for %q", path)
+		return nil, .Unsupported
+	}
 	h, e := new(FS_Handle, runtime.heap_allocator())
-	if e != nil {return nil, .Out_Of_Memory}
+	if e != nil {
+		log.errorf("weave/fs: failed to allocate FS_Handle for %q: %v", path, e)
+		return nil, .Out_Of_Memory
+	}
 	h.methods = &handle_methods
 	when ODIN_OS == .Windows {
 		if fs_is_native(fs) {
@@ -94,10 +101,18 @@ open_path :: proc(path: string, mode: Open_Mode = .Read, fs: FS = {}, deadline_n
 	err, wait, ran := blocking_until_outcome(handle_open_job, Handle_Open_Job{h, path, mode, fs}, deadline_ns)
 	if !ran || err != .None {
 		free(h, runtime.heap_allocator())
-		if !ran {return nil, wait}
+		if !ran {
+			log.debugf("weave/fs: open_path %q skipped (%v)", path, wait)
+			return nil, wait
+		}
+		log.debugf("weave/fs: open_path %q failed (%v)", path, err)
 		return nil, err
 	}
-	if wait != .None {_ = handle_close(h);return nil, wait}
+	if wait != .None {
+		log.debugf("weave/fs: closing handle for %q after late error (%v)", path, wait)
+		_ = handle_close(h)
+		return nil, wait
+	}
 	return h, .None
 }
 
@@ -105,11 +120,19 @@ open_path :: proc(path: string, mode: Open_Mode = .Read, fs: FS = {}, deadline_n
 // Outstanding async operations retain the handle through consumption.
 handle_close :: proc(h: ^FS_Handle) -> Error {
 	if h == nil {return .Invalid}
-	if _, ok := sync.atomic_compare_exchange_strong(&h.users, 0, -1); !ok {return .Busy}
+	if n, ok := sync.atomic_compare_exchange_strong(&h.users, 0, -1); !ok {
+		log.debugf("weave/fs: handle_close busy (users=%d)", n)
+		return .Busy
+	}
 	e: Error
 	if h.backend.close != nil {
 		err, ran, wait := pool_run_cleanup(.Blocking, h.backend.close, h.backend.data)
-		if !ran {sync.atomic_store(&h.users, 0);return wait}
+		if !ran {
+			sync.atomic_store(&h.users, 0)
+			log.debugf("weave/fs: handle_close cleanup skipped (%v)", wait)
+			return wait
+		}
+		if err != .None { log.debugf("weave/fs: handle_close backend error (%v)", err) }
 		e = err
 	}
 	free(h, runtime.heap_allocator())

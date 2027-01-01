@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:strings"
 
 Walk_Options :: struct { recursive: bool, deadline_ns: i64, max_depth: int }
@@ -25,12 +26,22 @@ Walker :: struct {
 walk :: proc(path: string, options: Walk_Options = {}, fs: FS = {}) -> ^Walker {
 	context.allocator = runtime.heap_allocator()
 	it, e := new(Walker)
-	if e != nil {return nil}
+	if e != nil {
+		log.errorf("weave/walk: failed to allocate Walker for %q: %v", path, e)
+		return nil
+	}
 	it.methods, it.fs, it.options = &walk_methods, fs, options
-	if options.max_depth < 0 {it.err = .Invalid;return it}
+	if options.max_depth < 0 {
+		log.debugf("weave/walk: invalid max_depth=%d for %q", options.max_depth, path)
+		it.err = .Invalid
+		return it
+	}
 	if options.max_depth == 0 {it.options.max_depth = 128}
 	it.path, e = strings.clone(path)
-	if e != nil {it.err = .Out_Of_Memory}
+	if e != nil {
+		log.errorf("weave/walk: failed to clone root path %q: %v", path, e)
+		it.err = .Out_Of_Memory
+	}
 	it.descend = true
 	return it
 }
@@ -54,8 +65,14 @@ walk_next :: proc(it: ^Walker, out: ^Walk_Entry) -> bool {
 	context.allocator = runtime.heap_allocator()
 	if it.descend {
 		items, e := ls(it.path, it.fs, it.options.deadline_ns)
-		if e != .None {free_listing(items);it.err = e;return false}
+		if e != .None {
+			log.debugf("weave/walk: ls %q failed (%v)", it.path, e)
+			free_listing(items)
+			it.err = e
+			return false
+		}
 		if _, ae := append(&it.levels, Walk_Level{it.path, items, 0}); ae != nil {
+			log.errorf("weave/walk: failed to push level %q: %v", it.path, ae)
 			free_listing(items)
 			it.err = .Out_Of_Memory
 			return false
@@ -73,13 +90,21 @@ walk_next :: proc(it: ^Walker, out: ^Walk_Entry) -> bool {
 		   item.name == ".." ||
 		   strings.contains(item.name, "/") ||
 		   (ODIN_OS == .Windows &&
-				   strings.contains(item.name, "\\")) {it.err = .Invalid;return false}
+				   strings.contains(item.name, "\\")) {
+			log.debugf("weave/walk: invalid entry name %q under %q", item.name, level.path)
+			it.err = .Invalid
+			return false
+		}
 		prefix := level.path
 		if prefix == "." {prefix = ""}
 		sep := "" if prefix == "" || strings.has_suffix(prefix, "/") else "/"
 		ae: runtime.Allocator_Error
 		it.path, ae = strings.concatenate({prefix, sep, item.name})
-		if ae != nil {it.err = .Out_Of_Memory;return false}
+		if ae != nil {
+			log.errorf("weave/walk: failed to build path under %q: %v", level.path, ae)
+			it.err = .Out_Of_Memory
+			return false
+		}
 		it.descend =
 			it.options.recursive &&
 			item.kind == .Directory &&

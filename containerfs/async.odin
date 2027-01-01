@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 
 import w ".."
 
@@ -26,16 +27,30 @@ import w ".."
 
 @(private) async_mount_entry :: proc(args: Async_Mount_Args) -> (w.Unit, w.Error) {
 	mount_err, wait_err, ran := w.blocking_until_outcome(async_mount_worker, args, args.deadline_ns)
-	if !ran { return {}, wait_err }
-	if mount_err != .None { return {}, mount_err }
+	if !ran {
+		log.debugf("containerfs: async_mount %q skipped (%v)", args.path, wait_err)
+		return {}, wait_err
+	}
+	if mount_err != .None {
+		log.debugf("containerfs: async_mount %q failed (%v)", args.path, mount_err)
+		return {}, mount_err
+	}
 
 	// A deadline or cancellation can be reported after the blocking worker has
 	// successfully mounted the container. In that case, undo only this mount on
 	// a blocking worker before returning the late error to the Future's owner.
 	if wait_err != .None {
+		log.debugf("containerfs: async_mount %q hit late %v; rolling back", args.path, wait_err)
 		cleanup_err, cleanup_ran, pool_err := w.pool_run_cleanup(.Blocking, unmount, args.container)
-		if !cleanup_ran || pool_err != .None { return {}, pool_err }
-		if cleanup_err != .None { return {}, cleanup_err }
+		if !cleanup_ran || pool_err != .None {
+			log.errorf("containerfs: async_mount rollback dispatch failed for %q (ran=%v err=%v)",
+				args.path, cleanup_ran, pool_err)
+			return {}, pool_err
+		}
+		if cleanup_err != .None {
+			log.errorf("containerfs: async_mount rollback unmount failed for %q (%v)", args.path, cleanup_err)
+			return {}, cleanup_err
+		}
 	}
 	return {}, wait_err
 }

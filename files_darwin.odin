@@ -3,6 +3,7 @@
 
 package weave
 
+import "core:log"
 import "core:os"
 import "core:sys/posix"
 
@@ -18,5 +19,6 @@ DARWIN_F_FULLFSYNC :: 51
 // strongest commit left, so it runs and its error is reported as usual. See file_sync in files.odin.
 sync_os :: proc(h: ^os.File) -> Error {
 	if posix.fcntl(posix.FD(os.fd(h)), posix.FCNTL_Cmd(DARWIN_F_FULLFSYNC)) != -1 { return .None }
+	log.debugf("weave/files: F_FULLFSYNC refused (%v); falling back to fsync", posix.errno())
 	return map_os_error(os.sync(h))
 }

@@ -545,7 +545,7 @@ pools_test_external_shutdown_waits_for_direct_callers :: proc(t: ^testing.T) {
 Pool_Test_Multi :: struct { result: Error, logged_thread: int }
 
 pools_test_log :: proc(data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location) {
-	if .Thread_Id in options {
+	if level == .Info && (text == "task" || text == "pool") && .Thread_Id in options {
 		sync.atomic_store(&(^Pool_Test_Multi)(data).logged_thread, sync.current_thread_id())
 	}
 }

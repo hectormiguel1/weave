@@ -4,6 +4,7 @@ package containerfs
 
 import w ".."
 import "base:runtime"
+import "core:log"
 import "core:strings"
 
 view_drop :: proc(p: rawptr, _: []byte) {
@@ -13,7 +14,12 @@ view_drop :: proc(p: rawptr, _: []byte) {
 
 view_lease :: proc(v: View) -> (w.Byte_Lease, w.Error) {
 	p, e := new(View, runtime.heap_allocator())
-	if e != nil {tmp := v;release_view(&tmp);return {}, .Out_Of_Memory}
+	if e != nil {
+		log.errorf("containerfs: failed to allocate View lease: %v", e)
+		tmp := v
+		release_view(&tmp)
+		return {}, .Out_Of_Memory
+	}
 	p^ = v
 	return {v.bytes, p, view_drop}, .None
 }
@@ -59,14 +65,20 @@ tree_open :: proc(p: rawptr, path: string, mode: w.Open_Mode) -> (file: w.Open_F
 	succeeded := false
 	defer if !succeeded {unpin(c)}
 	h, ae := new(Edit_Handle)
-	if ae != nil {return {}, .Out_Of_Memory}
+	if ae != nil {
+		log.errorf("containerfs: failed to allocate Edit_Handle for %q: %v", path, ae)
+		return {}, .Out_Of_Memory
+	}
 	defer if !succeeded {
 		delete(h.path)
 		free(h)
 	}
 	h.c = c
 	h.path, ae = strings.clone(path)
-	if ae != nil {return {}, .Out_Of_Memory}
+	if ae != nil {
+		log.errorf("containerfs: failed to clone Edit_Handle path %q: %v", path, ae)
+		return {}, .Out_Of_Memory
+	}
 	if mode == .Create {
 		if e := tree_change(p, {op = .Write, path = path}).err; e != .None {return {}, e}
 	} else {

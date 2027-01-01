@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import stdnet "core:net"
 import "core:c"
 import "core:sync"
@@ -53,12 +54,26 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 
 @(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
 	fd := posix.socket(posix.AF(a.ipv4.sin_family), tcp ? .STREAM : .DGRAM, tcp ? .TCP : .UDP)
-	if fd < 0 { return {}, .IO }
-	if !_net_prepare_socket(fd) ||
-	   (bind && (posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK ||
-	   (tcp && posix.listen(fd, 256) != .OK))) {
+	if fd < 0 {
+		log.debugf("weave/net: socket failed (tcp=%v): %v", tcp, posix.errno())
+		return {}, .IO
+	}
+	if !_net_prepare_socket(fd) {
+		log.debugf("weave/net: prepare socket failed (fd=%d): %v", fd, posix.errno())
 		_ = posix.close(fd)
 		return {}, .IO
+	}
+	if bind {
+		if posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK {
+			log.debugf("weave/net: bind failed (fd=%d tcp=%v): %v", fd, tcp, posix.errno())
+			_ = posix.close(fd)
+			return {}, .IO
+		}
+		if tcp && posix.listen(fd, 256) != .OK {
+			log.debugf("weave/net: listen failed (fd=%d): %v", fd, posix.errno())
+			_ = posix.close(fd)
+			return {}, .IO
+		}
 	}
 	return fd, .None
 }
@@ -109,7 +124,10 @@ _net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, 
 	a_len := posix.socklen_t(size_of(a))
 	errno := posix.getsockname(fd, cast(^posix.sockaddr)&a, &a_len)
 	sync.unlock(&r.mu)
-	if errno != .OK { return {}, .IO }
+	if errno != .OK {
+		log.debugf("weave/net: getsockname failed (fd=%d): %v", fd, posix.errno())
+		return {}, .IO
+	}
 	return _net_endpoint(a), .None
 }
 

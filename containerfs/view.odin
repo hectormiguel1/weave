@@ -1,5 +1,6 @@
 package containerfs
 
+import "core:log"
 import "core:sync"
 import w ".."
 
@@ -70,8 +71,12 @@ borrow_selected :: proc(
 		return {v, e}
 	}, req)
 	if wait_err != .None {
+		log.debugf("containerfs: view request %q failed after wait (%v); releasing view", req.path, wait_err)
 		release_view(&res.view)
 		return {}, wait_err
+	}
+	if res.err != .None {
+		log.debugf("containerfs: view request %q failed (%v)", req.path, res.err)
 	}
 	return res.view, res.err
 }

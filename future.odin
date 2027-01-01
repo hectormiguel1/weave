@@ -2,6 +2,7 @@ package weave
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import "core:time"
 
@@ -83,6 +84,7 @@ Frame1_Void  :: struct($A: typeid) { result: Result(Unit), arg: A, fn: proc(A) }
 Frame1_Status :: struct($A: typeid) { result: Result(Unit), arg: A, fn: proc(A) -> Error }
 
 @(private) future_launch_failed :: proc($T: typeid, err: Error) -> Future(T) {
+	log.debugf("weave/future: launch failed (%v)", err)
 	scope_record_admission_error(err)
 	return Future(T){ops = future_ops(T), ready_error = err, failed = true}
 }
@@ -385,6 +387,10 @@ spawn1_status :: proc(fn: proc($A) -> Error, arg: A) -> Error { return spawn_cal
 
 spawn_submit :: proc(frame: ^$F, entry: Task_Entry) -> Error {
 	_, err := task_submit(entry, frame, frame_free, detached_result = true)
-	if err != .None { frame_free(frame); scope_record_admission_error(err) }
+	if err != .None {
+		log.debugf("weave/future: spawn failed (%v)", err)
+		frame_free(frame)
+		scope_record_admission_error(err)
+	}
 	return err
 }

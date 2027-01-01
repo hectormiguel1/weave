@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:mem/virtual"
 import "core:os"
 import "core:slice"
@@ -101,17 +102,36 @@ mount_child :: proc(
 @(private) mount_over :: proc(
 	c, parent: ^Container, path: string, entries: []Entry, options: Mount_Options,
 ) -> (err: w.Error) {
-	if c == nil || c == parent { return .Invalid }
+	if c == nil || c == parent {
+		log.debugf("containerfs: mount_over rejected (has_container=%v self_parent=%v)", c != nil, c == parent)
+		return .Invalid
+	}
 	lease: View
 	if parent != nil { lease = borrow({parent, path, 0, -1}, true) or_return }
 	defer if err != .None { release_view(&lease) }
 
+	backing := lease.bytes
+	size_changed, map_bad := false, false
+	defer {
+		if size_changed {
+			log.warnf("containerfs: backing %q changed size while mapping", path)
+		} else if map_bad {
+			log.warnf("containerfs: mmap failed or returned empty view for %q", path)
+		} else if err != .None {
+			log.debugf("containerfs: mount %q failed (is_child=%v entries=%d err=%v)",
+				path, parent != nil, len(entries), err)
+		} else {
+			log.debugf("containerfs: mounted %q (is_child=%v entries=%d bytes=%d)",
+				path, parent != nil, len(entries), len(backing))
+		}
+	}
 	sync.guard(&c.mu)
 	check_fresh(c) or_return
 
-	opts, backing := options, lease.bytes
+	opts := options
 	if parent == nil {
-		backing = map_backing(path) or_return
+		backing, size_changed, map_bad, err = map_backing(path)
+		if err != .None { return err }
 	} else if opts.budget == nil && parent.cache.budget != &parent.cache.local {
 		opts.budget = parent.cache.budget
 	}
@@ -140,6 +160,11 @@ unmount :: proc(c: ^Container) -> w.Error {
 	if c == nil { return .Invalid }
 	parent, err := unmount_locked(c)
 	if parent != nil { unpin(parent) } // after the child lock is released
+	if err != .None {
+		log.debugf("containerfs: unmount rejected (%v)", err)
+	} else {
+		log.debugf("containerfs: unmounted (is_child=%v)", parent != nil)
+	}
 	return err
 }
 
@@ -304,28 +329,28 @@ build_index :: proc(
 //
 // The mapping's own length is the authoritative size. The file is stat'ed again after mapping, and a size
 // change in between fails with .IO, so ranges are never checked against a stale size.
-@(private) map_backing :: proc(path: string) -> (data: []byte, err: w.Error) {
+@(private) map_backing :: proc(path: string) -> (data: []byte, size_changed, map_bad: bool, err: w.Error) {
 	f, open_err := os.open(path, {.Read})
-	if open_err != nil { return nil, .IO }
+	if open_err != nil { return nil, false, false, .IO }
 	defer os.close(f)
 
 	size_now, size_err := os.file_size(f)
-	if size_err != nil || size_now < 0 { return nil, .IO }
-	if size_now == 0 { return nil, .None }
+	if size_err != nil || size_now < 0 { return nil, false, false, .IO }
+	if size_now == 0 { return nil, false, false, .None }
 
 	// The mapping outlives the file handle on every platform, so closing f on return is safe.
 	mapped, map_err := virtual.map_file_from_file(f, {.Read})
-	if map_err != .None { return nil, .IO }
+	if map_err != .None { return nil, false, true, .IO }
 	// The Windows _map_file path returns a non-nil length with a nil pointer when MapViewOfFile fails, and
 	// it reports no error. Treat that as a failed mapping and do not unmap it.
-	if raw_data(mapped) == nil || len(mapped) == 0 { return nil, .IO }
+	if raw_data(mapped) == nil || len(mapped) == 0 { return nil, false, true, .IO }
 
 	size_after, after_err := os.file_size(f)
 	if after_err != nil || size_after != i64(len(mapped)) {
 		unmap(mapped)
-		return nil, .IO
+		return nil, true, false, .IO
 	}
-	return mapped, .None
+	return mapped, false, false, .None
 }
 
 @(private) unmap :: proc(data: []byte) {
@@ -341,8 +366,15 @@ build_index :: proc(
 
 // Start an empty writable tree without an OS file. The same unmount and
 // lease rules apply to this container and any children mounted inside it.
-mount_empty :: proc(c: ^Container, paths: Path_Mode = .Exact) -> w.Error {
+mount_empty :: proc(c: ^Container, paths: Path_Mode = .Exact) -> (err: w.Error) {
 	if c == nil { return .Invalid }
+	defer {
+		if err != .None {
+			log.debugf("containerfs: mount_empty rejected (%v)", err)
+		} else {
+			log.debugf("containerfs: mounted empty container (paths=%v)", paths)
+		}
+	}
 	sync.guard(&c.mu)
 	check_fresh(c) or_return
 	c.cache.budget = &c.cache.local

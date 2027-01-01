@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 
 // Select engine. A blocked select registers one record per case under a single
@@ -79,10 +80,14 @@ chan_select_reason :: proc(
 ) -> (index: int, value: T, err: Error) {
 	if len(cases) == 0 {
 		if default_case { return -1, T{}, .None }
+		log.debug("weave/select: empty select without default case")
 		return -1, T{}, .Invalid
 	}
-	for cs in cases {
-		if cs.chan == nil { return -1, T{}, .Invalid }
+	for cs, idx in cases {
+		if cs.chan == nil {
+			log.debugf("weave/select: nil channel at case %d", idx)
+			return -1, T{}, .Invalid
+		}
 	}
 	if default_case {
 		if i, v, e, done := chan_poll_all(cases); done { return i, v, e }
@@ -130,7 +135,10 @@ chan_select_block :: proc(
 			}
 		}
 		allocated, alloc_err := make([]Chan_Waiter(T), len(cases))
-		if alloc_err != nil { return -1, T{}, .Out_Of_Memory }
+		if alloc_err != nil {
+			log.errorf("weave/select: failed to allocate %d waiter records: %v", len(cases), alloc_err)
+			return -1, T{}, .Out_Of_Memory
+		}
 		heap_records = allocated
 		records = heap_records
 	}

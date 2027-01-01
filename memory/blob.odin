@@ -1,6 +1,7 @@
 package memory
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import "../common"
 
@@ -27,6 +28,7 @@ Blob :: struct { using methods: ^Blob_Methods, bytes: []byte, state: ^Blob_State
 blob_adopt :: proc(lease: Byte_Lease) -> (Blob, common.Error) {
 	state, err := new(Blob_State, runtime.heap_allocator())
 	if err != nil {
+		log.errorf("weave/memory: failed to allocate Blob_State: %v", err)
 		if lease.release != nil {lease.release(lease.user, lease.bytes)}
 		return {}, .Out_Of_Memory
 	}
@@ -41,7 +43,11 @@ blob_retain :: proc(b: Blob) -> Blob {
 
 // Half-open [start, end) with an independent reference.
 blob_slice :: proc(b: Blob, start, end: int) -> (Blob, common.Error) {
-	if b.state == nil || start < 0 || end < start || end > len(b.bytes) {return {}, .Invalid}
+	if b.state == nil || start < 0 || end < start || end > len(b.bytes) {
+		log.debugf("weave/memory: invalid blob_slice (has_state=%v start=%d end=%d len=%d)",
+			b.state != nil, start, end, len(b.bytes))
+		return {}, .Invalid
+	}
 	out := blob_retain(b)
 	out.bytes = b.bytes[start:end]
 	return out, .None

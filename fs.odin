@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 
 // Pluggable path operations.
@@ -60,11 +61,17 @@ of dst, and it is borrowed for the call only. A negative offset is .Invalid, and
 is .Unsupported.
 */
 read_file_at :: proc(path: string, dst: []byte, offset: i64, fs: FS = {}, deadline_ns: i64 = 0) -> Transfer {
-	if offset < 0 { return {err = .Invalid} }
+	if offset < 0 {
+		log.debugf("weave/fs: read_file_at negative offset=%d for %q", offset, path)
+		return {err = .Invalid}
+	}
 	req := Read_Range{path, dst, offset}
 	if fs_is_native(fs) {
 		if whole_file_ring_enabled() { return read_path_ring(req, deadline_ns) }
-	} else if fs.read_at == nil { return {err = .Unsupported} }
+	} else if fs.read_at == nil {
+		log.debugf("weave/fs: custom FS lacks read_at for %q", path)
+		return {err = .Unsupported}
+	}
 	job := Read_Path_Job{req, fs, tls_runtime, tls_task, deadline_ns}
 	t, err, _ := blocking_until_outcome(read_path_job, job, deadline_ns)
 	if t.err == .None { t.err = err }
@@ -126,7 +133,10 @@ fs_read_file_with :: proc(path: string, fs: FS, deadline_ns: i64, dst, scratch: 
 		context.allocator = dst
 		return read_entire_file_until(path, deadline_ns)
 	}
-	if fs.load == nil { return nil, .Unsupported }
+	if fs.load == nil {
+		log.debugf("weave/fs: custom FS lacks load for %q", path)
+		return nil, .Unsupported
+	}
 	args := Fs_Load_Args{fs = fs, path = path, allocator = scratch}
 	res, err, ran := blocking_until_outcome(fs_load_job, args, deadline_ns)
 	if !ran { return nil, err }
@@ -145,7 +155,10 @@ fs_read_file_with :: proc(path: string, fs: FS, deadline_ns: i64, dst, scratch: 
 	defer delete(src, scratch)
 	if len(src) == 0 { return nil, .None }
 	out, err := make([]byte, len(src), dst)
-	if err != nil { return nil, .Out_Of_Memory }
+	if err != nil {
+		log.errorf("weave/fs: failed to copy %d byte(s) into caller allocator: %v", len(src), err)
+		return nil, .Out_Of_Memory
+	}
 	copy(out, src)
 	return out, .None
 }

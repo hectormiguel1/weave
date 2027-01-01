@@ -12,6 +12,7 @@ package weave
 
 import "base:intrinsics"
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -43,15 +44,20 @@ Pipe_Writer :: struct { handle: win.HANDLE, open: bool }
 		win.PIPE_ACCESS_INBOUND | win.FILE_FLAG_FIRST_PIPE_INSTANCE,
 		win.PIPE_TYPE_BYTE | win.PIPE_READMODE_BYTE | win.PIPE_WAIT | win.PIPE_REJECT_REMOTE_CLIENTS,
 		1, PIPE_BUFFER_BYTES, PIPE_BUFFER_BYTES, 0, nil)
-	if server == win.INVALID_HANDLE_VALUE { return nil, nil, .IO }
+	if server == win.INVALID_HANDLE_VALUE {
+		log.debugf("weave/pipe: CreateNamedPipeW failed (win32=%d)", win.GetLastError())
+		return nil, nil, .IO
+	}
 	client = win.CreateFileW(wname, win.GENERIC_WRITE, 0, nil, win.OPEN_EXISTING,
 		win.FILE_ATTRIBUTE_NORMAL | win.FILE_FLAG_OVERLAPPED, nil)
 	if client == win.INVALID_HANDLE_VALUE {
+		log.debugf("weave/pipe: CreateFileW client pipe failed (win32=%d)", win.GetLastError())
 		_ = win.CloseHandle(server)
 		return nil, nil, .IO
 	}
 	// The client already connected, so this returns at once with ERROR_PIPE_CONNECTED.
 	if !win.ConnectNamedPipe(server, nil) && win.GetLastError() != win.ERROR_PIPE_CONNECTED {
+		log.debugf("weave/pipe: ConnectNamedPipe failed (win32=%d)", win.GetLastError())
 		_ = win.CloseHandle(client)
 		_ = win.CloseHandle(server)
 		return nil, nil, .IO
@@ -165,6 +171,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (count: i
 	if ran { return int(res.n), err }
 	// The pool is closed, so no worker can run the wait. Returning now would leave
 	// the kernel writing into this frame, so wait here; this only happens at shutdown.
+	log.warn("weave/pipe: pool closed during overlapped cancel; waiting synchronously on caller thread")
 	n: u32
 	_ = win.GetOverlappedResult(h, ov, &n, true)
 	return int(n), err
@@ -192,8 +199,12 @@ pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Er
 @(private) capture_pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
 	sa := win.SECURITY_ATTRIBUTES{nLength=size_of(win.SECURITY_ATTRIBUTES), bInheritHandle=true}
 	read, write: win.HANDLE
-	if !win.CreatePipe(&read, &write, &sa, PIPE_BUFFER_BYTES) { return {}, {}, .IO }
+	if !win.CreatePipe(&read, &write, &sa, PIPE_BUFFER_BYTES) {
+		log.debugf("weave/pipe: CreatePipe failed (win32=%d)", win.GetLastError())
+		return {}, {}, .IO
+	}
 	if !win.SetHandleInformation(read, win.HANDLE_FLAG_INHERIT, 0) {
+		log.debugf("weave/pipe: SetHandleInformation failed (win32=%d)", win.GetLastError())
 		_ = win.CloseHandle(read)
 		_ = win.CloseHandle(write)
 		return {}, {}, .IO
@@ -281,6 +292,7 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 	flags: win.DWORD = win.EXTENDED_STARTUPINFO_PRESENT | win.CREATE_NO_WINDOW
 	if !win.CreateProcessW(nil, cast(win.LPCWSTR)raw_data(a.cmdline), nil, nil, true, flags, nil, nil,
 	   &si.StartupInfo, &pi) {
+		log.debugf("weave/pipe: CreateProcessW failed (win32=%d)", win.GetLastError())
 		return {err=.IO}
 	}
 	_ = win.CloseHandle(pi.hThread)
@@ -299,6 +311,7 @@ windows_command_line :: proc(argv: []string, allocator := context.allocator) -> 
 @(private) process_cleanup :: proc(child: Win_Child) {
 	_, ran, _ := pool_run_cleanup(.Blocking, reap_job, child)
 	if !ran {
+		log.warnf("weave/pipe: pool closed during process cleanup for pid=%d; terminating without wait", child.pid)
 		_ = win.TerminateProcess(child.process, 1)
 		_ = win.CloseHandle(child.process)
 	}

@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import "core:os"
 import "base:runtime"
 
@@ -14,8 +15,13 @@ Whole_Open_Result :: struct { handle: ^os.File, size: i64, err: Error }
 
 whole_open_job :: proc(a: Whole_Open_Args) -> Whole_Open_Result {
 	h, err := os.open(a.path, {.Read}, os.Permissions_Default_File)
-	if err != nil { return {err = map_os_error(err)} }
+	if err != nil {
+		mapped := map_os_error(err)
+		log.debugf("weave/files: whole_open %q failed: %v (err=%v)", a.path, err, mapped)
+		return {err = mapped}
+	}
 	if deadline_expired(a.deadline) {
+		log.debugf("weave/files: whole_open %q expired after open; closing", a.path)
 		_ = close_job(h)
 		return {err = .Deadline}
 	}
@@ -27,10 +33,16 @@ whole_open_job :: proc(a: Whole_Open_Args) -> Whole_Open_Result {
 // Reserve a spare byte for EOF. A size hint is never a hard limit.
 whole_window :: proc(data: ^[dynamic]byte, size: i64) -> (window: []byte, err: Error) {
 	if len(data) == cap(data) {
-		if size >= i64(max(int)) || cap(data) > max(int)/2 { return nil, .Capacity }
+		if size >= i64(max(int)) || cap(data) > max(int)/2 {
+			log.debugf("weave/files: whole_window capacity exceeded (size=%d cap=%d)", size, cap(data))
+			return nil, .Capacity
+		}
 		target := 2*cap(data)
 		if target == 0 { target = size > 0 ? int(size)+1 : 512 }
-		if non_zero_reserve(data, target) != nil { return nil, .Out_Of_Memory }
+		if non_zero_reserve(data, target) != nil {
+			log.errorf("weave/files: whole_window failed to reserve %d byte(s)", target)
+			return nil, .Out_Of_Memory
+		}
 	}
 	return ([^]byte)(raw_data(data^))[len(data):cap(data)], .None
 }

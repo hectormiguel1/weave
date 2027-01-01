@@ -3,6 +3,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -11,6 +12,14 @@ import w ".."
 // Synchronously executed on the calling FS worker. A mount has one writer
 // at a time. No mount lock is held by callers while they use a View.
 tree_change :: proc(p: rawptr, q: w.FS_Change) -> w.Transfer {
+	t := tree_change_inner(p, q)
+	if t.err != .None {
+		log.debugf("containerfs: tree_change %v on %q failed (%v)", q.op, q.path, t.err)
+	}
+	return t
+}
+
+tree_change_inner :: proc(p: rawptr, q: w.FS_Change) -> w.Transfer {
 	context.allocator = runtime.heap_allocator()
 	c, err := open_tree(p, true)
 	if err != .None { return {err = err} }

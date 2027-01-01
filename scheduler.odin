@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 import "core:thread"
 import "core:time"
@@ -370,16 +371,39 @@ task_submit :: proc(
 	ready: bool = false, ready_result: Error = .None,
 ) -> (Task_Token, Error) {
     rt := tls_runtime
-    if rt == nil || entry == nil { return {}, .Invalid }
-    sync.guard(&rt.mutex)
+    if rt == nil || entry == nil {
+        log.debugf("weave/scheduler: task_submit rejected (has_runtime=%v has_entry=%v)", rt != nil, entry != nil)
+        return {}, .Invalid
+    }
+    sync.lock(&rt.mutex)
     parent_token := current_task()
-    if !task_valid_locked(rt, parent_token) { return {}, .Invalid }
-    if rt.tasks[parent_token.slot].cancelled { return {}, .Cancelled }
+    if !task_valid_locked(rt, parent_token) {
+        sync.unlock(&rt.mutex)
+        log.debug("weave/scheduler: task_submit rejected (invalid parent task)")
+        return {}, .Invalid
+    }
+    if rt.tasks[parent_token.slot].cancelled {
+        sync.unlock(&rt.mutex)
+        log.debugf("weave/scheduler: task_submit rejected (parent slot=%d cancelled)", parent_token.slot)
+        return {}, .Cancelled
+    }
     parent_deadline := effective_deadline_locked(&rt.tasks[parent_token.slot])
-    if deadline_expired(parent_deadline) { return {}, .Deadline }
-    if owner_worker < -1 || owner_worker >= rt.base_workers { return {}, .Invalid }
+    if deadline_expired(parent_deadline) {
+        sync.unlock(&rt.mutex)
+        log.debugf("weave/scheduler: task_submit rejected (parent slot=%d deadline expired)", parent_token.slot)
+        return {}, .Deadline
+    }
+    if owner_worker < -1 || owner_worker >= rt.base_workers {
+        sync.unlock(&rt.mutex)
+        log.debugf("weave/scheduler: task_submit rejected (invalid owner_worker=%d)", owner_worker)
+        return {}, .Invalid
+    }
     slot := rt.free_head
-    if slot == 0 { return {}, .Capacity }
+    if slot == 0 {
+        sync.unlock(&rt.mutex)
+        log.debugf("weave/scheduler: task_submit rejected (task table full, capacity=%d)", len(rt.tasks)-1)
+        return {}, .Capacity
+    }
     t := &rt.tasks[slot]
     rt.free_head = t.free_next
     generation := t.generation + 1
@@ -398,6 +422,8 @@ task_submit :: proc(
             t.entry, t.data, t.cleanup = nil, nil, nil
             t.parent = {}
             task_free_push_locked(rt, slot)
+            sync.unlock(&rt.mutex)
+            log.debugf("weave/scheduler: task_submit rejected by scope (err=%v)", scope_err)
             return {}, scope_err
         }
         t.scope_parent = parent_scope
@@ -411,11 +437,13 @@ task_submit :: proc(
     if ready && !t.scope_parent_held {
         t.state, t.owner, t.scope_parent_started = .Running, tls_worker, true
         publish_terminal_locked(rt, slot, ready_result)
+        sync.unlock(&rt.mutex)
         return tok, .None
     }
     if !t.scope_parent_held && (direct == nil || !direct_submit_locked(rt, slot, direct, direct_deadline)) {
         queue_push_locked(rt, slot)
     }
+    sync.unlock(&rt.mutex)
     return tok, .None
 }
 
@@ -732,7 +760,11 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     t.ctx = context
     t.context_ready = true
     result := t.entry(t.data)
-    if blocking_region_finish_task() { result = .Invalid }
+    if blocking_region_finish_task() {
+        log.warnf("weave/scheduler: task slot=%d gen=%d returned inside active blocking region; marking .Invalid",
+            slot, t.generation)
+        result = .Invalid
+    }
     // A detached child may have already disappeared and left an error.
     // Only tasks that never admitted a child may skip the implicit drain.
     if t.submitted_child && !t.explicit_scope_drained {
@@ -925,6 +957,8 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
     context = runtime.default_context()
     context.logger = rt.logger
     worker.ctx = context
+    log.debugf("weave/scheduler: worker %d started (runtime=%d)", idx, rt.id)
+    defer log.debugf("weave/scheduler: worker %d stopped (runtime=%d)", idx, rt.id)
     when ODIN_OS == .Windows {
         base_fiber, initialized := fiber_worker_open()
         sync.lock(&rt.mutex)
@@ -978,6 +1012,7 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
             if rt.timer_len > 0 { earliest = rt.timer_heap[0].deadline_ns }
             if earliest == 0 && rt.detect_deadlock && detect_deadlock_locked(rt) {
                 sync.unlock(&rt.mutex)
+                log.warnf("weave/scheduler: internal deadlock detected on runtime %d; woke stalled task(s)", rt.id)
                 continue
             }
             worker.sleeping = true
@@ -998,8 +1033,17 @@ SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
         if t.owner < 0 { t.owner = idx }
         if t.fiber == nil {
             if err := prepare_task_locked(rt, slot); err != .None {
+                gen := t.generation
                 publish_terminal_locked(rt, slot, err)
                 sync.unlock(&rt.mutex)
+                if err == .Out_Of_Memory {
+                    log.errorf("weave/scheduler: failed to allocate fiber/stack " +
+                        "for task slot=%d gen=%d (runtime=%d): %v",
+                        slot, gen, rt.id, err)
+                } else {
+                    log.debugf("weave/scheduler: skipped task prepare slot=%d gen=%d (runtime=%d): %v",
+                        slot, gen, rt.id, err)
+                }
                 continue
             }
         }
@@ -1052,16 +1096,29 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
 }
 
 @(private) run_with_entry :: proc(entry: Task_Entry, data: rawptr, options: Options) -> Error {
-    if entry == nil || tls_runtime != nil { return .Invalid }
-    if options.workers > 64 || options.workers < 0 || options.spare_workers < 0 { return .Invalid }
+    if entry == nil || tls_runtime != nil {
+        log.debugf("weave/scheduler: run rejected (has_entry=%v nested=%v)", entry != nil, tls_runtime != nil)
+        return .Invalid
+    }
+    if options.workers > 64 || options.workers < 0 || options.spare_workers < 0 {
+        log.debugf("weave/scheduler: run rejected (workers=%d spare_workers=%d)",
+            options.workers, options.spare_workers)
+        return .Invalid
+    }
     n := options.workers
     if n == 0 { n = min(os.get_processor_core_count(), 8) }
-    if n <= 0 || options.spare_workers > 64-n { return .Invalid }
+    if n <= 0 || options.spare_workers > 64-n {
+        log.debugf("weave/scheduler: run rejected (resolved workers=%d spare_workers=%d)", n, options.spare_workers)
+        return .Invalid
+    }
     max_tasks := options.max_tasks
     if max_tasks <= 0 { max_tasks = 4096 }
     if max_tasks < 2 { max_tasks = 2 }
     rt := new(Runtime)
-    if rt == nil { return .Out_Of_Memory }
+    if rt == nil {
+        log.error("weave/scheduler: failed to allocate Runtime")
+        return .Out_Of_Memory
+    }
     defer free(rt)
     rt.id = allocate_runtime_id()
     rt.logger = context.logger
@@ -1069,14 +1126,21 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     if rt.stack_size < 64*1024 { rt.stack_size = 256*1024 }
     if u64(max_tasks) > u64(max(u32)) || max_tasks > max(int)/size_of(Task_Record) ||
        max_tasks > max(int)/size_of(Timer_Entry) {
+        log.errorf("weave/scheduler: max_tasks=%d overflows table capacity", max_tasks)
         return .Out_Of_Memory
     }
     tasks, tasks_err := make([]Task_Record, max_tasks)
-    if tasks_err != nil { return .Out_Of_Memory }
+    if tasks_err != nil {
+        log.errorf("weave/scheduler: failed to allocate %d task records: %v", max_tasks, tasks_err)
+        return .Out_Of_Memory
+    }
     rt.tasks = tasks
     defer delete(rt.tasks)
     timer_heap, timer_err := make([]Timer_Entry, max_tasks)
-    if timer_err != nil { return .Out_Of_Memory }
+    if timer_err != nil {
+        log.errorf("weave/scheduler: failed to allocate %d timer entries: %v", max_tasks, timer_err)
+        return .Out_Of_Memory
+    }
     rt.timer_heap = timer_heap
     defer delete(rt.timer_heap)
     for i in 0..<max_tasks { rt.tasks[i].timer_index = -1 }
@@ -1085,9 +1149,15 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
 		rt.free_head = u32(i)
 	}
     total_workers := n + options.spare_workers
-    if total_workers > max(int)/size_of(Worker) { return .Out_Of_Memory }
+    if total_workers > max(int)/size_of(Worker) {
+        log.errorf("weave/scheduler: total_workers=%d overflows worker slice", total_workers)
+        return .Out_Of_Memory
+    }
     workers_buf, workers_err := make([]Worker, total_workers)
-    if workers_err != nil { return .Out_Of_Memory }
+    if workers_err != nil {
+        log.errorf("weave/scheduler: failed to allocate %d workers: %v", total_workers, workers_err)
+        return .Out_Of_Memory
+    }
     rt.workers = workers_buf
     defer delete(rt.workers)
     rt.base_workers = n
@@ -1100,7 +1170,10 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     rt.tasks[1].task = {generation = 1, state = .Queued, entry = entry, data = data, timer_index = -1}
     rt.workers[0].pinned = {1, 1}
     trace_locked(rt, 1, .Submit)
-    if !scheduler_registry_add(rt) { return .Capacity }
+    if !scheduler_registry_add(rt) {
+        log.errorf("weave/scheduler: runtime registry full (limit=%d)", len(scheduler_runtimes))
+        return .Capacity
+    }
     defer scheduler_registry_remove(rt)
     tls_runtime = rt
     defer tls_runtime = nil
@@ -1126,7 +1199,11 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     if created != total_workers {
         rt.stopping, rt.worker_startup_complete = true, true
         startup_error = .Out_Of_Memory
+        log.errorf("weave/scheduler: created only %d/%d worker threads for runtime %d", created, total_workers, rt.id)
     }
+    log.infof("weave/scheduler: runtime %d starting (workers=%d spare=%d " +
+        "max_tasks=%d stack=%d uring=%v deadlock=%v trace=%v)",
+        rt.id, n, options.spare_workers, max_tasks, rt.stack_size, rt.use_uring, rt.detect_deadlock, rt.trace_enabled)
     workers := rt.workers[:created]
     for &worker in workers { thread.start(worker.thread) }
     when ODIN_OS == .Windows {
@@ -1146,6 +1223,9 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
         rt.worker_startup_complete = true
         sync.cond_broadcast(&rt.cond)
         sync.unlock(&rt.mutex)
+        if startup_error != .None {
+            log.errorf("weave/scheduler: worker startup failed on runtime %d: %v", rt.id, startup_error)
+        }
     }
     for &worker in workers {
         thread.join(worker.thread)
@@ -1153,8 +1233,11 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
     }
     result := rt.tasks[1].result
     if startup_error != .None { result = startup_error }
-    for worker in rt.workers {
-        if worker.shutdown_error != .None && result == .None { result = worker.shutdown_error }
+    for worker, i in rt.workers {
+        if worker.shutdown_error != .None {
+            log.errorf("weave/scheduler: worker %d shutdown error on runtime %d: %v", i, rt.id, worker.shutdown_error)
+            if result == .None { result = worker.shutdown_error }
+        }
     }
     if rt.tasks[1].cleanup != nil { rt.tasks[1].cleanup(rt.tasks[1].data) }
     when ODIN_OS != .Windows {
@@ -1165,6 +1248,8 @@ scheduler_stack_stats :: proc() -> (allocations, reuses: int) {
             for i in 0..<worker.stack_count { fiber_stack_free(worker.stack_cache[i]) }
         }
     }
+    log.infof("weave/scheduler: runtime %d stopped (result=%v stacks_alloc=%d stacks_reused=%d)",
+        rt.id, result, rt.stack_allocations, rt.stack_reuses)
     return result
 }
 
