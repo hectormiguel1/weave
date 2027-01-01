@@ -1,0 +1,64 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main, next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pinned Odin compiler
+        run: |
+          set -euo pipefail
+          RAW_VERSION="$(head -n 1 odin-version.txt | tr -d '[:space:]')"
+          TAG="${RAW_VERSION%%-nightly:*}"
+          echo "Downloading Odin release tag: ${TAG} (from ${RAW_VERSION})"
+          curl -fsSL "https://github.com/odin-lang/Odin/releases/download/${TAG}/odin-linux-amd64-${TAG}.tar.gz" -o /tmp/odin.tar.gz
+          mkdir -p /tmp/odin
+          tar -xzf /tmp/odin.tar.gz -C /tmp/odin --strip-components=1
+          echo "/tmp/odin" >> "$GITHUB_PATH"
+          echo "WEAVE_ODIN=/tmp/odin/odin" >> "$GITHUB_ENV"
+          /tmp/odin/odin version
+
+      - name: Generate API reference
+        run: |
+          set -euo pipefail
+          odin run tools/docgen -- --out docs/reference
+
+      - name: Install mdBook and build site
+        run: |
+          set -euo pipefail
+          MDBOOK_VERSION="v0.5.4"
+          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/mdbook.tar.gz
+          tar -xzf /tmp/mdbook.tar.gz -C /tmp mdbook
+          /tmp/mdbook build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/book
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -4,7 +4,7 @@ This optional benchmark compares mapped range access in Weave and the `ff13-stud
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build benchmarks/views -o:speed -out:build/views
+odin run tools/weave-tool -- nasm -- odin build benchmarks/views -o:speed -out:build/views
 for i in 1 2 3 4 5; do ./build/views; done
 ```
 

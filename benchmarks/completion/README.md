@@ -6,7 +6,7 @@ Build and run both states from the repository root with the pinned compiler.
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build benchmarks/completion -o:speed -out:build/completion
+odin run tools/weave-tool -- nasm -- odin build benchmarks/completion -o:speed -out:build/completion
 build/completion
 build/completion pending
 ```

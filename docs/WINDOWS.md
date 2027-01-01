@@ -1,6 +1,6 @@
 # Windows amd64
 
-Use the [pinned Odin compiler](../odin-version.txt) from its SDK directory. From the repository root in PowerShell, build and run the [service example](../examples/service/main.odin).
+Use the [pinned Odin compiler](https://github.com/hectormiguel1/weave/blob/main/odin-version.txt) from its SDK directory. From the repository root in PowerShell, build and run the [service example](https://github.com/hectormiguel1/weave/blob/main/examples/service/main.odin).
 
 ```powershell
 $env:WEAVE_ODIN = (Get-Command odin.exe).Source
@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force build | Out-Null
 .\build\service.exe
 ```
 
-The example reads `README.md` from the working directory. To run the full Windows checks, use `powershell -File scripts\check-windows.ps1`. For a Linux build machine, see [cross-compiling for Windows](WINDOWS_TOOLCHAIN.md).
+The example reads `README.md` from the working directory. To run the full Windows checks, use `odin run tools/weave-tool -- check-windows`. For a Linux build machine, see [cross-compiling for Windows](WINDOWS_TOOLCHAIN.md).
 
 ## Scheduler and fibers
 

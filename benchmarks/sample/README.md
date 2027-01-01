@@ -36,8 +36,8 @@ Run from the repository root with the pinned compiler on `PATH`. The original sa
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build benchmarks/io -o:speed -out:build/io
-scripts/with-nasm.sh odin build benchmarks/scope_drain -o:speed -out:build/drain
+odin run tools/weave-tool -- nasm -- odin build benchmarks/io -o:speed -out:build/io
+odin run tools/weave-tool -- nasm -- odin build benchmarks/scope_drain -o:speed -out:build/drain
 for i in $(seq 51); do taskset -c 0-3 ./build/io; done > build/io.txt
 for i in $(seq 13); do taskset -c 0 ./build/drain; done > build/drain.txt
 ```

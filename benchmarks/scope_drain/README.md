@@ -6,7 +6,7 @@ Timing includes submission, cancellation, scope cleanup and the outer join. Runt
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build benchmarks/scope_drain -o:speed -out:build/weave-drain
+odin run tools/weave-tool -- nasm -- odin build benchmarks/scope_drain -o:speed -out:build/weave-drain
 build/weave-drain
 ```
 
