@@ -22,7 +22,7 @@ Format :: distinct enum int {
 }
 ```
 
-Defined at [`archivefs/archive.odin:14`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L14).
+Defined at [`archivefs/archive.odin:15`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L15).
 
 ### `Options`
 
@@ -30,7 +30,7 @@ Defined at [`archivefs/archive.odin:14`](https://github.com/hectormiguel1/weave/
 Options :: distinct struct {max_bytes: int, max_entries: int, max_ratio: int}
 ```
 
-Defined at [`archivefs/archive.odin:16`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L16).
+Defined at [`archivefs/archive.odin:17`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L17).
 
 ## Procedures
 
@@ -40,7 +40,7 @@ Defined at [`archivefs/archive.odin:16`](https://github.com/hectormiguel1/weave/
 async_mount :: proc(c: ^Container, path: string, format: Format, source: FS = {}, options: Options = {}, deadline_ns: i64 = 0) -> Future($T=Unit)
 ```
 
-Defined at [`archivefs/archive.odin:107`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L107).
+Defined at [`archivefs/archive.odin:153`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L153).
 
 ### `async_save`
 
@@ -48,7 +48,7 @@ Defined at [`archivefs/archive.odin:107`](https://github.com/hectormiguel1/weave
 async_save :: proc(c: ^Container, path: string, format: Format, destination: FS = {}, deadline_ns: i64 = 0) -> Future($T=Unit)
 ```
 
-Defined at [`archivefs/archive.odin:183`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L183).
+Defined at [`archivefs/archive.odin:249`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L249).
 
 ### `mount`
 
@@ -56,7 +56,7 @@ Defined at [`archivefs/archive.odin:183`](https://github.com/hectormiguel1/weave
 mount :: proc(c: ^Container, path: string, format: Format, source: FS = {}, options: Options = {}, deadline_ns: i64 = 0) -> Error
 ```
 
-Defined at [`archivefs/archive.odin:85`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L85).
+Defined at [`archivefs/archive.odin:120`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L120).
 
 ### `save`
 
@@ -64,5 +64,5 @@ Defined at [`archivefs/archive.odin:85`](https://github.com/hectormiguel1/weave/
 save :: proc(c: ^Container, path: string, format: Format, destination: FS = {}, deadline_ns: i64 = 0) -> Error
 ```
 
-Defined at [`archivefs/archive.odin:171`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L171).
+Defined at [`archivefs/archive.odin:233`](https://github.com/hectormiguel1/weave/blob/main/archivefs/archive.odin#L233).
 

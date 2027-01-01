@@ -16,7 +16,7 @@ Source: [`containerfs/`](https://github.com/hectormiguel1/weave/blob/main/contai
 DEFAULT_CACHE_BYTES :: 256 << 20
 ```
 
-Defined at [`containerfs/compression.odin:17`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L17).
+Defined at [`containerfs/compression.odin:18`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L18).
 
 ### `MAX_RATIO`
 
@@ -24,7 +24,7 @@ Defined at [`containerfs/compression.odin:17`](https://github.com/hectormiguel1/
 MAX_RATIO :: 1032
 ```
 
-Defined at [`containerfs/compression.odin:19`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L19).
+Defined at [`containerfs/compression.odin:20`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L20).
 
 ## Types
 
@@ -43,7 +43,7 @@ Cache_Budget :: distinct struct {
 Zero initialization selects the default byte limit. Keep this object at a
 stable address and its limit unchanged through the last attached unmount.
 
-Defined at [`containerfs/compression.odin:23`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L23).
+Defined at [`containerfs/compression.odin:24`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L24).
 
 ### `Catalog`
 
@@ -55,7 +55,7 @@ A zero Catalog is ready for use. Set budget.limit before adding mounts.
 The catalog owns stable heap addresses and tears mounts down in reverse
 order. Do not manually unmount or free the returned, borrowed containers.
 
-Defined at [`containerfs/catalog.odin:13`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L13).
+Defined at [`containerfs/catalog.odin:14`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L14).
 
 ### `Codec`
 
@@ -69,7 +69,7 @@ Codec :: distinct enum u8 {
 }
 ```
 
-Defined at [`containerfs/compression.odin:11`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L11).
+Defined at [`containerfs/compression.odin:12`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L12).
 
 ### `Compression`
 
@@ -80,7 +80,7 @@ Compression :: distinct struct {path: string, codec: Codec, decoded_size: i64}
 The archive parser supplies one row per compressed member. Entry.size is
 always the stored length. decoded_size is the exact logical length.
 
-Defined at [`containerfs/compression.odin:15`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L15).
+Defined at [`containerfs/compression.odin:16`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L16).
 
 ### `Container`
 
@@ -113,7 +113,7 @@ A Container is one-shot: after unmount it stays retired and cannot be mounted ag
 A child container borrows mapped or decoded bytes of its parent's entry. It owns no mapping, so unmount
 never unmaps its backing. While it is mounted it holds a pin on its parent, so the parent cannot unmount.
 
-Defined at [`containerfs/container.odin:41`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L41).
+Defined at [`containerfs/container.odin:42`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L42).
 
 ### `Entry`
 
@@ -124,7 +124,7 @@ Entry :: distinct struct {path: string, offset: i64, size: i64}
 Entry names one byte range of a backing. Paths match byte for byte. Offset and size are in bytes:
 from the start of the backing file for mount, and from the start of the parent entry for mount_child.
 
-Defined at [`containerfs/container.odin:13`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L13).
+Defined at [`containerfs/container.odin:14`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L14).
 
 ### `Layer`
 
@@ -137,7 +137,7 @@ Layer :: distinct enum int {
 }
 ```
 
-Defined at [`containerfs/catalog.odin:8`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L8).
+Defined at [`containerfs/catalog.odin:9`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L9).
 
 ### `Mount_Options`
 
@@ -151,7 +151,7 @@ Mount_Options :: distinct struct {
 }
 ```
 
-Defined at [`containerfs/compression.odin:31`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L31).
+Defined at [`containerfs/compression.odin:32`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L32).
 
 ### `Path_Mode`
 
@@ -178,7 +178,7 @@ View :: distinct struct {
 A View owns one lease. Its bytes are read-only and remain valid until
 release_view. Transfer ownership by convention. Never release a copy.
 
-Defined at [`containerfs/view.odin:8`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L8).
+Defined at [`containerfs/view.odin:9`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L9).
 
 ### `View_Completion`
 
@@ -186,7 +186,7 @@ Defined at [`containerfs/view.odin:8`](https://github.com/hectormiguel1/weave/bl
 View_Completion :: distinct struct {ticket: u64, view: View, err: Error}
 ```
 
-Defined at [`containerfs/view_ring.odin:30`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L30).
+Defined at [`containerfs/view_ring.odin:31`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L31).
 
 ### `View_Order`
 
@@ -197,7 +197,7 @@ View_Order :: distinct enum int {
 }
 ```
 
-Defined at [`containerfs/view_ring.odin:7`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L7).
+Defined at [`containerfs/view_ring.odin:8`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L8).
 
 ### `View_Proc`
 
@@ -207,7 +207,7 @@ View_Proc :: distinct proc(user: rawptr, view: []u8)
 
 View_Proc receives a borrowed, read-only view of an entry. The slice is valid only during the call.
 
-Defined at [`containerfs/container.odin:58`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L58).
+Defined at [`containerfs/container.odin:59`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L59).
 
 ### `View_Ring`
 
@@ -233,7 +233,7 @@ They can be the same thread. One Weave task runs the event loop.
 The loop may reorder a private batch before publishing any of its slots.
 Paths are borrowed through completion. A successful poll transfers a lease.
 
-Defined at [`containerfs/view_ring.odin:18`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L18).
+Defined at [`containerfs/view_ring.odin:19`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L19).
 
 ### `View_Ring_Options`
 
@@ -241,7 +241,7 @@ Defined at [`containerfs/view_ring.odin:18`](https://github.com/hectormiguel1/we
 View_Ring_Options :: distinct struct {order: View_Order, parallelism: int}
 ```
 
-Defined at [`containerfs/view_ring.odin:9`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L9).
+Defined at [`containerfs/view_ring.odin:10`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L10).
 
 ## Procedures
 
@@ -261,7 +261,7 @@ discarding the container, including when the Future's Unit result is ignored.
 If the blocking operation completes after its deadline or cancellation, this
 function unmounts the mount on a blocking worker and returns that late error.
 
-Defined at [`containerfs/async.odin:54`](https://github.com/hectormiguel1/weave/blob/main/containerfs/async.odin#L54).
+Defined at [`containerfs/async.odin:69`](https://github.com/hectormiguel1/weave/blob/main/containerfs/async.odin#L69).
 
 ### `async_mount_child`
 
@@ -278,7 +278,7 @@ On .None, the caller owns the child mount and must unmount it, even when the
 Future's Unit result is ignored. A late deadline or cancellation after a
 successful mount triggers cleanup on a blocking worker.
 
-Defined at [`containerfs/async.odin:77`](https://github.com/hectormiguel1/weave/blob/main/containerfs/async.odin#L77).
+Defined at [`containerfs/async.odin:92`](https://github.com/hectormiguel1/weave/blob/main/containerfs/async.odin#L92).
 
 ### `cache_usage`
 
@@ -286,7 +286,7 @@ Defined at [`containerfs/async.odin:77`](https://github.com/hectormiguel1/weave/
 cache_usage :: proc(b: ^Cache_Budget) -> int
 ```
 
-Defined at [`containerfs/compression.odin:25`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L25).
+Defined at [`containerfs/compression.odin:26`](https://github.com/hectormiguel1/weave/blob/main/containerfs/compression.odin#L26).
 
 ### `catalog_destroy`
 
@@ -297,7 +297,7 @@ catalog_destroy :: proc(t: ^Catalog) -> Error
 Quiesce direct users of borrowed container pointers before teardown.
 Outstanding leases and rings return Busy before any source is retired.
 
-Defined at [`containerfs/catalog.odin:230`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L230).
+Defined at [`containerfs/catalog.odin:247`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L247).
 
 ### `catalog_filesystem`
 
@@ -305,7 +305,7 @@ Defined at [`containerfs/catalog.odin:230`](https://github.com/hectormiguel1/wea
 catalog_filesystem :: proc(t: ^Catalog) -> FS
 ```
 
-Defined at [`containerfs/catalog.odin:216`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L216).
+Defined at [`containerfs/catalog.odin:233`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L233).
 
 ### `catalog_loose`
 
@@ -316,7 +316,7 @@ catalog_loose :: proc(t: ^Catalog, name: string, path: string, layer: Layer = .L
 Map a single physical file under an explicit logical name. Lookup never
 joins untrusted archive keys to a host directory or probes the host.
 
-Defined at [`containerfs/catalog.odin:70`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L70).
+Defined at [`containerfs/catalog.odin:73`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L73).
 
 ### `catalog_mount`
 
@@ -327,7 +327,7 @@ catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry,
 This synchronous operation can map files and decode the parent member.
 For children, path is the parent's logical member name.
 
-Defined at [`containerfs/catalog.odin:37`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L37).
+Defined at [`containerfs/catalog.odin:38`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L38).
 
 ### `catalog_put`
 
@@ -338,15 +338,15 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []u8) -> Error
 An edit shadows all file layers. Views keep their own version when the
 edit is replaced. Revert still requires the mount itself to be idle.
 
-Defined at [`containerfs/catalog.odin:93`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L93).
+Defined at [`containerfs/catalog.odin:102`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L102).
 
 ### `catalog_revert`
 
 ```odin
-catalog_revert :: proc(t: ^Catalog, path: string) -> Error
+catalog_revert :: proc(t: ^Catalog, path: string) -> (err: Error)
 ```
 
-Defined at [`containerfs/catalog.odin:139`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L139).
+Defined at [`containerfs/catalog.odin:151`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L151).
 
 ### `catalog_try_view`
 
@@ -354,7 +354,7 @@ Defined at [`containerfs/catalog.odin:139`](https://github.com/hectormiguel1/wea
 catalog_try_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, Error)
 ```
 
-Defined at [`containerfs/catalog.odin:208`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L208).
+Defined at [`containerfs/catalog.odin:225`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L225).
 
 ### `catalog_view`
 
@@ -362,7 +362,7 @@ Defined at [`containerfs/catalog.odin:208`](https://github.com/hectormiguel1/wea
 catalog_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, Error)
 ```
 
-Defined at [`containerfs/catalog.odin:212`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L212).
+Defined at [`containerfs/catalog.odin:229`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L229).
 
 ### `filesystem`
 
@@ -373,7 +373,7 @@ filesystem :: proc(c: ^Container) -> FS
 filesystem returns the FS record for c. The record holds c's address, so keep c alive and in place while
 the record is in use. After unmount every call on the record returns .Closed.
 
-Defined at [`containerfs/container.odin:178`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L178).
+Defined at [`containerfs/container.odin:203`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L203).
 
 ### `load`
 
@@ -384,7 +384,7 @@ load :: proc(data: rawptr, path: string, allocator: Allocator) -> ([]u8, Error)
 load returns a fresh copy of entry `path`, allocated with `allocator`. The result is non-nil and the caller
 frees it with delete. Unknown paths return .Invalid. Allocation failure returns .Out_Of_Memory.
 
-Defined at [`containerfs/container.odin:213`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L213).
+Defined at [`containerfs/container.odin:238`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L238).
 
 ### `mount`
 
@@ -404,7 +404,7 @@ Errors: .Invalid for bad entries or a duplicate path, .IO when the file cannot b
 mount releases everything it took and leaves c mountable again. Mounting a mounted container returns .Busy.
 Mounting after unmount returns .Closed.
 
-Defined at [`containerfs/container.odin:73`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L73).
+Defined at [`containerfs/container.odin:74`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L74).
 
 ### `mount_child`
 
@@ -426,30 +426,30 @@ duplicate path. .Closed when the parent is not mounted. .Busy when c is already 
 when the index cannot be allocated. Every failure releases its index and its parent pin, and c stays
 mountable.
 
-Defined at [`containerfs/container.odin:92`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L92).
+Defined at [`containerfs/container.odin:93`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L93).
 
 ### `mount_empty`
 
 ```odin
-mount_empty :: proc(c: ^Container, paths: Path_Mode = .Exact) -> Error
+mount_empty :: proc(c: ^Container, paths: Path_Mode = .Exact) -> (err: Error)
 ```
 
 Start an empty writable tree without an OS file. The same unmount and
 lease rules apply to this container and any children mounted inside it.
 
-Defined at [`containerfs/container.odin:344`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L344).
+Defined at [`containerfs/container.odin:369`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L369).
 
 ### `mount_populated`
 
 ```odin
-mount_populated :: proc(c: ^Container, user: rawptr, populate: proc(_: rawptr, _: FS) -> Error) -> Error
+mount_populated :: proc(c: ^Container, user: rawptr, populate: proc(_: rawptr, _: FS) -> Error) -> (err: Error)
 ```
 
 Build a private in-memory tree, then publish it as one mount. The callback
 runs synchronously and may only use the supplied worker callbacks. It must
 finish all edits and retain no references to staging storage.
 
-Defined at [`containerfs/serialize.odin:9`](https://github.com/hectormiguel1/weave/blob/main/containerfs/serialize.odin#L9).
+Defined at [`containerfs/serialize.odin:11`](https://github.com/hectormiguel1/weave/blob/main/containerfs/serialize.odin#L11).
 
 ### `read_at`
 
@@ -464,7 +464,7 @@ An offset past the end returns .EOF with n = 0. A read that reaches the end copi
 n &lt; len(dst), and reports .EOF. A read that fits completes with .None. The offset is absolute within the
 entry, so calls share no cursor.
 
-Defined at [`containerfs/container.odin:190`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L190).
+Defined at [`containerfs/container.odin:215`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L215).
 
 ### `release_view`
 
@@ -472,7 +472,7 @@ Defined at [`containerfs/container.odin:190`](https://github.com/hectormiguel1/w
 release_view :: proc(v: ^View)
 ```
 
-Defined at [`containerfs/view.odin:99`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L99).
+Defined at [`containerfs/view.odin:104`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L104).
 
 ### `subview`
 
@@ -482,7 +482,7 @@ subview :: proc(parent: ^View, offset: int, size: int) -> (view: View, err: Erro
 
 A subview has its own lease and may outlive the original View.
 
-Defined at [`containerfs/view.odin:86`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L86).
+Defined at [`containerfs/view.odin:91`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L91).
 
 ### `try_view`
 
@@ -494,7 +494,7 @@ try_view borrows mapped or already decoded bytes without waiting.
 An edited mount also uses a try-lock for the directory index. A cold compressed entry returns .Busy. A size
 of -1 selects the rest of the member. Explicit ranges must fit exactly.
 
-Defined at [`containerfs/view.odin:15`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L15).
+Defined at [`containerfs/view.odin:16`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L16).
 
 ### `unmount`
 
@@ -507,7 +507,7 @@ child's lock is released. It returns .Busy while any read, view or child mount i
 changes nothing, so the caller can retry. It returns .Invalid for a container never mounted, and .Closed
 for one already unmounted.
 
-Defined at [`containerfs/container.odin:139`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L139).
+Defined at [`containerfs/container.odin:159`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L159).
 
 ### `view`
 
@@ -518,7 +518,7 @@ view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -> (V
 view is the task API. Cold decodes and contended edits use a pool job.
 If cancellation wins during a decode, release the worker's lease here.
 
-Defined at [`containerfs/view.odin:81`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L81).
+Defined at [`containerfs/view.odin:86`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L86).
 
 ### `view_ring_close`
 
@@ -526,7 +526,7 @@ Defined at [`containerfs/view.odin:81`](https://github.com/hectormiguel1/weave/b
 view_ring_close :: proc(r: ^View_Ring)
 ```
 
-Defined at [`containerfs/view_ring.odin:236`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L236).
+Defined at [`containerfs/view_ring.odin:255`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L255).
 
 ### `view_ring_destroy`
 
@@ -537,7 +537,7 @@ view_ring_destroy :: proc(r: ^View_Ring) -> Error
 Join the loop and stop all producer and consumer access before destroy.
 A ring whose loop never started can also be destroyed.
 
-Defined at [`containerfs/view_ring.odin:244`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L244).
+Defined at [`containerfs/view_ring.odin:263`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L263).
 
 ### `view_ring_init`
 
@@ -548,7 +548,7 @@ view_ring_init :: proc(r: ^View_Ring, c: ^Container, capacity: int, wake: proc(_
 Use fresh, zero-initialized storage. The optional wake hook runs outside
 locks on the loop task. It should notify the host and return promptly.
 
-Defined at [`containerfs/view_ring.odin:44`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L44).
+Defined at [`containerfs/view_ring.odin:45`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L45).
 
 ### `view_ring_poll`
 
@@ -559,7 +559,7 @@ view_ring_poll :: proc(r: ^View_Ring) -> (View_Completion, Error)
 Caller takes ownership of result.view on success. A member error is
 delivered in result.err. .Busy means the next completion is pending.
 
-Defined at [`containerfs/view_ring.odin:78`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L78).
+Defined at [`containerfs/view_ring.odin:91`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L91).
 
 ### `view_ring_recv`
 
@@ -569,7 +569,7 @@ view_ring_recv :: proc(r: ^View_Ring, deadline_ns: i64 = 0) -> (View_Completion,
 
 Cooperative receive. Host threads should use poll and the wake hook.
 
-Defined at [`containerfs/view_ring.odin:94`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L94).
+Defined at [`containerfs/view_ring.odin:107`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L107).
 
 ### `view_ring_run`
 
@@ -580,7 +580,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (unit: Unit, err: Error)
 Run once in a Weave task. Close drains admissions. Cancellation stops
 the loop after any in-flight worker returns. Destroy reclaims unread views.
 
-Defined at [`containerfs/view_ring.odin:181`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L181).
+Defined at [`containerfs/view_ring.odin:198`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L198).
 
 ### `view_ring_submit`
 
@@ -588,19 +588,19 @@ Defined at [`containerfs/view_ring.odin:181`](https://github.com/hectormiguel1/w
 view_ring_submit :: proc(r: ^View_Ring, path: string, offset: i64 = 0, size: i64 = -1) -> (ticket: u64, err: Error)
 ```
 
-Defined at [`containerfs/view_ring.odin:62`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L62).
+Defined at [`containerfs/view_ring.odin:75`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view_ring.odin#L75).
 
 ### `visit_tree`
 
 ```odin
-visit_tree :: proc(c: ^Container, user: rawptr, visit: proc(_: rawptr, _: string, _: FS_Info, _: []u8) -> Error) -> Error
+visit_tree :: proc(c: ^Container, user: rawptr, visit: proc(_: rawptr, _: string, _: FS_Info, _: []u8) -> Error) -> (err: Error)
 ```
 
 Synchronous serialization on a worker. The visitor receives a stable
 snapshot in path order, with at most one cache lease at a time. Borrowed
 names and data expire on return. The visitor must not mutate this mount.
 
-Defined at [`containerfs/serialize.odin:35`](https://github.com/hectormiguel1/weave/blob/main/containerfs/serialize.odin#L35).
+Defined at [`containerfs/serialize.odin:50`](https://github.com/hectormiguel1/weave/blob/main/containerfs/serialize.odin#L50).
 
 ### `with_view`
 
@@ -612,5 +612,5 @@ with_view calls fn with a zero-copy, read-only view of entry `path`. The view is
 fn must not keep it. The container stays pinned for the whole call, so unmount returns .Busy from inside fn.
 An empty entry gives an empty view. Unknown paths return .Invalid.
 
-Defined at [`containerfs/container.odin:233`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L233).
+Defined at [`containerfs/container.odin:258`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L258).
 

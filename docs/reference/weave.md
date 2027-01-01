@@ -32,7 +32,7 @@ Defined at [`fiber_stack_posix.odin:7`](https://github.com/hectormiguel1/weave/b
 NET_DEFAULT_MAX_SOCKETS :: 4096
 ```
 
-Defined at [`net_common.odin:14`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L14).
+Defined at [`net_common.odin:15`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L15).
 
 ### `NET_MAX_SOCKETS_LIMIT`
 
@@ -40,7 +40,7 @@ Defined at [`net_common.odin:14`](https://github.com/hectormiguel1/weave/blob/ma
 NET_MAX_SOCKETS_LIMIT :: 1 << 20
 ```
 
-Defined at [`net_common.odin:15`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L15).
+Defined at [`net_common.odin:16`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L16).
 
 ### `NET_SEND_CHUNK`
 
@@ -48,7 +48,7 @@ Defined at [`net_common.odin:15`](https://github.com/hectormiguel1/weave/blob/ma
 NET_SEND_CHUNK :: 64 << 10
 ```
 
-Defined at [`net_common.odin:20`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L20).
+Defined at [`net_common.odin:21`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L21).
 
 ### `NET_SLOT_BITS`
 
@@ -58,7 +58,7 @@ NET_SLOT_BITS :: 20
 
 generation = (sequence &lt;&lt; NET_SLOT_BITS) | slot. The sequence starts at 1, so a generation is never 0.
 
-Defined at [`net_common.odin:17`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L17).
+Defined at [`net_common.odin:18`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L18).
 
 ### `NET_SLOT_MASK`
 
@@ -66,7 +66,7 @@ Defined at [`net_common.odin:17`](https://github.com/hectormiguel1/weave/blob/ma
 NET_SLOT_MASK: u64 : (u64(1) << NET_SLOT_BITS) - 1
 ```
 
-Defined at [`net_common.odin:18`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L18).
+Defined at [`net_common.odin:19`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L19).
 
 ### `NET_STATE_OPEN`
 
@@ -81,7 +81,7 @@ An entry's fd and generation are immutable while OPEN is set or in-flight &gt; 0
 close() clears OPEN under e.mu and waits for in-flight to reach 0 before closing fd
 and recycling the slot, so a descriptor can never be closed or reused mid-syscall.
 
-Defined at [`net.odin:18`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L18).
+Defined at [`net.odin:20`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L20).
 
 ### `NET_STATE_REF`
 
@@ -89,7 +89,7 @@ Defined at [`net.odin:18`](https://github.com/hectormiguel1/weave/blob/main/net.
 NET_STATE_REF: u64 : u64(1) << 1
 ```
 
-Defined at [`net.odin:19`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L19).
+Defined at [`net.odin:21`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L21).
 
 ### `POOL_FINISHED_EXPIRED`
 
@@ -99,7 +99,7 @@ POOL_FINISHED_EXPIRED :: 2
 
 its deadline passed while queued; it was never invoked
 
-Defined at [`pools.odin:32`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L32).
+Defined at [`pools.odin:33`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L33).
 
 ### `POOL_FINISHED_NONE`
 
@@ -110,7 +110,7 @@ POOL_FINISHED_NONE :: 0
 POOL_FINISHED_* is the state of one submitted job, written by the worker and read by the caller.
 A job that is refused before it is queued never leaves POOL_FINISHED_NONE.
 
-Defined at [`pools.odin:30`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L30).
+Defined at [`pools.odin:31`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L31).
 
 ### `POOL_FINISHED_RAN`
 
@@ -120,7 +120,7 @@ POOL_FINISHED_RAN :: 1
 
 invoked; the result is valid
 
-Defined at [`pools.odin:31`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L31).
+Defined at [`pools.odin:32`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L32).
 
 ### `POOL_NATIVE_RING_SUPPORTED`
 
@@ -131,7 +131,7 @@ POOL_NATIVE_RING_SUPPORTED :: ODIN_OS == .Linux
 POOL_NATIVE_RING_SUPPORTED reports whether this platform has the native submission ring (Linux io_uring).
 Elsewhere Options.enable_uring is accepted and ignored: positional file I/O uses the blocking pool.
 
-Defined at [`pools.odin:14`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L14).
+Defined at [`pools.odin:15`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L15).
 
 ### `POOL_QUEUE_CAPACITY_DEFAULT`
 
@@ -139,7 +139,7 @@ Defined at [`pools.odin:14`](https://github.com/hectormiguel1/weave/blob/main/po
 POOL_QUEUE_CAPACITY_DEFAULT :: 64
 ```
 
-Defined at [`pools.odin:10`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L10).
+Defined at [`pools.odin:11`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L11).
 
 ### `POOL_WORKERS_DEFAULT`
 
@@ -147,7 +147,7 @@ Defined at [`pools.odin:10`](https://github.com/hectormiguel1/weave/blob/main/po
 POOL_WORKERS_DEFAULT :: 2
 ```
 
-Defined at [`pools.odin:9`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L9).
+Defined at [`pools.odin:10`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L10).
 
 ### `SCHEDULER_IDLE_SPIN_NS`
 
@@ -159,7 +159,7 @@ SCHEDULER_IDLE_SPIN_NS bounds how long a thread spins for work that is expected 
 microseconds before it sleeps. It is a little longer than a futex sleep and wake round trip,
 and it is the most CPU time one idle transition can spend.
 
-Defined at [`scheduler.odin:638`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L638).
+Defined at [`scheduler.odin:666`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L666).
 
 ### `SCHEDULER_SPIN_ENABLED`
 
@@ -167,7 +167,7 @@ Defined at [`scheduler.odin:638`](https://github.com/hectormiguel1/weave/blob/ma
 SCHEDULER_SPIN_ENABLED :: #config(WEAVE_IDLE_SPIN, true)
 ```
 
-Defined at [`scheduler.odin:639`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L639).
+Defined at [`scheduler.odin:667`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L667).
 
 ### `TRACE_CAPACITY`
 
@@ -183,7 +183,7 @@ Defined at [`diagnostics_trace.odin:16`](https://github.com/hectormiguel1/weave/
 URING_ENTER_RETRY_DELAY: Duration : 1 * time.Millisecond
 ```
 
-Defined at [`uring.odin:21`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L21).
+Defined at [`uring.odin:23`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L23).
 
 ### `URING_ENTER_RETRY_LIMIT`
 
@@ -195,7 +195,7 @@ URING_ENTER_RETRY_LIMIT bounds the consecutive enter calls that make no progress
 once. EAGAIN, EBUSY and zero progress wait URING_ENTER_RETRY_DELAY between attempts. Past the limit,
 the entries the kernel has not accepted fail.
 
-Defined at [`uring.odin:20`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L20).
+Defined at [`uring.odin:22`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L22).
 
 ### `URING_MAX_OUTSTANDING`
 
@@ -203,7 +203,7 @@ Defined at [`uring.odin:20`](https://github.com/hectormiguel1/weave/blob/main/ur
 URING_MAX_OUTSTANDING :: 32
 ```
 
-Defined at [`uring.odin:15`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L15).
+Defined at [`uring.odin:17`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L17).
 
 ## Types
 
@@ -244,7 +244,7 @@ Captured_Future :: distinct struct(T, C) {}
 Binding copies the capture and aliases the future. Only the continuation
 consumes the future. Use the free form of then to change the result type.
 
-Defined at [`future.odin:51`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L51).
+Defined at [`future.odin:52`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L52).
 
 ### `Chan`
 
@@ -272,7 +272,7 @@ Peers complete a waiter only through wait_wake on the waiter's token. That call
 is first-wins, so a select that is registered in several queues is completed by
 exactly one peer. Losing registrations are skipped and removed by their peers.
 
-Defined at [`channel.odin:25`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L25).
+Defined at [`channel.odin:26`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L26).
 
 ### `Chan_Queue`
 
@@ -284,7 +284,7 @@ The waiter lives in the suspended select frame. Link it directly to
 keep FIFO enqueue, dequeue and timeout removal constant-time without
 growing a shared array through a task's allocator. Caller holds chan_lock.
 
-Defined at [`channel.odin:74`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L74).
+Defined at [`channel.odin:84`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L84).
 
 ### `Chan_Waiter`
 
@@ -295,7 +295,7 @@ Chan_Waiter :: distinct struct(T) {}
 One record per registration. Every registration of one blocked operation shares
 the same Wait_Token, so the first successful peer wake decides the operation.
 
-Defined at [`channel.odin:38`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L38).
+Defined at [`channel.odin:39`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L39).
 
 ### `Completion_Queue`
 
@@ -303,7 +303,7 @@ Defined at [`channel.odin:38`](https://github.com/hectormiguel1/weave/blob/main/
 Completion_Queue :: distinct struct(T) {}
 ```
 
-Defined at [`completion.odin:18`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L18).
+Defined at [`completion.odin:19`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L19).
 
 ### `Dir_Entry`
 
@@ -311,7 +311,7 @@ Defined at [`completion.odin:18`](https://github.com/hectormiguel1/weave/blob/ma
 Dir_Entry :: fsmodel.Dir_Entry
 ```
 
-Defined at [`fs_ops.odin:11`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L11).
+Defined at [`fs_ops.odin:12`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L12).
 
 ### `Dispatcher`
 
@@ -335,7 +335,7 @@ Dispatcher :: distinct struct {
 }
 ```
 
-Defined at [`dispatcher.odin:16`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L16).
+Defined at [`dispatcher.odin:17`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L17).
 
 ### `Dispatcher_Callback`
 
@@ -350,7 +350,7 @@ allocator owns the item array and then_on completions, must outlive the
 Dispatcher, and must be safe on threads that post, pump, or discard. Destroyed
 values return .Closed.
 
-Defined at [`dispatcher.odin:12`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L12).
+Defined at [`dispatcher.odin:13`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L13).
 
 ### `Dispatcher_Cleanup`
 
@@ -358,7 +358,7 @@ Defined at [`dispatcher.odin:12`](https://github.com/hectormiguel1/weave/blob/ma
 Dispatcher_Cleanup :: distinct proc(data: rawptr)
 ```
 
-Defined at [`dispatcher.odin:14`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L14).
+Defined at [`dispatcher.odin:15`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L15).
 
 ### `Dispatcher_Completion`
 
@@ -366,7 +366,7 @@ Defined at [`dispatcher.odin:14`](https://github.com/hectormiguel1/weave/blob/ma
 Dispatcher_Completion :: distinct struct(T) {}
 ```
 
-Defined at [`dispatcher.odin:246`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L246).
+Defined at [`dispatcher.odin:334`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L334).
 
 ### `Dispatcher_Item`
 
@@ -379,7 +379,7 @@ Dispatcher_Item :: distinct struct {
 }
 ```
 
-Defined at [`dispatcher.odin:15`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L15).
+Defined at [`dispatcher.odin:16`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L16).
 
 ### `Dispatcher_Wake`
 
@@ -387,7 +387,7 @@ Defined at [`dispatcher.odin:15`](https://github.com/hectormiguel1/weave/blob/ma
 Dispatcher_Wake :: distinct proc(data: rawptr)
 ```
 
-Defined at [`dispatcher.odin:13`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L13).
+Defined at [`dispatcher.odin:14`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L14).
 
 ### `Error`
 
@@ -425,7 +425,7 @@ Deadlines follow the blocking pool. An expired call, or one whose deadline passe
 never invokes the callback. A callback that started runs to completion, and whatever it returned
 is kept together with .Deadline or .Cancelled.
 
-Defined at [`fs.odin:21`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L21).
+Defined at [`fs.odin:22`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L22).
 
 ### `FS_Change`
 
@@ -433,7 +433,7 @@ Defined at [`fs.odin:21`](https://github.com/hectormiguel1/weave/blob/main/fs.od
 FS_Change :: fsmodel.FS_Change
 ```
 
-Defined at [`fs_ops.odin:13`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L13).
+Defined at [`fs_ops.odin:14`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L14).
 
 ### `FS_Handle`
 
@@ -447,7 +447,7 @@ FS_Handle :: distinct struct {
 }
 ```
 
-Defined at [`fs_handles.odin:18`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L18).
+Defined at [`fs_handles.odin:19`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L19).
 
 ### `FS_Info`
 
@@ -455,7 +455,7 @@ Defined at [`fs_handles.odin:18`](https://github.com/hectormiguel1/weave/blob/ma
 FS_Info :: fsmodel.FS_Info
 ```
 
-Defined at [`fs_ops.odin:10`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L10).
+Defined at [`fs_ops.odin:11`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L11).
 
 ### `FS_Kind`
 
@@ -463,7 +463,7 @@ Defined at [`fs_ops.odin:10`](https://github.com/hectormiguel1/weave/blob/main/f
 FS_Kind :: fsmodel.FS_Kind
 ```
 
-Defined at [`fs_ops.odin:9`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L9).
+Defined at [`fs_ops.odin:10`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L10).
 
 ### `FS_Methods`
 
@@ -483,7 +483,7 @@ Defined at [`fs_methods.odin:6`](https://github.com/hectormiguel1/weave/blob/mai
 FS_Op :: fsmodel.FS_Op
 ```
 
-Defined at [`fs_ops.odin:12`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L12).
+Defined at [`fs_ops.odin:13`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L13).
 
 ### `FS_Ops`
 
@@ -501,7 +501,7 @@ The callbacks run on a blocking worker. Return independent allocations for
 the list and each name using the supplied allocator. No callback may retain
 a borrowed path or buffer. Missing callbacks yield Unsupported.
 
-Defined at [`fs_ops.odin:18`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L18).
+Defined at [`fs_ops.odin:19`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L19).
 
 ### `Fiber_Context`
 
@@ -517,7 +517,7 @@ Defined at [`fiber_posix.odin:29`](https://github.com/hectormiguel1/weave/blob/m
 Fiber_Mutex :: distinct struct {semaphore: Semaphore}
 ```
 
-Defined at [`sync.odin:34`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L34).
+Defined at [`sync.odin:38`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L38).
 
 ### `File`
 
@@ -531,7 +531,7 @@ Each operation parks the calling task while a worker thread or enabled Linux io_
 the system call. One operation may be in flight per File. A second operation started while one
 runs returns .Busy. Do not copy a File while an operation may be in flight.
 
-Defined at [`files.odin:22`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L22).
+Defined at [`files.odin:23`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L23).
 
 ### `File_Info`
 
@@ -546,7 +546,7 @@ File_Info :: distinct struct {
 
 File_Info is the subset of file metadata that weave reports.
 
-Defined at [`files.odin:29`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L29).
+Defined at [`files.odin:30`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L30).
 
 ### `File_Port`
 
@@ -554,7 +554,7 @@ Defined at [`files.odin:29`](https://github.com/hectormiguel1/weave/blob/main/fi
 File_Port :: distinct struct {}
 ```
 
-Defined at [`pools.odin:24`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L24).
+Defined at [`pools.odin:25`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L25).
 
 ### `File_Range`
 
@@ -564,7 +564,7 @@ File_Range :: distinct struct {buffer: []u8, offset: i64}
 
 A single absolute read or write on one open file. The caller owns the buffer.
 
-Defined at [`file_ranges.odin:6`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L6).
+Defined at [`file_ranges.odin:7`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L7).
 
 ### `Frame0_Error`
 
@@ -572,7 +572,7 @@ Defined at [`file_ranges.odin:6`](https://github.com/hectormiguel1/weave/blob/ma
 Frame0_Error :: distinct struct(T) {}
 ```
 
-Defined at [`future.odin:77`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L77).
+Defined at [`future.odin:78`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L78).
 
 ### `Frame0_Status`
 
@@ -580,7 +580,7 @@ Defined at [`future.odin:77`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame0_Status :: distinct struct {result: Result($T=Unit), fn: proc() -> Error}
 ```
 
-Defined at [`future.odin:79`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L79).
+Defined at [`future.odin:80`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L80).
 
 ### `Frame0_Value`
 
@@ -591,7 +591,7 @@ Frame0_Value :: distinct struct(T) {}
 Frames own a copy of the procedure and its argument. Each lives on the heap
 until task_release (or scope reap) invokes its cleanup exactly once.
 
-Defined at [`future.odin:76`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L76).
+Defined at [`future.odin:77`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L77).
 
 ### `Frame0_Void`
 
@@ -599,7 +599,7 @@ Defined at [`future.odin:76`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame0_Void :: distinct struct {result: Result($T=Unit), fn: proc()}
 ```
 
-Defined at [`future.odin:78`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L78).
+Defined at [`future.odin:79`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L79).
 
 ### `Frame1_Error`
 
@@ -607,7 +607,7 @@ Defined at [`future.odin:78`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame1_Error :: distinct struct(A, T) {}
 ```
 
-Defined at [`future.odin:81`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L81).
+Defined at [`future.odin:82`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L82).
 
 ### `Frame1_Status`
 
@@ -615,7 +615,7 @@ Defined at [`future.odin:81`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame1_Status :: distinct struct(A) {}
 ```
 
-Defined at [`future.odin:83`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L83).
+Defined at [`future.odin:84`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L84).
 
 ### `Frame1_Value`
 
@@ -623,7 +623,7 @@ Defined at [`future.odin:83`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame1_Value :: distinct struct(A, T) {}
 ```
 
-Defined at [`future.odin:80`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L80).
+Defined at [`future.odin:81`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L81).
 
 ### `Frame1_Void`
 
@@ -631,7 +631,7 @@ Defined at [`future.odin:80`](https://github.com/hectormiguel1/weave/blob/main/f
 Frame1_Void :: distinct struct(A) {}
 ```
 
-Defined at [`future.odin:82`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L82).
+Defined at [`future.odin:83`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L83).
 
 ### `Future`
 
@@ -644,7 +644,7 @@ Copies are aliases of the same child token. The first await, cancel_and_join
 or release that consumes the token makes every alias stale: the generation
 check in the scheduler then rejects it with .Invalid_Future.
 
-Defined at [`future.odin:12`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L12).
+Defined at [`future.odin:13`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L13).
 
 ### `Future_Status`
 
@@ -658,7 +658,7 @@ Future_Status :: distinct enum int {
 }
 ```
 
-Defined at [`future.odin:36`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L36).
+Defined at [`future.odin:37`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L37).
 
 ### `Load_Result`
 
@@ -669,7 +669,7 @@ Load_Result :: distinct struct {blob: Blob, err: Error}
 One lease per successful output, including duplicates. No cache survives
 the call. Unstarted items keep their Cancelled sentinel on interruption.
 
-Defined at [`load_many.odin:8`](https://github.com/hectormiguel1/weave/blob/main/load_many.odin#L8).
+Defined at [`load_many.odin:9`](https://github.com/hectormiguel1/weave/blob/main/load_many.odin#L9).
 
 ### `Native_Fd`
 
@@ -677,7 +677,7 @@ Defined at [`load_many.odin:8`](https://github.com/hectormiguel1/weave/blob/main
 Native_Fd :: linux.Fd
 ```
 
-Defined at [`proc_io_linux.odin:9`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L9).
+Defined at [`proc_io_linux.odin:10`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L10).
 
 ### `Net_Entry`
 
@@ -703,7 +703,7 @@ increments read_seq / write_seq under e.mu on every edge, and callers snapshot t
 sequence before a syscall and recheck it under e.mu before parking, eliminating both
 per-wait epoll_ctl(.MOD) syscalls and lost wakeups.
 
-Defined at [`net.odin:39`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L39).
+Defined at [`net.odin:42`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L42).
 
 ### `Net_Runtime`
 
@@ -719,10 +719,11 @@ Net_Runtime :: distinct struct {
 	free_slots: []u32,
 	free_count: int,
 	sequence: u64,
+	logger: Logger,
 }
 ```
 
-Defined at [`net.odin:21`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L21).
+Defined at [`net.odin:23`](https://github.com/hectormiguel1/weave/blob/main/net.odin#L23).
 
 ### `Net_Runtimes`
 
@@ -730,7 +731,7 @@ Defined at [`net.odin:21`](https://github.com/hectormiguel1/weave/blob/main/net.
 Net_Runtimes :: map[u64]^Net_Runtime
 ```
 
-Defined at [`net_common.odin:22`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L22).
+Defined at [`net_common.odin:23`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L23).
 
 ### `Open_File`
 
@@ -744,7 +745,7 @@ Open_File :: distinct struct {
 }
 ```
 
-Defined at [`fs_handles.odin:10`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L10).
+Defined at [`fs_handles.odin:11`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L11).
 
 ### `Open_Mode`
 
@@ -759,7 +760,7 @@ Open_Mode :: distinct enum int {
 A successful provider open transfers this descriptor to Weave. Callbacks
 run on blocking workers. Set serial for a provider with a mutable cursor.
 
-Defined at [`fs_handles.odin:9`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L9).
+Defined at [`fs_handles.odin:10`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L10).
 
 ### `Options`
 
@@ -780,7 +781,7 @@ Options :: distinct struct {
 }
 ```
 
-Defined at [`scheduler.odin:14`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L14).
+Defined at [`scheduler.odin:15`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L15).
 
 ### `Parallel_Options`
 
@@ -809,7 +810,7 @@ Pio_Status :: distinct enum int {
 
 Pio_Status classifies one kernel read or send for the loops below.
 
-Defined at [`proc_io.odin:19`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L19).
+Defined at [`proc_io.odin:20`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L20).
 
 ### `Pipe_Reader`
 
@@ -824,7 +825,7 @@ Pipe_Reader :: distinct struct {
 
 A successful endpoint owns one descriptor; do not copy it after use.
 
-Defined at [`proc_io.odin:22`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L22).
+Defined at [`proc_io.odin:23`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L23).
 
 ### `Pipe_Writer`
 
@@ -832,7 +833,7 @@ Defined at [`proc_io.odin:22`](https://github.com/hectormiguel1/weave/blob/main/
 Pipe_Writer :: distinct struct {fd: Fd, open: bool, state: Pipe_State}
 ```
 
-Defined at [`proc_io.odin:23`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L23).
+Defined at [`proc_io.odin:24`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L24).
 
 ### `Pool`
 
@@ -852,7 +853,7 @@ Pool :: distinct struct {
 }
 ```
 
-Defined at [`pools.odin:47`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L47).
+Defined at [`pools.odin:48`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L48).
 
 ### `Pool_Call`
 
@@ -860,7 +861,7 @@ Defined at [`pools.odin:47`](https://github.com/hectormiguel1/weave/blob/main/po
 Pool_Call :: distinct struct(A, R) {}
 ```
 
-Defined at [`pools.odin:326`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L326).
+Defined at [`pools.odin:407`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L407).
 
 ### `Pool_Job`
 
@@ -877,7 +878,7 @@ Pool_Job :: distinct struct {
 }
 ```
 
-Defined at [`pools.odin:34`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L34).
+Defined at [`pools.odin:35`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L35).
 
 ### `Pool_Kind`
 
@@ -888,7 +889,7 @@ Pool_Kind :: distinct enum int {
 }
 ```
 
-Defined at [`pools.odin:26`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L26).
+Defined at [`pools.odin:27`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L27).
 
 ### `Pools_Ring_State`
 
@@ -903,10 +904,11 @@ Pools_Ring_State :: struct {
 	available: bool,
 	closing: bool,
 	closed: bool,
+	logger: Logger,
 }
 ```
 
-Defined at [`pools.odin:19`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L19).
+Defined at [`pools.odin:20`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L20).
 
 ### `Pools_Runtime`
 
@@ -922,7 +924,7 @@ Pools_Runtime :: distinct struct {
 }
 ```
 
-Defined at [`pools.odin:66`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L66).
+Defined at [`pools.odin:67`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L67).
 
 ### `Process_Args`
 
@@ -930,7 +932,7 @@ Defined at [`pools.odin:66`](https://github.com/hectormiguel1/weave/blob/main/po
 Process_Args :: distinct struct {desc: Process_Desc}
 ```
 
-Defined at [`proc_io.odin:153`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L153).
+Defined at [`proc_io.odin:155`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L155).
 
 ### `Process_Result`
 
@@ -938,7 +940,7 @@ Defined at [`proc_io.odin:153`](https://github.com/hectormiguel1/weave/blob/main
 Process_Result :: distinct struct {state: Process_State, stdout: [dynamic]u8, stderr: [dynamic]u8}
 ```
 
-Defined at [`process.odin:7`](https://github.com/hectormiguel1/weave/blob/main/process.odin#L7).
+Defined at [`process.odin:8`](https://github.com/hectormiguel1/weave/blob/main/process.odin#L8).
 
 ### `Promise`
 
@@ -949,7 +951,7 @@ Promise :: distinct struct(T) {}
 An external producer can complete a pending operation exactly once.
 Tokens stay safe to reject after the consumer or its runtime disappears.
 
-Defined at [`promise.odin:7`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L7).
+Defined at [`promise.odin:8`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L8).
 
 ### `Provider_Ops`
 
@@ -971,7 +973,7 @@ Read_Range :: distinct struct {path: string, dst: []u8, offset: i64}
 Read_Range is one request in a batch: read up to len(dst) bytes of `path` starting at absolute `offset`.
 The strings and slices are borrowed. They must stay valid until read_files_at returns.
 
-Defined at [`fs_batch.odin:7`](https://github.com/hectormiguel1/weave/blob/main/fs_batch.odin#L7).
+Defined at [`fs_batch.odin:8`](https://github.com/hectormiguel1/weave/blob/main/fs_batch.odin#L8).
 
 ### `Resolved_Addresses`
 
@@ -987,7 +989,7 @@ Resolved_Addresses :: distinct struct {
 Resolved_Addresses holds the first IPv4 and IPv6 endpoints found for a name.
 An absent family leaves its `has_*` flag false and its endpoint zeroed.
 
-Defined at [`dns.odin:8`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L8).
+Defined at [`dns.odin:9`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L9).
 
 ### `Result`
 
@@ -998,7 +1000,7 @@ Result :: distinct struct(T) {}
 Result is the first field of every future frame. Await reads it through the
 frame pointer without needing the procedure shape.
 
-Defined at [`future.odin:72`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L72).
+Defined at [`future.odin:73`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L73).
 
 ### `Ring`
 
@@ -1013,6 +1015,7 @@ Ring :: distinct struct {
 	available: bool,
 	closing: bool,
 	closed: bool,
+	logger: Logger,
 }
 ```
 
@@ -1021,7 +1024,7 @@ read/write returns. A request is either accepted by the kernel, in which case it
 drained before the caller regains the buffer, or refused, in which case it fails and the kernel
 never sees it.
 
-Defined at [`uring.odin:42`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L42).
+Defined at [`uring.odin:44`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L44).
 
 ### `Ring_Fallback`
 
@@ -1183,7 +1186,7 @@ Select_Case :: distinct struct(T) {}
 
 One case of chan_select. All cases share the element type T.
 
-Defined at [`select.odin:16`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L16).
+Defined at [`select.odin:17`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L17).
 
 ### `Select_Op`
 
@@ -1194,7 +1197,7 @@ Select_Op :: distinct enum int {
 }
 ```
 
-Defined at [`select.odin:13`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L13).
+Defined at [`select.odin:14`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L14).
 
 ### `Semaphore`
 
@@ -1205,7 +1208,7 @@ Semaphore :: distinct struct {tokens: Chan($T=Unit), limit: int}
 Semaphore counts tokens in a bounded channel. Acquire takes one token and release
 returns one. Blocking acquires report the .Semaphore wait reason.
 
-Defined at [`sync.odin:7`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L7).
+Defined at [`sync.odin:8`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L8).
 
 ### `Shared_Future`
 
@@ -1213,7 +1216,7 @@ Defined at [`sync.odin:7`](https://github.com/hectormiguel1/weave/blob/main/sync
 Shared_Future :: distinct struct(T) {}
 ```
 
-Defined at [`shared.odin:19`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L19).
+Defined at [`shared.odin:20`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L20).
 
 ### `Sink`
 
@@ -1223,7 +1226,7 @@ Sink :: distinct struct(T) {}
 
 Copy endpoints freely. Their Stream must outlive all producers and consumers.
 
-Defined at [`stream.odin:20`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L20).
+Defined at [`stream.odin:22`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L22).
 
 ### `Source`
 
@@ -1231,7 +1234,7 @@ Defined at [`stream.odin:20`](https://github.com/hectormiguel1/weave/blob/main/s
 Source :: distinct struct(T) {}
 ```
 
-Defined at [`stream.odin:21`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L21).
+Defined at [`stream.odin:23`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L23).
 
 ### `Stack_Usage`
 
@@ -1257,7 +1260,7 @@ Stream :: distinct struct(T) {}
 Stream owns its channel storage. Keep the Stream value at a stable address
 while any borrowed Sink or Source is in use. Close it and drain it before destroying it.
 
-Defined at [`stream.odin:5`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L5).
+Defined at [`stream.odin:7`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L7).
 
 ### `TCP_Socket`
 
@@ -1269,7 +1272,7 @@ TCP_Socket and UDP_Socket are generation checked handles. Copying a handle is
 permitted; close invalidates every copy. A handle is usable only inside the runtime
 that created it, and only while its generation matches the live table entry.
 
-Defined at [`net_common.odin:11`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L11).
+Defined at [`net_common.odin:12`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L12).
 
 ### `Task_Info`
 
@@ -1326,7 +1329,7 @@ Timer_Entry :: distinct struct {
 }
 ```
 
-Defined at [`scheduler.odin:27`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L27).
+Defined at [`scheduler.odin:28`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L28).
 
 ### `Trace_Kind`
 
@@ -1366,7 +1369,7 @@ Transfer :: distinct struct {n: int, err: Error}
 Transfer reports one read or write. `n` counts bytes completed before `err`
 was observed, so a failure still reports progress. Use `n` even when `err != .None`.
 
-Defined at [`files.odin:12`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L12).
+Defined at [`files.odin:13`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L13).
 
 ### `UDP_Socket`
 
@@ -1374,7 +1377,7 @@ Defined at [`files.odin:12`](https://github.com/hectormiguel1/weave/blob/main/fi
 UDP_Socket :: distinct struct {runtime: u64, fd: Fd, generation: u64}
 ```
 
-Defined at [`net_common.odin:12`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L12).
+Defined at [`net_common.odin:13`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L13).
 
 ### `Unit`
 
@@ -1394,7 +1397,7 @@ Uring_Enter_Proc asks the kernel to consume up to to_submit prepared entries. It
 entries the kernel accepted. On error the kernel accepted none of them. Tests replace the seam
 `uring_enter` to inject failures.
 
-Defined at [`uring.odin:57`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L57).
+Defined at [`uring.odin:60`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L60).
 
 ### `Uring_Kind`
 
@@ -1405,7 +1408,7 @@ Uring_Kind :: distinct enum int {
 }
 ```
 
-Defined at [`uring.odin:23`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L23).
+Defined at [`uring.odin:25`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L25).
 
 ### `Uring_Request`
 
@@ -1428,7 +1431,7 @@ Uring_Request :: distinct struct {
 }
 ```
 
-Defined at [`uring.odin:24`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L24).
+Defined at [`uring.odin:26`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L26).
 
 ### `Value_Result`
 
@@ -1438,7 +1441,7 @@ Value_Result :: distinct struct(T) {}
 
 Value_Result carries the value of a blocking job together with that job's error.
 
-Defined at [`files.odin:15`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L15).
+Defined at [`files.odin:16`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L16).
 
 ### `Wait_Group`
 
@@ -1451,7 +1454,7 @@ wait tokens, kept under the group lock. The group owns no channel, so a
 zero-to-positive transition never replaces storage that a waiter still uses.
 Use the zero value, or wait_group_init, before the first wait.
 
-Defined at [`sync.odin:54`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L54).
+Defined at [`sync.odin:58`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L58).
 
 ### `Wait_Reason`
 
@@ -1473,7 +1476,7 @@ Wait_Reason :: distinct enum int {
 }
 ```
 
-Defined at [`scheduler.odin:23`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L23).
+Defined at [`scheduler.odin:24`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L24).
 
 ### `Walk_Entry`
 
@@ -1481,7 +1484,7 @@ Defined at [`scheduler.odin:23`](https://github.com/hectormiguel1/weave/blob/mai
 Walk_Entry :: distinct struct {path: string, using entry: Dir_Entry}
 ```
 
-Defined at [`walk.odin:7`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L7).
+Defined at [`walk.odin:8`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L8).
 
 ### `Walk_Options`
 
@@ -1489,7 +1492,7 @@ Defined at [`walk.odin:7`](https://github.com/hectormiguel1/weave/blob/main/walk
 Walk_Options :: distinct struct {recursive: bool, deadline_ns: i64, max_depth: int}
 ```
 
-Defined at [`walk.odin:6`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L6).
+Defined at [`walk.odin:7`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L7).
 
 ### `Walker`
 
@@ -1505,7 +1508,7 @@ Walker :: distinct struct {
 }
 ```
 
-Defined at [`walk.odin:9`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L9).
+Defined at [`walk.odin:10`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L10).
 
 ### `uring_result`
 
@@ -1513,7 +1516,7 @@ Defined at [`walk.odin:9`](https://github.com/hectormiguel1/weave/blob/main/walk
 uring_result :: distinct struct {count: int, error: Error}
 ```
 
-Defined at [`uring.odin:52`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L52).
+Defined at [`uring.odin:55`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L55).
 
 ## Procedures
 
@@ -1523,7 +1526,7 @@ Defined at [`uring.odin:52`](https://github.com/hectormiguel1/weave/blob/main/ur
 accept :: proc(sock: TCP_Socket, deadline_ns: i64 = 0) -> (child: TCP_Socket, peer: Endpoint, err: Error)
 ```
 
-Defined at [`net_transfer.odin:102`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L102).
+Defined at [`net_transfer.odin:106`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L106).
 
 ### `alloc_frame`
 
@@ -1531,7 +1534,7 @@ Defined at [`net_transfer.odin:102`](https://github.com/hectormiguel1/weave/blob
 alloc_frame :: proc(F: F) -> (^F, bool)
 ```
 
-Defined at [`future.odin:94`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L94).
+Defined at [`future.odin:96`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L96).
 
 ### `append_file`
 
@@ -1547,7 +1550,7 @@ Defined at [`fs_paths.odin:104`](https://github.com/hectormiguel1/weave/blob/mai
 async0_error :: proc(fn: proc() -> (T, Error)) -> Future(T)
 ```
 
-Defined at [`future.odin:169`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L169).
+Defined at [`future.odin:171`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L171).
 
 ### `async0_value`
 
@@ -1555,7 +1558,7 @@ Defined at [`future.odin:169`](https://github.com/hectormiguel1/weave/blob/main/
 async0_value :: proc(fn: proc() -> T) -> Future(T)
 ```
 
-Defined at [`future.odin:167`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L167).
+Defined at [`future.odin:169`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L169).
 
 ### `async0_void`
 
@@ -1563,7 +1566,7 @@ Defined at [`future.odin:167`](https://github.com/hectormiguel1/weave/blob/main/
 async0_void :: proc(fn: proc()) -> Future($T=Unit)
 ```
 
-Defined at [`future.odin:173`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L173).
+Defined at [`future.odin:175`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L175).
 
 ### `async1_error`
 
@@ -1571,7 +1574,7 @@ Defined at [`future.odin:173`](https://github.com/hectormiguel1/weave/blob/main/
 async1_error :: proc(fn: proc(_: A) -> (T, Error), arg: A) -> Future(T)
 ```
 
-Defined at [`future.odin:179`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L179).
+Defined at [`future.odin:181`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L181).
 
 ### `async1_value`
 
@@ -1579,7 +1582,7 @@ Defined at [`future.odin:179`](https://github.com/hectormiguel1/weave/blob/main/
 async1_value :: proc(fn: proc(_: A) -> T, arg: A) -> Future(T)
 ```
 
-Defined at [`future.odin:175`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L175).
+Defined at [`future.odin:177`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L177).
 
 ### `async1_void`
 
@@ -1587,7 +1590,7 @@ Defined at [`future.odin:175`](https://github.com/hectormiguel1/weave/blob/main/
 async1_void :: proc(fn: proc(_: A), arg: A) -> Future($T=Unit)
 ```
 
-Defined at [`future.odin:183`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L183).
+Defined at [`future.odin:185`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L185).
 
 ### `async_accept`
 
@@ -1747,7 +1750,7 @@ await_until) and free it with delete(data, runtime.heap_allocator()).
 nobody awaits is freed when the scheduler releases the child (cancel_and_join, a task that ends without
 awaiting, or scope reap), so an unclaimed Future does not leak its bytes.
 
-Defined at [`fs.odin:92`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L92).
+Defined at [`fs.odin:99`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L99).
 
 ### `async_read_file_at`
 
@@ -1907,7 +1910,7 @@ second await on the same handle or any alias returns .Invalid_Future. Inside a
 blocking region it returns .Invalid before touching the handle, so a live frame
 is never read or released.
 
-Defined at [`future.odin:245`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L245).
+Defined at [`future.odin:247`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L247).
 
 ### `await_all`
 
@@ -1919,7 +1922,7 @@ await_all waits for all futures and writes each value and child error into
 caller-owned buffers. It returns a wait/validation error; child errors remain
 in errors[i]. A timeout or cancellation leaves live handles unconsumed for retry.
 
-Defined at [`group.odin:103`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L103).
+Defined at [`group.odin:116`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L116).
 
 ### `await_any`
 
@@ -1930,7 +1933,7 @@ await_any :: proc(futures: []Future($T), deadline_ns: i64 = 0) -> (index: int, v
 await_any consumes and returns the first future that completes. A timeout or
 cancellation leaves all pending futures owned by the caller for a later retry.
 
-Defined at [`group.odin:85`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L85).
+Defined at [`group.odin:98`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L98).
 
 ### `await_timeout`
 
@@ -1941,7 +1944,7 @@ await_timeout :: proc(f: Future($T), timeout: Duration) -> (T, Error)
 await_timeout is the duration-based form of await_until. A nonpositive
 duration is an immediate poll; zero is not an infinite wait.
 
-Defined at [`future.odin:274`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L274).
+Defined at [`future.odin:276`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L276).
 
 ### `await_until`
 
@@ -1958,7 +1961,7 @@ completed, the result is consumed even when its own error is .Deadline or
 .Cancelled. Inside a blocking region it returns .Invalid before touching the
 handle.
 
-Defined at [`future.odin:258`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L258).
+Defined at [`future.odin:260`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L260).
 
 ### `await_until_outcome`
 
@@ -1972,7 +1975,7 @@ handles, blocking-region rejection, waiter cancellation, and timeout. When
 completed is true, err belongs to the child (including .Deadline or
 .Cancelled returned by the child), never to the waiter's deadline.
 
-Defined at [`future.odin:268`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L268).
+Defined at [`future.odin:270`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L270).
 
 ### `bind_fs`
 
@@ -1991,7 +1994,7 @@ Defined at [`fs_methods.odin:133`](https://github.com/hectormiguel1/weave/blob/m
 blocking :: proc(fn: proc(_: A) -> R, arg: A) -> (R, Error)
 ```
 
-Defined at [`pools.odin:432`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L432).
+Defined at [`pools.odin:522`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L522).
 
 ### `blocking_region_active`
 
@@ -2002,7 +2005,7 @@ blocking_region_active :: proc() -> bool
 blocking_region_active lets scheduler park/yield paths reject suspension
 while a task has handed its worker to a synchronous native call.
 
-Defined at [`blocking_region.odin:16`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L16).
+Defined at [`blocking_region.odin:17`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L17).
 
 ### `blocking_region_finish_task`
 
@@ -2015,7 +2018,7 @@ returns. It releases accidental leaked accounting and reports that the task
 returned without leaving its blocking region so the scheduler can mark the
 task invalid.
 
-Defined at [`blocking_region.odin:61`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L61).
+Defined at [`blocking_region.odin:82`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L82).
 
 ### `blocking_until`
 
@@ -2025,7 +2028,7 @@ blocking_until :: proc(fn: proc(_: A) -> R, arg: A, deadline_ns: i64) -> (R, Err
 
 blocking_until is blocking with an absolute deadline (deadline_now_ns clock, 0 = none). See pool_submit_wait.
 
-Defined at [`pools.odin:435`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L435).
+Defined at [`pools.odin:525`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L525).
 
 ### `blocking_until_outcome`
 
@@ -2038,7 +2041,7 @@ side effect may have happened after an error. `ran` is false when the job was ne
 refused, skipped in the queue, or never queued. It is true when a worker invoked the job. A started
 job always completes, so `value` is its result even when `err` is .Deadline or .Cancelled.
 
-Defined at [`pools.odin:452`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L452).
+Defined at [`pools.odin:542`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L542).
 
 ### `cancel`
 
@@ -2049,7 +2052,7 @@ cancel :: proc(f: Future($T)) -> Error
 cancel requests cooperative cancellation of the child. It does not consume
 the handle and does not wait for the child to finish.
 
-Defined at [`future.odin:348`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L348).
+Defined at [`future.odin:350`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L350).
 
 ### `cancel_all`
 
@@ -2060,7 +2063,7 @@ cancel_all :: proc(futures: []Future($T)) -> Error
 cancel_all requests cancellation of every valid child and returns the first
 handle/admission error. It does not join or consume any future.
 
-Defined at [`group.odin:128`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L128).
+Defined at [`group.odin:141`](https://github.com/hectormiguel1/weave/blob/main/group.odin#L141).
 
 ### `cancel_and_join`
 
@@ -2074,7 +2077,7 @@ or failed handle does nothing and returns its error, so the call is safe as a
 defer that runs after resource cleanup. Inside a blocking region it returns
 .Invalid without cancelling, joining or releasing anything.
 
-Defined at [`future.odin:358`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L358).
+Defined at [`future.odin:360`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L360).
 
 ### `cancel_children`
 
@@ -2082,7 +2085,7 @@ Defined at [`future.odin:358`](https://github.com/hectormiguel1/weave/blob/main/
 cancel_children :: proc() -> Error
 ```
 
-Defined at [`scheduler.odin:1171`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1171).
+Defined at [`scheduler.odin:1256`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1256).
 
 ### `capture`
 
@@ -2090,7 +2093,7 @@ Defined at [`scheduler.odin:1171`](https://github.com/hectormiguel1/weave/blob/m
 capture :: proc(f: Future($T), value: C) -> (Captured_Future(T, C))
 ```
 
-Defined at [`future.odin:58`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L58).
+Defined at [`future.odin:59`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L59).
 
 ### `capture_pipe_make`
 
@@ -2101,7 +2104,7 @@ capture_pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error)
 capture_pipe_make is a pipe whose read end alone is nonblocking, so the child's
 write end stays blocking, as a child stdout must be. Both ends are close-on-exec.
 
-Defined at [`proc_io.odin:175`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L175).
+Defined at [`proc_io.odin:180`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L180).
 
 ### `chan_closed`
 
@@ -2109,7 +2112,7 @@ Defined at [`proc_io.odin:175`](https://github.com/hectormiguel1/weave/blob/main
 chan_closed :: proc(c: ^Chan($T)) -> bool
 ```
 
-Defined at [`channel.odin:209`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L209).
+Defined at [`channel.odin:224`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L224).
 
 ### `chan_destroy`
 
@@ -2117,7 +2120,7 @@ Defined at [`channel.odin:209`](https://github.com/hectormiguel1/weave/blob/main
 chan_destroy :: proc(c: ^Chan($T)) -> Error
 ```
 
-Defined at [`channel.odin:215`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L215).
+Defined at [`channel.odin:230`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L230).
 
 ### `chan_init`
 
@@ -2125,7 +2128,7 @@ Defined at [`channel.odin:215`](https://github.com/hectormiguel1/weave/blob/main
 chan_init :: proc(T: T, capacity: int) -> (Chan(T), Error)
 ```
 
-Defined at [`channel.odin:47`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L47).
+Defined at [`channel.odin:48`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L48).
 
 ### `chan_lock`
 
@@ -2133,7 +2136,7 @@ Defined at [`channel.odin:47`](https://github.com/hectormiguel1/weave/blob/main/
 chan_lock :: proc(c: ^Chan($T))
 ```
 
-Defined at [`channel.odin:68`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L68).
+Defined at [`channel.odin:78`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L78).
 
 ### `chan_make`
 
@@ -2141,7 +2144,7 @@ Defined at [`channel.odin:68`](https://github.com/hectormiguel1/weave/blob/main/
 chan_make :: proc(T: T, capacity: int) -> (Chan(T), Error)
 ```
 
-Defined at [`channel.odin:66`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L66).
+Defined at [`channel.odin:76`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L76).
 
 ### `chan_peer_linked`
 
@@ -2152,7 +2155,7 @@ chan_peer_linked :: proc(list: Chan_Queue($T), self: Wait_Token) -> bool
 True when a waiter other than self is linked to the list. It decides only whether
 publication must retry. The retry performs the completion through the poll.
 
-Defined at [`select.odin:30`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L30).
+Defined at [`select.odin:31`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L31).
 
 ### `chan_poll_all`
 
@@ -2163,7 +2166,7 @@ chan_poll_all :: proc(cases: []Select_Case($T)) -> (index: int, value: T, err: E
 Polls every case once, starting from a rotating position. Returns the first case
 that completes, or done = false when none can complete now.
 
-Defined at [`select.odin:96`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L96).
+Defined at [`select.odin:101`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L101).
 
 ### `chan_poll_case`
 
@@ -2173,7 +2176,7 @@ chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error
 
 Polls one case under its channel lock without registering it.
 
-Defined at [`select.odin:55`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L55).
+Defined at [`select.odin:56`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L56).
 
 ### `chan_recv`
 
@@ -2183,7 +2186,7 @@ chan_recv :: proc(c: ^Chan($T)) -> (T, Error)
 
 Receives one value, blocking until a sender offers one or the channel closes.
 
-Defined at [`channel.odin:167`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L167).
+Defined at [`channel.odin:177`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L177).
 
 ### `chan_recv_deadline`
 
@@ -2194,7 +2197,7 @@ chan_recv_deadline :: proc(c: ^Chan($T), deadline_ns: i64) -> (T, Error)
 Like chan_recv, but gives up at the absolute monotonic deadline_ns (zero waits
 without a timeout). On .Deadline no value was taken and no registration remains.
 
-Defined at [`channel.odin:171`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L171).
+Defined at [`channel.odin:181`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L181).
 
 ### `chan_recv_step_locked`
 
@@ -2206,7 +2209,7 @@ Caller holds the channel lock. Completes a receive now if the channel allows it.
 A value taken from a full buffer is replaced by the first live waiting sender,
 so the buffer keeps its FIFO order and the sender's wake is consumed.
 
-Defined at [`channel.odin:131`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L131).
+Defined at [`channel.odin:141`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L141).
 
 ### `chan_select`
 
@@ -2220,7 +2223,7 @@ Returns the index of the completed case and, for a receive, its value. The index
 returns .Deadline. A default_case select polls once, never blocks, and ignores
 deadline_ns.
 
-Defined at [`select.odin:70`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L70).
+Defined at [`select.odin:71`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L71).
 
 ### `chan_select_block`
 
@@ -2235,7 +2238,7 @@ winner starts again with the poll, so a peer that was ready during publication i
 completed rather than skipped. A pass that finds the deadline passed reports
 .Deadline only after its poll, so a case that is ready at expiry still completes.
 
-Defined at [`select.odin:117`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L117).
+Defined at [`select.odin:122`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L122).
 
 ### `chan_select_reason`
 
@@ -2245,7 +2248,7 @@ chan_select_reason :: proc(cases: []Select_Case($T), default_case: bool, deadlin
 
 chan_select with the task-diagnostics reason of the calling operation.
 
-Defined at [`select.odin:77`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L77).
+Defined at [`select.odin:78`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L78).
 
 ### `chan_send`
 
@@ -2255,7 +2258,7 @@ chan_send :: proc(c: ^Chan($T), value: T) -> Error
 
 Sends value, blocking until a receiver takes it or the channel closes.
 
-Defined at [`channel.odin:151`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L151).
+Defined at [`channel.odin:161`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L161).
 
 ### `chan_send_deadline`
 
@@ -2267,7 +2270,7 @@ Like chan_send, but gives up at the absolute monotonic deadline_ns (zero waits
 without a timeout). On .Deadline the value was not delivered and no registration
 remains.
 
-Defined at [`channel.odin:156`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L156).
+Defined at [`channel.odin:166`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L166).
 
 ### `chan_send_step_locked`
 
@@ -2279,7 +2282,7 @@ Caller holds the channel lock. Completes a send now if the channel allows it.
 A receiver that cannot be woken is stale and is dropped; the value then goes to
 the next receiver or into the buffer.
 
-Defined at [`channel.odin:114`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L114).
+Defined at [`channel.odin:124`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L124).
 
 ### `chan_try_recv`
 
@@ -2287,7 +2290,7 @@ Defined at [`channel.odin:114`](https://github.com/hectormiguel1/weave/blob/main
 chan_try_recv :: proc(c: ^Chan($T)) -> (T, Error)
 ```
 
-Defined at [`channel.odin:189`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L189).
+Defined at [`channel.odin:199`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L199).
 
 ### `chan_try_send`
 
@@ -2295,7 +2298,7 @@ Defined at [`channel.odin:189`](https://github.com/hectormiguel1/weave/blob/main
 chan_try_send :: proc(c: ^Chan($T), value: T) -> Error
 ```
 
-Defined at [`channel.odin:181`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L181).
+Defined at [`channel.odin:191`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L191).
 
 ### `chan_unlock`
 
@@ -2303,7 +2306,7 @@ Defined at [`channel.odin:181`](https://github.com/hectormiguel1/weave/blob/main
 chan_unlock :: proc(c: ^Chan($T))
 ```
 
-Defined at [`channel.odin:69`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L69).
+Defined at [`channel.odin:79`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L79).
 
 ### `chan_would_complete_locked`
 
@@ -2314,7 +2317,7 @@ chan_would_complete_locked :: proc(c: ^Chan($T), op: Select_Op, self: Wait_Token
 Caller holds the channel lock. Reports whether the case could complete now, not
 counting registrations that belong to self.
 
-Defined at [`select.odin:39`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L39).
+Defined at [`select.odin:40`](https://github.com/hectormiguel1/weave/blob/main/select.odin#L40).
 
 ### `check_cancel`
 
@@ -2322,7 +2325,7 @@ Defined at [`select.odin:39`](https://github.com/hectormiguel1/weave/blob/main/s
 check_cancel :: proc() -> Error
 ```
 
-Defined at [`scheduler.odin:1202`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1202).
+Defined at [`scheduler.odin:1287`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1287).
 
 ### `checkpoint`
 
@@ -2330,7 +2333,7 @@ Defined at [`scheduler.odin:1202`](https://github.com/hectormiguel1/weave/blob/m
 checkpoint :: proc() -> Error
 ```
 
-Defined at [`scheduler.odin:1221`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1221).
+Defined at [`scheduler.odin:1306`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1306).
 
 ### `close_channel`
 
@@ -2341,7 +2344,7 @@ close_channel :: proc(c: ^Chan($T)) -> Error
 Closes the channel and wakes each waiter that it can claim. A waiter that a
 different case already completed is skipped, so its claim is not overwritten.
 
-Defined at [`channel.odin:199`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L199).
+Defined at [`channel.odin:209`](https://github.com/hectormiguel1/weave/blob/main/channel.odin#L209).
 
 ### `close_file`
 
@@ -2357,7 +2360,7 @@ close_file again, or release it on a cleanup path that must not be refused.
 Cancellation that arrives while the close runs does not stop it. The handle is cleared,
 and the result is .Cancelled unless the close itself failed.
 
-Defined at [`files.odin:87`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L87).
+Defined at [`files.odin:89`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L89).
 
 ### `close_file_cleanup`
 
@@ -2369,7 +2372,7 @@ close_file_cleanup releases an owned descriptor even when the current task is
 cancelled. It waits for pool capacity and reports cancellation only after the
 close has completed. It returns .Busy if another file operation is in flight.
 
-Defined at [`files.odin:92`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L92).
+Defined at [`files.odin:94`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L94).
 
 ### `close_stream`
 
@@ -2377,7 +2380,7 @@ Defined at [`files.odin:92`](https://github.com/hectormiguel1/weave/blob/main/fi
 close_stream :: proc(s: ^Stream($T)) -> Error
 ```
 
-Defined at [`stream.odin:84`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L84).
+Defined at [`stream.odin:86`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L86).
 
 ### `completion_destroy`
 
@@ -2388,7 +2391,7 @@ completion_destroy :: proc(q: Completion_Queue($T))
 Detach any outstanding futures. Their owner can still await them, or
 leave them for structured scope cleanup.
 
-Defined at [`completion.odin:146`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L146).
+Defined at [`completion.odin:174`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L174).
 
 ### `completion_next`
 
@@ -2396,7 +2399,7 @@ Defined at [`completion.odin:146`](https://github.com/hectormiguel1/weave/blob/m
 completion_next :: proc(q: Completion_Queue($T), deadline_ns: i64 = 0) -> (int, T, Error)
 ```
 
-Defined at [`completion.odin:103`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L103).
+Defined at [`completion.odin:131`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L131).
 
 ### `completion_pending`
 
@@ -2404,7 +2407,7 @@ Defined at [`completion.odin:103`](https://github.com/hectormiguel1/weave/blob/m
 completion_pending :: proc(q: Completion_Queue($T)) -> int
 ```
 
-Defined at [`completion.odin:97`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L97).
+Defined at [`completion.odin:125`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L125).
 
 ### `completion_queue`
 
@@ -2412,7 +2415,7 @@ Defined at [`completion.odin:97`](https://github.com/hectormiguel1/weave/blob/ma
 completion_queue :: proc(T: T, capacity: int) -> (q: Completion_Queue(T))
 ```
 
-Defined at [`completion.odin:33`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L33).
+Defined at [`completion.odin:34`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L34).
 
 ### `completion_submit`
 
@@ -2423,7 +2426,7 @@ completion_submit :: proc(q: Completion_Queue($T), f: Future($T)) -> Error
 A failed admission leaves the future with the caller. Successful submit
 transfers consumption to the queue until next or destroy.
 
-Defined at [`completion.odin:82`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L82).
+Defined at [`completion.odin:100`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L100).
 
 ### `completion_try_next`
 
@@ -2431,7 +2434,7 @@ Defined at [`completion.odin:82`](https://github.com/hectormiguel1/weave/blob/ma
 completion_try_next :: proc(q: Completion_Queue($T)) -> (int, T, Error)
 ```
 
-Defined at [`completion.odin:107`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L107).
+Defined at [`completion.odin:135`](https://github.com/hectormiguel1/weave/blob/main/completion.odin#L135).
 
 ### `copy_file`
 
@@ -2451,7 +2454,7 @@ Defined at [`fs_paths.odin:139`](https://github.com/hectormiguel1/weave/blob/mai
 cpu :: proc(fn: proc(_: A) -> R, arg: A) -> (R, Error)
 ```
 
-Defined at [`pools.odin:440`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L440).
+Defined at [`pools.odin:530`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L530).
 
 ### `cpu_until`
 
@@ -2461,7 +2464,7 @@ cpu_until :: proc(fn: proc(_: A) -> R, arg: A, deadline_ns: i64) -> (R, Error)
 
 cpu_until is cpu with an absolute deadline (deadline_now_ns clock, 0 = none). See pool_submit_wait.
 
-Defined at [`pools.odin:443`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L443).
+Defined at [`pools.odin:533`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L533).
 
 ### `cpu_until_outcome`
 
@@ -2471,7 +2474,7 @@ cpu_until_outcome :: proc(fn: proc(_: A) -> R, arg: A, deadline_ns: i64) -> (val
 
 cpu_until_outcome is cpu_until that also reports whether the job started. See blocking_until_outcome.
 
-Defined at [`pools.odin:458`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L458).
+Defined at [`pools.odin:548`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L548).
 
 ### `create_file`
 
@@ -2487,7 +2490,7 @@ Defined at [`fs_paths.odin:80`](https://github.com/hectormiguel1/weave/blob/main
 deadline_after :: proc(d: Duration) -> i64
 ```
 
-Defined at [`scheduler.odin:524`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L524).
+Defined at [`scheduler.odin:552`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L552).
 
 ### `deadlock_reason_internal`
 
@@ -2526,7 +2529,7 @@ Defined at [`diagnostics_deadlock.odin:31`](https://github.com/hectormiguel1/wea
 deferred :: proc(T: T) -> (Future(T), Promise(T))
 ```
 
-Defined at [`promise.odin:49`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L49).
+Defined at [`promise.odin:53`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L53).
 
 ### `detect_deadlock_locked`
 
@@ -2546,18 +2549,18 @@ dial_tcp :: proc(endpoint: Endpoint, deadline_ns: i64 = 0) -> (result: TCP_Socke
 
 Deadlines bound time spent waiting for readiness. Zero means no deadline.
 
-Defined at [`net_transfer.odin:92`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L92).
+Defined at [`net_transfer.odin:96`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L96).
 
 ### `dispatcher_attach`
 
 ```odin
-dispatcher_attach :: proc(d: ^Dispatcher) -> Error
+dispatcher_attach :: proc(d: ^Dispatcher) -> (err: Error)
 ```
 
 Binds pumping to the calling OS thread. Pumping requires attachment.
 Closing does not, and attaching after close returns .Closed.
 
-Defined at [`dispatcher.odin:45`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L45).
+Defined at [`dispatcher.odin:56`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L56).
 
 ### `dispatcher_close`
 
@@ -2575,7 +2578,7 @@ This prevents a reservation from surviving the close point. Pending items are
 then discarded without the lock. Each cleanup runs once, and close returns
 only after all those cleanups finish. Ordinary post data remains caller-owned.
 
-Defined at [`dispatcher.odin:184`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L184).
+Defined at [`dispatcher.odin:242`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L242).
 
 ### `dispatcher_destroy`
 
@@ -2593,7 +2596,7 @@ Producers must be quiescent before destroy. Calls made afterward return
 must release any owned result values, for example by freeing its arena after
 destroy.
 
-Defined at [`dispatcher.odin:212`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L212).
+Defined at [`dispatcher.odin:290`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L290).
 
 ### `dispatcher_init`
 
@@ -2604,7 +2607,7 @@ dispatcher_init :: proc(d: ^Dispatcher, capacity: int, wake: Dispatcher_Wake = n
 Binds storage to context.allocator. Returns .Busy while the Dispatcher holds
 storage or is attached, and .Invalid when capacity &lt;= 0.
 
-Defined at [`dispatcher.odin:33`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L33).
+Defined at [`dispatcher.odin:34`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L34).
 
 ### `dispatcher_post`
 
@@ -2615,7 +2618,7 @@ dispatcher_post :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr) -
 Queues fn(data) for the attached thread. The caller owns data. Reserved slots
 count toward capacity.
 
-Defined at [`dispatcher.odin:58`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L58).
+Defined at [`dispatcher.odin:83`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L83).
 
 ### `dispatcher_pump`
 
@@ -2626,7 +2629,7 @@ dispatcher_pump :: proc(d: ^Dispatcher, max_count: int, budget_ns: i64 = 0) -> (
 Runs up to max_count callbacks without the lock. A nonpositive budget_ns
 disables the time limit.
 
-Defined at [`dispatcher.odin:151`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L151).
+Defined at [`dispatcher.odin:197`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L197).
 
 ### `emit`
 
@@ -2634,7 +2637,7 @@ Defined at [`dispatcher.odin:151`](https://github.com/hectormiguel1/weave/blob/m
 emit :: proc(s: Sink($T), value: T, deadline_ns: i64 = 0) -> Error
 ```
 
-Defined at [`stream.odin:36`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L36).
+Defined at [`stream.odin:38`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L38).
 
 ### `enter_blocking`
 
@@ -2642,7 +2645,7 @@ Defined at [`stream.odin:36`](https://github.com/hectormiguel1/weave/blob/main/s
 enter_blocking :: proc() -> Error
 ```
 
-Defined at [`blocking_region.odin:18`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L18).
+Defined at [`blocking_region.odin:19`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L19).
 
 ### `enter_error`
 
@@ -2650,7 +2653,7 @@ Defined at [`blocking_region.odin:18`](https://github.com/hectormiguel1/weave/bl
 enter_error :: proc(err: Errno) -> Error
 ```
 
-Defined at [`uring.odin:266`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L266).
+Defined at [`uring.odin:292`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L292).
 
 ### `entry0_status`
 
@@ -2658,7 +2661,7 @@ Defined at [`uring.odin:266`](https://github.com/hectormiguel1/weave/blob/main/u
 entry0_status :: proc(data: rawptr) -> Error
 ```
 
-Defined at [`future.odin:116`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L116).
+Defined at [`future.odin:118`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L118).
 
 ### `entry0_void`
 
@@ -2668,7 +2671,7 @@ entry0_void :: proc(data: rawptr) -> Error
 
 Non-generic entries for void and error-only procedures.
 
-Defined at [`future.odin:111`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L111).
+Defined at [`future.odin:113`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L113).
 
 ### `fiber_mutex_init`
 
@@ -2676,7 +2679,7 @@ Defined at [`future.odin:111`](https://github.com/hectormiguel1/weave/blob/main/
 fiber_mutex_init :: proc(m: ^Fiber_Mutex) -> Error
 ```
 
-Defined at [`sync.odin:36`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L36).
+Defined at [`sync.odin:40`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L40).
 
 ### `fiber_mutex_lock`
 
@@ -2684,7 +2687,7 @@ Defined at [`sync.odin:36`](https://github.com/hectormiguel1/weave/blob/main/syn
 fiber_mutex_lock :: proc(m: ^Fiber_Mutex) -> Error
 ```
 
-Defined at [`sync.odin:38`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L38).
+Defined at [`sync.odin:42`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L42).
 
 ### `fiber_mutex_lock_deadline`
 
@@ -2695,7 +2698,7 @@ fiber_mutex_lock_deadline :: proc(m: ^Fiber_Mutex, deadline_ns: i64) -> Error
 Like fiber_mutex_lock, with the same absolute deadline rule as
 semaphore_acquire_deadline.
 
-Defined at [`sync.odin:42`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L42).
+Defined at [`sync.odin:46`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L46).
 
 ### `fiber_mutex_try_lock`
 
@@ -2703,7 +2706,7 @@ Defined at [`sync.odin:42`](https://github.com/hectormiguel1/weave/blob/main/syn
 fiber_mutex_try_lock :: proc(m: ^Fiber_Mutex) -> Error
 ```
 
-Defined at [`sync.odin:46`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L46).
+Defined at [`sync.odin:50`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L50).
 
 ### `fiber_mutex_unlock`
 
@@ -2711,7 +2714,7 @@ Defined at [`sync.odin:46`](https://github.com/hectormiguel1/weave/blob/main/syn
 fiber_mutex_unlock :: proc(m: ^Fiber_Mutex) -> Error
 ```
 
-Defined at [`sync.odin:48`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L48).
+Defined at [`sync.odin:52`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L52).
 
 ### `fiber_prepare`
 
@@ -2764,7 +2767,7 @@ file_stat :: proc(f: ^File) -> (File_Info, Error)
 
 Returns the size and metadata of the open file.
 
-Defined at [`files.odin:151`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L151).
+Defined at [`files.odin:153`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L153).
 
 ### `file_stat_until`
 
@@ -2775,7 +2778,7 @@ file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (info: File_Info, err: Er
 file_stat_until is file_stat with an absolute deadline. A stat that ran after the deadline returns its
 info with .Deadline.
 
-Defined at [`files.odin:155`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L155).
+Defined at [`files.odin:157`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L157).
 
 ### `file_stream`
 
@@ -2806,7 +2809,7 @@ Commits the file's data and metadata to stable storage. Linux uses fsync. Darwin
 flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives
 during the sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
 
-Defined at [`files.odin:170`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L170).
+Defined at [`files.odin:172`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L172).
 
 ### `file_sync_until`
 
@@ -2817,7 +2820,7 @@ file_sync_until :: proc(f: ^File, deadline_ns: i64) -> Error
 file_sync_until is file_sync with an absolute deadline. A sync that is skipped because the deadline
 passed first leaves the data unsynced; one that completed after the deadline reports .Deadline.
 
-Defined at [`files.odin:174`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L174).
+Defined at [`files.odin:176`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L176).
 
 ### `finish`
 
@@ -2829,7 +2832,7 @@ finish joins a validated child without interruption and releases its frame
 exactly once. The frame is released only when the join completed, so a join
 that did not finish never frees a live frame.
 
-Defined at [`future.odin:196`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L196).
+Defined at [`future.odin:198`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L198).
 
 ### `frame_free`
 
@@ -2837,7 +2840,7 @@ Defined at [`future.odin:196`](https://github.com/hectormiguel1/weave/blob/main/
 frame_free :: proc(data: rawptr)
 ```
 
-Defined at [`future.odin:90`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L90).
+Defined at [`future.odin:92`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L92).
 
 ### `free_listing`
 
@@ -2845,7 +2848,7 @@ Defined at [`future.odin:90`](https://github.com/hectormiguel1/weave/blob/main/f
 free_listing :: proc(entries: []Dir_Entry)
 ```
 
-Defined at [`fs_ops.odin:68`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L68).
+Defined at [`fs_ops.odin:69`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L69).
 
 ### `fs_change`
 
@@ -2855,7 +2858,7 @@ fs_change :: proc(request: FS_Change, fs: FS = {}, deadline_ns: i64 = 0) -> Tran
 
 A started change can take effect even when its wait returns Cancelled or Deadline.
 
-Defined at [`fs_ops.odin:86`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L86).
+Defined at [`fs_ops.odin:94`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L94).
 
 ### `fs_methods`
 
@@ -2874,7 +2877,7 @@ future_snapshot :: proc(f: Future($T)) -> (Future_Status, bool)
 future_snapshot reads task state under the scheduler lock. It does not
 reserve or consume the future; state can change as soon as it returns.
 
-Defined at [`future.odin:319`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L319).
+Defined at [`future.odin:321`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L321).
 
 ### `handle_async_read`
 
@@ -2882,7 +2885,7 @@ Defined at [`future.odin:319`](https://github.com/hectormiguel1/weave/blob/main/
 handle_async_read :: proc(h: ^FS_Handle, dst: []u8, offset: i64, deadline_ns: i64 = 0) -> Future($T=int)
 ```
 
-Defined at [`fs_handles.odin:172`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L172).
+Defined at [`fs_handles.odin:195`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L195).
 
 ### `handle_async_write`
 
@@ -2890,7 +2893,7 @@ Defined at [`fs_handles.odin:172`](https://github.com/hectormiguel1/weave/blob/m
 handle_async_write :: proc(h: ^FS_Handle, src: []u8, offset: i64, deadline_ns: i64 = 0) -> Future($T=int)
 ```
 
-Defined at [`fs_handles.odin:175`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L175).
+Defined at [`fs_handles.odin:198`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L198).
 
 ### `handle_close`
 
@@ -2901,7 +2904,7 @@ handle_close :: proc(h: ^FS_Handle) -> Error
 Join all users before closing. A successful close consumes the pointer.
 Outstanding async operations retain the handle through consumption.
 
-Defined at [`fs_handles.odin:106`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L106).
+Defined at [`fs_handles.odin:121`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L121).
 
 ### `handle_read`
 
@@ -2909,7 +2912,7 @@ Defined at [`fs_handles.odin:106`](https://github.com/hectormiguel1/weave/blob/m
 handle_read :: proc(h: ^FS_Handle, dst: []u8, offset: i64, deadline_ns: i64 = 0) -> Transfer
 ```
 
-Defined at [`fs_handles.odin:166`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L166).
+Defined at [`fs_handles.odin:189`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L189).
 
 ### `handle_write`
 
@@ -2917,7 +2920,7 @@ Defined at [`fs_handles.odin:166`](https://github.com/hectormiguel1/weave/blob/m
 handle_write :: proc(h: ^FS_Handle, src: []u8, offset: i64, deadline_ns: i64 = 0) -> Transfer
 ```
 
-Defined at [`fs_handles.odin:169`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L169).
+Defined at [`fs_handles.odin:192`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L192).
 
 ### `is_cancelled`
 
@@ -2925,7 +2928,7 @@ Defined at [`fs_handles.odin:169`](https://github.com/hectormiguel1/weave/blob/m
 is_cancelled :: proc(f: Future($T)) -> bool
 ```
 
-Defined at [`future.odin:341`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L341).
+Defined at [`future.odin:343`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L343).
 
 ### `is_ready`
 
@@ -2933,7 +2936,7 @@ Defined at [`future.odin:341`](https://github.com/hectormiguel1/weave/blob/main/
 is_ready :: proc(f: Future($T)) -> bool
 ```
 
-Defined at [`future.odin:336`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L336).
+Defined at [`future.odin:338`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L338).
 
 ### `launch`
 
@@ -2944,7 +2947,7 @@ launch :: proc(T: T, frame: ^F, entry: Task_Entry) -> Future(T)
 launch submits a frame. On admission failure it frees the frame here, so the
 caller never has to clean up a frame that was not accepted.
 
-Defined at [`future.odin:101`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L101).
+Defined at [`future.odin:103`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L103).
 
 ### `leave_blocking`
 
@@ -2952,7 +2955,7 @@ Defined at [`future.odin:101`](https://github.com/hectormiguel1/weave/blob/main/
 leave_blocking :: proc()
 ```
 
-Defined at [`blocking_region.odin:41`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L41).
+Defined at [`blocking_region.odin:55`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L55).
 
 ### `listen_tcp`
 
@@ -2960,7 +2963,7 @@ Defined at [`blocking_region.odin:41`](https://github.com/hectormiguel1/weave/bl
 listen_tcp :: proc(endpoint: Endpoint) -> (TCP_Socket, Error)
 ```
 
-Defined at [`net_transfer.odin:83`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L83).
+Defined at [`net_transfer.odin:87`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L87).
 
 ### `load_blob`
 
@@ -2979,7 +2982,7 @@ load_many :: proc(paths: []string, out: []Load_Result, fs: FS = {}, concurrency:
 Coalesce identical path bytes within one call. Provider-specific aliases
 remain distinct. Workers drain even when another path fails.
 
-Defined at [`load_many.odin:28`](https://github.com/hectormiguel1/weave/blob/main/load_many.odin#L28).
+Defined at [`load_many.odin:29`](https://github.com/hectormiguel1/weave/blob/main/load_many.odin#L29).
 
 ### `ls`
 
@@ -2989,7 +2992,7 @@ ls :: proc(path: string, fs: FS = {}, deadline_ns: i64 = 0) -> ([]Dir_Entry, Err
 
 Immediate children, sorted by name. Release the snapshot with free_listing.
 
-Defined at [`fs_ops.odin:59`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L59).
+Defined at [`fs_ops.odin:60`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L60).
 
 ### `mkdir`
 
@@ -3024,7 +3027,7 @@ net_init :: proc(id: u64, max_sockets: int = 0) -> Error
 Creates the socket table and reactor for scheduler runtime `id`. max_sockets = 0 means
 NET_DEFAULT_MAX_SOCKETS. Negative values and values above NET_MAX_SOCKETS_LIMIT are .Invalid.
 
-Defined at [`net_common.odin:33`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L33).
+Defined at [`net_common.odin:34`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L34).
 
 ### `net_shutdown`
 
@@ -3035,7 +3038,7 @@ net_shutdown :: proc(id: u64)
 Stops the reactor, closes every socket still tracked by the runtime, and frees its table.
 Called after the runtime's workers have joined, so no task is parked on these sockets.
 
-Defined at [`net_common.odin:78`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L78).
+Defined at [`net_common.odin:113`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L113).
 
 ### `open_file`
 
@@ -3052,7 +3055,7 @@ On error the File is closed and the result is the zero File. A cancellation that
 while the open runs also yields .Cancelled and the zero File: the descriptor is released
 before returning, so nothing leaks.
 
-Defined at [`files.odin:46`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L46).
+Defined at [`files.odin:47`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L47).
 
 ### `open_file_until`
 
@@ -3065,7 +3068,7 @@ before the open runs. A deadline that passes while the open is queued skips it. 
 always completes: when it succeeds after the deadline, the descriptor is closed and the result is
 .Deadline with the zero File.
 
-Defined at [`files.odin:58`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L58).
+Defined at [`files.odin:59`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L59).
 
 ### `open_path`
 
@@ -3073,7 +3076,7 @@ Defined at [`files.odin:58`](https://github.com/hectormiguel1/weave/blob/main/fi
 open_path :: proc(path: string, mode: Open_Mode = .Read, fs: FS = {}, deadline_ns: i64 = 0) -> (^FS_Handle, Error)
 ```
 
-Defined at [`fs_handles.odin:80`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L80).
+Defined at [`fs_handles.odin:81`](https://github.com/hectormiguel1/weave/blob/main/fs_handles.odin#L81).
 
 ### `owned_data`
 
@@ -3084,7 +3087,7 @@ owned_data :: proc(token: Task_Token) -> (rawptr, Error)
 owned_data validates a token and checks that the calling task launched it.
 It does not join, consume or release anything.
 
-Defined at [`future.odin:191`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L191).
+Defined at [`future.odin:193`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L193).
 
 ### `parallel_for`
 
@@ -3105,7 +3108,7 @@ pio_capture_pair :: proc() -> (r: Fd, w: Fd, ok: bool)
 
 pio_capture_pair is pipe2 with only the read end nonblocking. Both ends are close-on-exec.
 
-Defined at [`proc_io_linux.odin:21`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L21).
+Defined at [`proc_io_linux.odin:25`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L25).
 
 ### `pio_close`
 
@@ -3113,7 +3116,7 @@ Defined at [`proc_io_linux.odin:21`](https://github.com/hectormiguel1/weave/blob
 pio_close :: proc(fd: Fd)
 ```
 
-Defined at [`proc_io_linux.odin:48`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L48).
+Defined at [`proc_io_linux.odin:57`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L57).
 
 ### `pio_dup`
 
@@ -3121,7 +3124,7 @@ Defined at [`proc_io_linux.odin:48`](https://github.com/hectormiguel1/weave/blob
 pio_dup :: proc(fd: Fd) -> (Fd, bool)
 ```
 
-Defined at [`proc_io_linux.odin:50`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L50).
+Defined at [`proc_io_linux.odin:59`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L59).
 
 ### `pio_read`
 
@@ -3129,7 +3132,7 @@ Defined at [`proc_io_linux.odin:50`](https://github.com/hectormiguel1/weave/blob
 pio_read :: proc(fd: Fd, dst: []u8) -> (int, Pio_Status)
 ```
 
-Defined at [`proc_io_linux.odin:33`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L33).
+Defined at [`proc_io_linux.odin:42`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L42).
 
 ### `pio_send`
 
@@ -3139,7 +3142,7 @@ pio_send :: proc(fd: Fd, src: []u8) -> (int, Pio_Status)
 
 pio_send never raises SIGPIPE: a peer that has gone yields .Closed.
 
-Defined at [`proc_io_linux.odin:40`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L40).
+Defined at [`proc_io_linux.odin:49`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L49).
 
 ### `pio_shutdown_read`
 
@@ -3147,7 +3150,7 @@ Defined at [`proc_io_linux.odin:40`](https://github.com/hectormiguel1/weave/blob
 pio_shutdown_read :: proc(fd: Fd)
 ```
 
-Defined at [`proc_io_linux.odin:47`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L47).
+Defined at [`proc_io_linux.odin:56`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L56).
 
 ### `pio_stream_pair`
 
@@ -3158,7 +3161,7 @@ pio_stream_pair :: proc() -> (a: Fd, b: Fd, ok: bool)
 pio_stream_pair returns two connected Unix stream sockets, both nonblocking and
 close-on-exec, set atomically at creation.
 
-Defined at [`proc_io_linux.odin:13`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L13).
+Defined at [`proc_io_linux.odin:14`](https://github.com/hectormiguel1/weave/blob/main/proc_io_linux.odin#L14).
 
 ### `pipe_make`
 
@@ -3171,7 +3174,7 @@ Unix stream socket pair, not a pipe, because a socket can refuse SIGPIPE per
 descriptor: a write after the reader closed returns .Closed instead of raising
 SIGPIPE (MSG_NOSIGNAL on Linux, SO_NOSIGPIPE on Darwin).
 
-Defined at [`proc_io.odin:78`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L78).
+Defined at [`proc_io.odin:80`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L80).
 
 ### `pipe_read`
 
@@ -3182,7 +3185,7 @@ pipe_read :: proc(r: ^Pipe_Reader, dst: []u8, deadline_ns: i64 = 0) -> (int, Err
 Reads finish after one successful syscall. Writes drain the buffer, keeping
 the number of bytes accepted if the peer closes or the wait is interrupted.
 
-Defined at [`proc_io.odin:109`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L109).
+Defined at [`proc_io.odin:111`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L111).
 
 ### `pipe_reader_close`
 
@@ -3190,7 +3193,7 @@ Defined at [`proc_io.odin:109`](https://github.com/hectormiguel1/weave/blob/main
 pipe_reader_close :: proc(r: ^Pipe_Reader)
 ```
 
-Defined at [`proc_io.odin:84`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L84).
+Defined at [`proc_io.odin:86`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L86).
 
 ### `pipe_write`
 
@@ -3198,7 +3201,7 @@ Defined at [`proc_io.odin:84`](https://github.com/hectormiguel1/weave/blob/main/
 pipe_write :: proc(w: ^Pipe_Writer, src: []u8, deadline_ns: i64 = 0) -> (int, Error)
 ```
 
-Defined at [`proc_io.odin:113`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L113).
+Defined at [`proc_io.odin:115`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L115).
 
 ### `pipe_writer_close`
 
@@ -3206,7 +3209,7 @@ Defined at [`proc_io.odin:113`](https://github.com/hectormiguel1/weave/blob/main
 pipe_writer_close :: proc(w: ^Pipe_Writer)
 ```
 
-Defined at [`proc_io.odin:97`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L97).
+Defined at [`proc_io.odin:99`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L99).
 
 ### `pool_init`
 
@@ -3214,7 +3217,7 @@ Defined at [`proc_io.odin:97`](https://github.com/hectormiguel1/weave/blob/main/
 pool_init :: proc(p: ^Pool, workers: int, capacity: int) -> Error
 ```
 
-Defined at [`pools.odin:82`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L82).
+Defined at [`pools.odin:83`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L83).
 
 ### `pool_invoke`
 
@@ -3222,7 +3225,7 @@ Defined at [`pools.odin:82`](https://github.com/hectormiguel1/weave/blob/main/po
 pool_invoke :: proc(A: A, R: R) -> (proc(_: rawptr))
 ```
 
-Defined at [`pools.odin:333`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L333).
+Defined at [`pools.odin:414`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L414).
 
 ### `pool_run`
 
@@ -3238,7 +3241,7 @@ pool_run runs fn on a pool worker and parks the caller until the job finishes or
 pool_submit_wait. Zero means no deadline. Inherited task deadlines are read in the same critical
 section as the gate.
 
-Defined at [`pools.odin:383`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L383).
+Defined at [`pools.odin:467`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L467).
 
 ### `pool_run_cleanup`
 
@@ -3251,7 +3254,7 @@ cancellation and has no deadline, so the caller's timeout cannot skip the effect
 yields and retries. A refused job was never queued, so the retry is safe. Other errors, such as
 .Closed during shutdown, return without retrying.
 
-Defined at [`pools.odin:424`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L424).
+Defined at [`pools.odin:514`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L514).
 
 ### `pool_shutdown`
 
@@ -3259,7 +3262,7 @@ Defined at [`pools.odin:424`](https://github.com/hectormiguel1/weave/blob/main/p
 pool_shutdown :: proc(p: ^Pool)
 ```
 
-Defined at [`pools.odin:134`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L134).
+Defined at [`pools.odin:146`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L146).
 
 ### `pool_submit_wait`
 
@@ -3276,7 +3279,7 @@ before enqueue, and cleanup disables it. A queued job can still run after cancel
 before enqueue and after the job returns, and the worker checks it on dequeue. The worker skips
 expired queued jobs. Started jobs finish, and their result stays valid with .Deadline or .Cancelled.
 
-Defined at [`pools.odin:350`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L350).
+Defined at [`pools.odin:431`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L431).
 
 ### `pool_worker`
 
@@ -3284,7 +3287,7 @@ Defined at [`pools.odin:350`](https://github.com/hectormiguel1/weave/blob/main/p
 pool_worker :: proc(p: ^Pool)
 ```
 
-Defined at [`pools.odin:169`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L169).
+Defined at [`pools.odin:195`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L195).
 
 ### `pools_acquire`
 
@@ -3295,7 +3298,7 @@ pools_acquire :: proc(id: u64) -> ^Pools_Runtime
 pools_acquire finds the runtime and takes a reference that keeps it alive. Pair every non-nil result
 with pools_release. A runtime being shut down is not found, so the call fails with .Closed.
 
-Defined at [`pools.odin:301`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L301).
+Defined at [`pools.odin:382`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L382).
 
 ### `pools_find`
 
@@ -3306,7 +3309,7 @@ pools_find :: proc(id: u64) -> ^Pools_Runtime
 pools_find looks up a runtime without taking a reference. It is for inspection in tests and must
 not be used to reach the pools, because shutdown may free the runtime after this returns.
 
-Defined at [`pools.odin:293`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L293).
+Defined at [`pools.odin:374`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L374).
 
 ### `pools_init`
 
@@ -3314,7 +3317,7 @@ Defined at [`pools.odin:293`](https://github.com/hectormiguel1/weave/blob/main/p
 pools_init :: proc(id: u64, blocking_workers: int = 0, cpu_workers: int = 0, pool_capacity: int = 0, enable_uring: bool = false, enable_iocp: bool = false) -> Error
 ```
 
-Defined at [`pools.odin:209`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L209).
+Defined at [`pools.odin:235`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L235).
 
 ### `pools_init_with_limits`
 
@@ -3322,7 +3325,7 @@ Defined at [`pools.odin:209`](https://github.com/hectormiguel1/weave/blob/main/p
 pools_init_with_limits :: proc(id: u64, blocking_workers: int, cpu_workers: int, capacity: int) -> Error
 ```
 
-Defined at [`pools.odin:221`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L221).
+Defined at [`pools.odin:247`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L247).
 
 ### `pools_release`
 
@@ -3330,7 +3333,7 @@ Defined at [`pools.odin:221`](https://github.com/hectormiguel1/weave/blob/main/p
 pools_release :: proc(runtime: ^Pools_Runtime)
 ```
 
-Defined at [`pools.odin:309`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L309).
+Defined at [`pools.odin:390`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L390).
 
 ### `pools_shutdown`
 
@@ -3341,7 +3344,7 @@ pools_shutdown :: proc(id: u64)
 Runtime lifecycle hook. Shutdown waits for outstanding borrows and
 must run on the host after worker joins, never on a scheduler task.
 
-Defined at [`pools.odin:262`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L262).
+Defined at [`pools.odin:334`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L334).
 
 ### `process_cleanup`
 
@@ -3352,7 +3355,7 @@ process_cleanup :: proc(p: Process)
 process_cleanup must only receive a child that has started and has not been
 reaped; a reaped pid may already belong to another process.
 
-Defined at [`proc_io.odin:168`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L168).
+Defined at [`proc_io.odin:170`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L170).
 
 ### `process_reap_cleanup`
 
@@ -3362,7 +3365,7 @@ process_reap_cleanup :: proc(p: Process) -> Unit
 
 process_reap_cleanup kills a child that has not been reaped yet, then waits for it.
 
-Defined at [`proc_io.odin:160`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L160).
+Defined at [`proc_io.odin:162`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L162).
 
 ### `process_run`
 
@@ -3373,7 +3376,7 @@ process_run :: proc(argv: []string, deadline_ns: i64 = 0, output_limit: int = 8 
 Run argv directly with null stdin. Drain both pipes once more after exit,
 without waiting for EOF from handles inherited by grandchildren.
 
-Defined at [`process.odin:35`](https://github.com/hectormiguel1/weave/blob/main/process.odin#L35).
+Defined at [`process.odin:42`](https://github.com/hectormiguel1/weave/blob/main/process.odin#L42).
 
 ### `process_start_blocking`
 
@@ -3381,18 +3384,18 @@ Defined at [`process.odin:35`](https://github.com/hectormiguel1/weave/blob/main/
 process_start_blocking :: proc(a: Process_Args) -> (struct {p: Process, e: Error})
 ```
 
-Defined at [`proc_io.odin:154`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L154).
+Defined at [`proc_io.odin:156`](https://github.com/hectormiguel1/weave/blob/main/proc_io.odin#L156).
 
 ### `promise_resolve`
 
 ```odin
-promise_resolve :: proc(p: Promise($T), value: T, err: Error = .None) -> Error
+promise_resolve :: proc(p: Promise($T), value: T, err: Error = .None) -> (reject: Error)
 ```
 
 A successful call transfers ownership of a Blob. A refusal leaves it
 with the producer. The caller must never mutate a published result.
 
-Defined at [`promise.odin:53`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L53).
+Defined at [`promise.odin:57`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L57).
 
 ### `provider_fs`
 
@@ -3417,7 +3420,7 @@ Follows the io.ReaderAt convention. When fewer than len(p) bytes were available,
 read and `err = .EOF`. At or past end of file the result is `n = 0, err = .EOF`. A read that
 fills `p` returns `err = .None`. Use `read_full_at` to require a full buffer.
 
-Defined at [`files.odin:100`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L100).
+Defined at [`files.odin:102`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L102).
 
 ### `read_at_until`
 
@@ -3429,7 +3432,7 @@ Like read_at, with an absolute deadline (deadline_now_ns clock, 0 = none). Progr
 the bytes read before the deadline, and a transfer that ran completes with its count and .Deadline
 when the deadline passed during it. An expired call transfers nothing.
 
-Defined at [`files.odin:109`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L109).
+Defined at [`files.odin:111`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L111).
 
 ### `read_entire_file`
 
@@ -3444,7 +3447,7 @@ every case and must free it with `delete(data)`, even when `err != .None`. `dele
 On error the slice holds whatever was read before the failure, including after a cancellation.
 Open and stat errors return nil. The descriptor is released on every path, cancelled or not.
 
-Defined at [`files.odin:192`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L192).
+Defined at [`files.odin:194`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L194).
 
 ### `read_entire_file_until`
 
@@ -3458,7 +3461,7 @@ stat and every read. Use this form where the function cannot be passed as a valu
 .Deadline. The descriptor is still released on every path, including a deadline that passes
 before the open runs.
 
-Defined at [`files.odin:201`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L201).
+Defined at [`files.odin:203`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L203).
 
 ### `read_file`
 
@@ -3475,7 +3478,7 @@ failure, and it is nil for a refused or missing file. A cancelled or expired cal
 
 Borrowed lifetime: `path` must stay valid until the call returns. It is not copied.
 
-Defined at [`fs.odin:52`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L52).
+Defined at [`fs.odin:53`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L53).
 
 ### `read_file_at`
 
@@ -3488,7 +3491,7 @@ placed in dst before any error. Progress is kept under cancellation and deadline
 of dst, and it is borrowed for the call only. A negative offset is .Invalid, and a custom FS without read_at
 is .Unsupported.
 
-Defined at [`fs.odin:62`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L62).
+Defined at [`fs.odin:63`](https://github.com/hectormiguel1/weave/blob/main/fs.odin#L63).
 
 ### `read_files_at`
 
@@ -3515,7 +3518,7 @@ stopping the batch on interruption. Fields set with read_at nil is .Unsupported;
 A callback runs on a blocking worker with no task context: no weave blocking/file/pool calls and no
 waiting on tasks, or it can deadlock. deadline_ns is absolute on deadline_now_ns; 0 is none.
 
-Defined at [`fs_batch.odin:41`](https://github.com/hectormiguel1/weave/blob/main/fs_batch.odin#L41).
+Defined at [`fs_batch.odin:42`](https://github.com/hectormiguel1/weave/blob/main/fs_batch.odin#L42).
 
 ### `read_full_at`
 
@@ -3526,7 +3529,7 @@ read_full_at :: proc(f: ^File, p: []u8, offset: i64) -> Transfer
 Reads until `p` is full or the file ends. If the file ends first the result is `err = .EOF`
 with the number of bytes read. Errors keep the progress made before them.
 
-Defined at [`files.odin:130`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L130).
+Defined at [`files.odin:132`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L132).
 
 ### `read_full_at_until`
 
@@ -3537,7 +3540,7 @@ read_full_at_until :: proc(f: ^File, p: []u8, offset: i64, deadline_ns: i64) -> 
 read_full_at_until is read_full_at with one absolute deadline for the whole read. The deadline is
 checked before each chunk, so a read stops with the bytes it has and .Deadline.
 
-Defined at [`files.odin:136`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L136).
+Defined at [`files.odin:138`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L138).
 
 ### `read_ranges_at`
 
@@ -3549,7 +3552,7 @@ One file operation gate covers the entire, ordered batch. Each result in the
 completed prefix reports its own progress, including invalid offsets and EOF.
 Dispatch failure or cancellation stops the batch and leaves the suffix alone.
 
-Defined at [`file_ranges.odin:11`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L11).
+Defined at [`file_ranges.odin:12`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L12).
 
 ### `read_ranges_concurrent_at`
 
@@ -3561,7 +3564,7 @@ Independent positional reads. Each wave drains before cancellation is
 reported. Results retain input order. A short read is reported as EOF.
 Falls back to a single pool job when native batching is unavailable.
 
-Defined at [`file_ranges.odin:18`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L18).
+Defined at [`file_ranges.odin:19`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L19).
 
 ### `ready_future`
 
@@ -3569,7 +3572,7 @@ Defined at [`file_ranges.odin:18`](https://github.com/hectormiguel1/weave/blob/m
 ready_future :: proc(value: T, err: Error = .None) -> Future(T)
 ```
 
-Defined at [`promise.odin:44`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L44).
+Defined at [`promise.odin:48`](https://github.com/hectormiguel1/weave/blob/main/promise.odin#L48).
 
 ### `receive`
 
@@ -3577,7 +3580,7 @@ Defined at [`promise.odin:44`](https://github.com/hectormiguel1/weave/blob/main/
 receive :: proc(s: Source($T), deadline_ns: i64 = 0) -> (T, Error)
 ```
 
-Defined at [`stream.odin:50`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L50).
+Defined at [`stream.odin:52`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L52).
 
 ### `receive_many`
 
@@ -3588,7 +3591,7 @@ receive_many :: proc(s: Source($T), dst: []T, deadline_ns: i64 = 0) -> (count: i
 Waits for the first value, then drains immediately available values. If any
 value was received, closure during the drain still returns .None.
 
-Defined at [`stream.odin:62`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L62).
+Defined at [`stream.odin:64`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L64).
 
 ### `recv`
 
@@ -3596,7 +3599,7 @@ Defined at [`stream.odin:62`](https://github.com/hectormiguel1/weave/blob/main/s
 recv :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:110`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L110).
+Defined at [`net_transfer.odin:114`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L114).
 
 ### `recv_from`
 
@@ -3604,7 +3607,7 @@ Defined at [`net_transfer.odin:110`](https://github.com/hectormiguel1/weave/blob
 recv_from :: proc(sock: UDP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, peer: Endpoint, err: Error)
 ```
 
-Defined at [`net_transfer.odin:122`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L122).
+Defined at [`net_transfer.odin:126`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L126).
 
 ### `remove_path`
 
@@ -3635,7 +3638,7 @@ stacks until they return cooperatively. The root run result is the root task's
 ordinary result: it is .Cancelled only when the root returns that error (usually
 after an interruptible operation or check_cancel observes cancellation).
 
-Defined at [`shutdown.odin:12`](https://github.com/hectormiguel1/weave/blob/main/shutdown.odin#L12).
+Defined at [`shutdown.odin:13`](https://github.com/hectormiguel1/weave/blob/main/shutdown.odin#L13).
 
 ### `resolve`
 
@@ -3664,7 +3667,7 @@ Errors: .Invalid for a malformed name or port, .IO when the lookup fails or no a
 .Out_Of_Memory on allocation failure, and blocking errors as reported by `blocking`. Use resolve_until
 to bound the wait by an absolute deadline. See its notes on .Deadline.
 
-Defined at [`dns.odin:32`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L32).
+Defined at [`dns.odin:33`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L33).
 
 ### `resolve_until`
 
@@ -3677,7 +3680,7 @@ without a lookup, and a lookup still queued when the deadline passes is skipped.
 never abandoned: when it finishes after the deadline, its addresses are returned with .Deadline.
 A cancellation during the lookup still discards the addresses, as in resolve.
 
-Defined at [`dns.odin:42`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L42).
+Defined at [`dns.odin:43`](https://github.com/hectormiguel1/weave/blob/main/dns.odin#L43).
 
 ### `ring_close`
 
@@ -3685,7 +3688,7 @@ Defined at [`dns.odin:42`](https://github.com/hectormiguel1/weave/blob/main/dns.
 ring_close :: proc(r: ^Ring)
 ```
 
-Defined at [`uring.odin:328`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L328).
+Defined at [`uring.odin:361`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L361).
 
 ### `ring_expire_locked`
 
@@ -3697,7 +3700,7 @@ ring_expire_locked fails every queued request whose deadline has passed. It runs
 is prepared, so an expired request never reaches the kernel. Its waiter is collected here and woken
 by the caller after r.lock is released. Accepted requests are not touched: they always drain.
 
-Defined at [`uring.odin:124`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L124).
+Defined at [`uring.odin:142`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L142).
 
 ### `ring_fail_refused`
 
@@ -3705,7 +3708,7 @@ Defined at [`uring.odin:124`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_fail_refused :: proc(r: ^Ring, idxs: []int, err: Error)
 ```
 
-Defined at [`uring.odin:293`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L293).
+Defined at [`uring.odin:319`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L319).
 
 ### `ring_init`
 
@@ -3716,7 +3719,7 @@ ring_init :: proc(r: ^Ring, entries: u32 = URING_MAX_OUTSTANDING) -> Error
 A zero Ring is a usable blocking-pool backend. If setup returns .Unsupported,
 ring_read and ring_write continue to work through blocking. Close prevents later calls.
 
-Defined at [`uring.odin:83`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L83).
+Defined at [`uring.odin:86`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L86).
 
 ### `ring_io`
 
@@ -3729,7 +3732,7 @@ no I/O), or accepted and then run to completion. A cancellation that arrives whi
 is reported only after its completion, and the transferred count stands. ring_close drains queued and accepted
 requests and then returns. Refused requests fail with the reason.
 
-Defined at [`uring.odin:347`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L347).
+Defined at [`uring.odin:381`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L381).
 
 ### `ring_mark_accepted`
 
@@ -3737,7 +3740,7 @@ Defined at [`uring.odin:347`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_mark_accepted :: proc(r: ^Ring, idxs: []int)
 ```
 
-Defined at [`uring.odin:274`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L274).
+Defined at [`uring.odin:300`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L300).
 
 ### `ring_next_deadline_locked`
 
@@ -3747,7 +3750,7 @@ ring_next_deadline_locked :: proc(r: ^Ring) -> i64
 
 ring_next_deadline_locked returns the earliest deadline among queued requests, or 0 when none has one.
 
-Defined at [`uring.odin:136`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L136).
+Defined at [`uring.odin:154`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L154).
 
 ### `ring_poll_timeout`
 
@@ -3758,7 +3761,7 @@ ring_poll_timeout :: proc(next_ns: i64) -> i32
 ring_poll_timeout converts the earliest queued deadline into a poll timeout in milliseconds, rounded
 up so the sweep runs no earlier than the deadline. Zero means no queued request has a deadline.
 
-Defined at [`uring.odin:147`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L147).
+Defined at [`uring.odin:165`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L165).
 
 ### `ring_read`
 
@@ -3766,7 +3769,7 @@ Defined at [`uring.odin:147`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_read :: proc(r: ^Ring, fd: Fd, buffer: []u8, offset: i64) -> (int, Error)
 ```
 
-Defined at [`uring.odin:380`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L380).
+Defined at [`uring.odin:416`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L416).
 
 ### `ring_read_until`
 
@@ -3779,7 +3782,7 @@ A request whose deadline passes before the kernel accepts it fails with .Deadlin
 the kernel. An accepted request drains, and its count stands alongside .Deadline if the deadline
 passed while it ran.
 
-Defined at [`uring.odin:391`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L391).
+Defined at [`uring.odin:427`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L427).
 
 ### `ring_reap`
 
@@ -3789,7 +3792,7 @@ ring_reap :: proc(r: ^Ring)
 
 ring_reap copies the ready completions and delivers each accepted request's result.
 
-Defined at [`uring.odin:306`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L306).
+Defined at [`uring.odin:332`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L332).
 
 ### `ring_submit_batch`
 
@@ -3802,7 +3805,7 @@ kernel refuses the rest. An accepted entry becomes active. Its completion is dra
 before the caller regains its buffer. A refused entry is withdrawn from the submission queue, so the
 kernel can never run it later, and it fails. Only the caller that queued it sees that failure.
 
-Defined at [`uring.odin:231`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L231).
+Defined at [`uring.odin:255`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L255).
 
 ### `ring_wake_fd`
 
@@ -3810,7 +3813,7 @@ Defined at [`uring.odin:231`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_wake_fd :: proc(fd: Fd)
 ```
 
-Defined at [`uring.odin:104`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L104).
+Defined at [`uring.odin:122`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L122).
 
 ### `ring_withdraw`
 
@@ -3821,7 +3824,7 @@ ring_withdraw :: proc(r: ^Ring)
 ring_withdraw removes every unconsumed submission entry. The kernel consumes entries in order, so the
 shared head marks the first entry it did not accept. Resetting the tail to it leaves nothing for the kernel to run.
 
-Defined at [`uring.odin:285`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L285).
+Defined at [`uring.odin:311`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L311).
 
 ### `ring_worker`
 
@@ -3833,7 +3836,7 @@ ring_worker is the only thread that touches the kernel ring. Each pass fails any
 request, prepares the rest, hands them to the kernel, and then waits for completions or the next
 queued deadline. Nothing is marked submitted until the kernel has accepted it.
 
-Defined at [`uring.odin:159`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L159).
+Defined at [`uring.odin:177`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L177).
 
 ### `ring_write`
 
@@ -3841,7 +3844,7 @@ Defined at [`uring.odin:159`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_write :: proc(r: ^Ring, fd: Fd, buffer: []u8, offset: i64) -> (int, Error)
 ```
 
-Defined at [`uring.odin:383`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L383).
+Defined at [`uring.odin:419`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L419).
 
 ### `ring_write_until`
 
@@ -3849,7 +3852,7 @@ Defined at [`uring.odin:383`](https://github.com/hectormiguel1/weave/blob/main/u
 ring_write_until :: proc(r: ^Ring, fd: Fd, buffer: []u8, offset: i64, deadline_ns: i64) -> (int, Error)
 ```
 
-Defined at [`uring.odin:394`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L394).
+Defined at [`uring.odin:430`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L430).
 
 ### `run`
 
@@ -3932,7 +3935,7 @@ Defined at [`diagnostics.odin:46`](https://github.com/hectormiguel1/weave/blob/m
 scheduler_stack_stats :: proc() -> (allocations: int, reuses: int)
 ```
 
-Defined at [`scheduler.odin:1045`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1045).
+Defined at [`scheduler.odin:1089`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1089).
 
 ### `semaphore_acquire`
 
@@ -3940,7 +3943,7 @@ Defined at [`scheduler.odin:1045`](https://github.com/hectormiguel1/weave/blob/m
 semaphore_acquire :: proc(s: ^Semaphore) -> Error
 ```
 
-Defined at [`sync.odin:18`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L18).
+Defined at [`sync.odin:22`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L22).
 
 ### `semaphore_acquire_deadline`
 
@@ -3951,7 +3954,7 @@ semaphore_acquire_deadline :: proc(s: ^Semaphore, deadline_ns: i64) -> Error
 Like semaphore_acquire, but gives up at the absolute monotonic deadline_ns (zero
 waits without a timeout). On .Deadline no token was taken.
 
-Defined at [`sync.odin:22`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L22).
+Defined at [`sync.odin:26`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L26).
 
 ### `semaphore_init`
 
@@ -3959,7 +3962,7 @@ Defined at [`sync.odin:22`](https://github.com/hectormiguel1/weave/blob/main/syn
 semaphore_init :: proc(s: ^Semaphore, limit: int, initial: int) -> Error
 ```
 
-Defined at [`sync.odin:9`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L9).
+Defined at [`sync.odin:10`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L10).
 
 ### `semaphore_release`
 
@@ -3967,7 +3970,7 @@ Defined at [`sync.odin:9`](https://github.com/hectormiguel1/weave/blob/main/sync
 semaphore_release :: proc(s: ^Semaphore) -> Error
 ```
 
-Defined at [`sync.odin:32`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L32).
+Defined at [`sync.odin:36`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L36).
 
 ### `semaphore_try_acquire`
 
@@ -3975,7 +3978,7 @@ Defined at [`sync.odin:32`](https://github.com/hectormiguel1/weave/blob/main/syn
 semaphore_try_acquire :: proc(s: ^Semaphore) -> Error
 ```
 
-Defined at [`sync.odin:27`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L27).
+Defined at [`sync.odin:31`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L31).
 
 ### `send`
 
@@ -3983,7 +3986,7 @@ Defined at [`sync.odin:27`](https://github.com/hectormiguel1/weave/blob/main/syn
 send :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:116`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L116).
+Defined at [`net_transfer.odin:120`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L120).
 
 ### `send_all`
 
@@ -3993,7 +3996,7 @@ send_all :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (done: in
 
 Bound uninterrupted progress without yielding again after a Linux reactor park.
 
-Defined at [`net_transfer.odin:137`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L137).
+Defined at [`net_transfer.odin:141`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L141).
 
 ### `send_to`
 
@@ -4001,7 +4004,7 @@ Defined at [`net_transfer.odin:137`](https://github.com/hectormiguel1/weave/blob
 send_to :: proc(sock: UDP_Socket, buf: []u8, endpoint: Endpoint, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:129`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L129).
+Defined at [`net_transfer.odin:133`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L133).
 
 ### `set_deadline_ns`
 
@@ -4009,7 +4012,7 @@ Defined at [`net_transfer.odin:129`](https://github.com/hectormiguel1/weave/blob
 set_deadline_ns :: proc(absolute_ns: i64) -> Error
 ```
 
-Defined at [`scheduler.odin:532`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L532).
+Defined at [`scheduler.odin:560`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L560).
 
 ### `shared`
 
@@ -4017,7 +4020,7 @@ Defined at [`scheduler.odin:532`](https://github.com/hectormiguel1/weave/blob/ma
 shared :: proc(f: Future($T)) -> (s: Shared_Future(T))
 ```
 
-Defined at [`shared.odin:31`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L31).
+Defined at [`shared.odin:32`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L32).
 
 ### `shared_await`
 
@@ -4025,7 +4028,7 @@ Defined at [`shared.odin:31`](https://github.com/hectormiguel1/weave/blob/main/s
 shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (out: T, err: Error)
 ```
 
-Defined at [`shared.odin:95`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L95).
+Defined at [`shared.odin:112`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L112).
 
 ### `shared_release`
 
@@ -4033,7 +4036,7 @@ Defined at [`shared.odin:95`](https://github.com/hectormiguel1/weave/blob/main/s
 shared_release :: proc(f: Shared_Future($T))
 ```
 
-Defined at [`shared.odin:77`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L77).
+Defined at [`shared.odin:94`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L94).
 
 ### `shared_retain`
 
@@ -4041,7 +4044,7 @@ Defined at [`shared.odin:77`](https://github.com/hectormiguel1/weave/blob/main/s
 shared_retain :: proc(f: Shared_Future($T)) -> Shared_Future(T)
 ```
 
-Defined at [`shared.odin:72`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L72).
+Defined at [`shared.odin:89`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L89).
 
 ### `sink`
 
@@ -4049,7 +4052,7 @@ Defined at [`shared.odin:72`](https://github.com/hectormiguel1/weave/blob/main/s
 sink :: proc(stream: ^Stream($T)) -> Sink(T)
 ```
 
-Defined at [`stream.odin:28`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L28).
+Defined at [`stream.odin:30`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L30).
 
 ### `sleep`
 
@@ -4057,7 +4060,7 @@ Defined at [`stream.odin:28`](https://github.com/hectormiguel1/weave/blob/main/s
 sleep :: proc(duration: Duration) -> Error
 ```
 
-Defined at [`scheduler.odin:1255`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1255).
+Defined at [`scheduler.odin:1340`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1340).
 
 ### `source`
 
@@ -4065,7 +4068,7 @@ Defined at [`scheduler.odin:1255`](https://github.com/hectormiguel1/weave/blob/m
 source :: proc(stream: ^Stream($T)) -> Source(T)
 ```
 
-Defined at [`stream.odin:32`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L32).
+Defined at [`stream.odin:34`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L34).
 
 ### `spawn0_status`
 
@@ -4073,7 +4076,7 @@ Defined at [`stream.odin:32`](https://github.com/hectormiguel1/weave/blob/main/s
 spawn0_status :: proc(fn: proc() -> Error) -> Error
 ```
 
-Defined at [`future.odin:382`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L382).
+Defined at [`future.odin:384`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L384).
 
 ### `spawn0_void`
 
@@ -4081,7 +4084,7 @@ Defined at [`future.odin:382`](https://github.com/hectormiguel1/weave/blob/main/
 spawn0_void :: proc(fn: proc()) -> Error
 ```
 
-Defined at [`future.odin:381`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L381).
+Defined at [`future.odin:383`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L383).
 
 ### `spawn1_status`
 
@@ -4089,7 +4092,7 @@ Defined at [`future.odin:381`](https://github.com/hectormiguel1/weave/blob/main/
 spawn1_status :: proc(fn: proc(_: A) -> Error, arg: A) -> Error
 ```
 
-Defined at [`future.odin:384`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L384).
+Defined at [`future.odin:386`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L386).
 
 ### `spawn1_void`
 
@@ -4097,7 +4100,7 @@ Defined at [`future.odin:384`](https://github.com/hectormiguel1/weave/blob/main/
 spawn1_void :: proc(fn: proc(_: A), arg: A) -> Error
 ```
 
-Defined at [`future.odin:383`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L383).
+Defined at [`future.odin:385`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L385).
 
 ### `spawn_submit`
 
@@ -4105,7 +4108,7 @@ Defined at [`future.odin:383`](https://github.com/hectormiguel1/weave/blob/main/
 spawn_submit :: proc(frame: ^F, entry: Task_Entry) -> Error
 ```
 
-Defined at [`future.odin:386`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L386).
+Defined at [`future.odin:388`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L388).
 
 ### `stack_current_high_water`
 
@@ -4167,7 +4170,7 @@ Defined at [`stack_usage_linux_amd64.odin:24`](https://github.com/hectormiguel1/
 stat_path :: proc(path: string, fs: FS = {}, deadline_ns: i64 = 0) -> (FS_Info, Error)
 ```
 
-Defined at [`fs_ops.odin:40`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L40).
+Defined at [`fs_ops.odin:41`](https://github.com/hectormiguel1/weave/blob/main/fs_ops.odin#L41).
 
 ### `status`
 
@@ -4175,7 +4178,7 @@ Defined at [`fs_ops.odin:40`](https://github.com/hectormiguel1/weave/blob/main/f
 status :: proc(f: Future($T)) -> Future_Status
 ```
 
-Defined at [`future.odin:331`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L331).
+Defined at [`future.odin:333`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L333).
 
 ### `stream_destroy`
 
@@ -4186,7 +4189,7 @@ stream_destroy :: proc(s: ^Stream($T)) -> Error
 Destruction requires a closed, drained stream with no attached listener.
 Destruction must not race with any other Stream operation.
 
-Defined at [`stream.odin:93`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L93).
+Defined at [`stream.odin:95`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L95).
 
 ### `stream_make`
 
@@ -4194,7 +4197,7 @@ Defined at [`stream.odin:93`](https://github.com/hectormiguel1/weave/blob/main/s
 stream_make :: proc(T: T, capacity: int) -> (stream: Stream(T), err: Error)
 ```
 
-Defined at [`stream.odin:23`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L23).
+Defined at [`stream.odin:25`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L25).
 
 ### `task_info_locked`
 
@@ -4212,7 +4215,7 @@ Defined at [`diagnostics.odin:54`](https://github.com/hectormiguel1/weave/blob/m
 task_join_until :: proc(tok: Task_Token, deadline_ns: i64) -> (completed: bool, err: Error)
 ```
 
-Defined at [`scheduler.odin:1293`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1293).
+Defined at [`scheduler.odin:1378`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1378).
 
 ### `task_status_of`
 
@@ -4269,7 +4272,7 @@ try_await :: proc(f: Future($T)) -> (value: T, err: Error, completed: bool)
 try_await consumes and returns a completed child result. If the child is
 still running, it returns T{}, .None, false without parking the caller.
 
-Defined at [`future.odin:280`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L280).
+Defined at [`future.odin:282`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L282).
 
 ### `try_emit`
 
@@ -4277,7 +4280,7 @@ Defined at [`future.odin:280`](https://github.com/hectormiguel1/weave/blob/main/
 try_emit :: proc(s: Sink($T), value: T) -> Error
 ```
 
-Defined at [`stream.odin:43`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L43).
+Defined at [`stream.odin:45`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L45).
 
 ### `try_receive`
 
@@ -4285,7 +4288,7 @@ Defined at [`stream.odin:43`](https://github.com/hectormiguel1/weave/blob/main/s
 try_receive :: proc(s: Source($T)) -> (T, Error)
 ```
 
-Defined at [`stream.odin:55`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L55).
+Defined at [`stream.odin:57`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L57).
 
 ### `try_receive_many`
 
@@ -4293,7 +4296,7 @@ Defined at [`stream.odin:55`](https://github.com/hectormiguel1/weave/blob/main/s
 try_receive_many :: proc(s: Source($T), dst: []T) -> (int, Error)
 ```
 
-Defined at [`stream.odin:71`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L71).
+Defined at [`stream.odin:73`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L73).
 
 ### `udp_socket`
 
@@ -4301,7 +4304,7 @@ Defined at [`stream.odin:71`](https://github.com/hectormiguel1/weave/blob/main/s
 udp_socket :: proc(endpoint: Endpoint) -> (UDP_Socket, Error)
 ```
 
-Defined at [`net_transfer.odin:87`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L87).
+Defined at [`net_transfer.odin:91`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L91).
 
 ### `uring_enter_kernel`
 
@@ -4309,7 +4312,7 @@ Defined at [`net_transfer.odin:87`](https://github.com/hectormiguel1/weave/blob/
 uring_enter_kernel :: proc(fd: Fd, to_submit: u32) -> (accepted: u32, err: Errno)
 ```
 
-Defined at [`uring.odin:59`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L59).
+Defined at [`uring.odin:62`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L62).
 
 ### `uring_errno`
 
@@ -4317,7 +4320,7 @@ Defined at [`uring.odin:59`](https://github.com/hectormiguel1/weave/blob/main/ur
 uring_errno :: proc(err: Errno) -> Error
 ```
 
-Defined at [`uring.odin:67`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L67).
+Defined at [`uring.odin:70`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L70).
 
 ### `uring_read_blocking`
 
@@ -4325,7 +4328,7 @@ Defined at [`uring.odin:67`](https://github.com/hectormiguel1/weave/blob/main/ur
 uring_read_blocking :: proc(arg: struct {fd: Fd, buffer: []u8, offset: i64}) -> uring_result
 ```
 
-Defined at [`uring.odin:72`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L72).
+Defined at [`uring.odin:75`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L75).
 
 ### `uring_write_blocking`
 
@@ -4333,7 +4336,7 @@ Defined at [`uring.odin:72`](https://github.com/hectormiguel1/weave/blob/main/ur
 uring_write_blocking :: proc(arg: struct {fd: Fd, buffer: []u8, offset: i64}) -> uring_result
 ```
 
-Defined at [`uring.odin:76`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L76).
+Defined at [`uring.odin:79`](https://github.com/hectormiguel1/weave/blob/main/uring.odin#L79).
 
 ### `wait_group_add`
 
@@ -4344,7 +4347,7 @@ wait_group_add :: proc(wg: ^Wait_Group, delta: int) -> Error
 Adds delta to the count. Reaching zero wakes every waiter. Going below zero is
 Invalid and leaves the count unchanged.
 
-Defined at [`sync.odin:74`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L74).
+Defined at [`sync.odin:83`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L83).
 
 ### `wait_group_destroy`
 
@@ -4354,7 +4357,7 @@ wait_group_destroy :: proc(wg: ^Wait_Group) -> Error
 
 Checks that all waiters have been released. Busy while a count is outstanding or a task still waits.
 
-Defined at [`sync.odin:65`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L65).
+Defined at [`sync.odin:69`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L69).
 
 ### `wait_group_done`
 
@@ -4364,7 +4367,7 @@ wait_group_done :: proc(wg: ^Wait_Group) -> Error
 
 Marks one unit complete. Returns .Invalid if the count is already zero.
 
-Defined at [`sync.odin:134`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L134).
+Defined at [`sync.odin:151`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L151).
 
 ### `wait_group_init`
 
@@ -4372,7 +4375,7 @@ Defined at [`sync.odin:134`](https://github.com/hectormiguel1/weave/blob/main/sy
 wait_group_init :: proc(wg: ^Wait_Group) -> Error
 ```
 
-Defined at [`sync.odin:59`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L59).
+Defined at [`sync.odin:63`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L63).
 
 ### `wait_group_lock`
 
@@ -4380,7 +4383,7 @@ Defined at [`sync.odin:59`](https://github.com/hectormiguel1/weave/blob/main/syn
 wait_group_lock :: proc(wg: ^Wait_Group)
 ```
 
-Defined at [`sync.odin:56`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L56).
+Defined at [`sync.odin:60`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L60).
 
 ### `wait_group_unlock`
 
@@ -4388,7 +4391,7 @@ Defined at [`sync.odin:56`](https://github.com/hectormiguel1/weave/blob/main/syn
 wait_group_unlock :: proc(wg: ^Wait_Group)
 ```
 
-Defined at [`sync.odin:57`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L57).
+Defined at [`sync.odin:61`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L61).
 
 ### `wait_group_wait`
 
@@ -4399,7 +4402,7 @@ wait_group_wait :: proc(wg: ^Wait_Group) -> Error
 Blocks the calling task until the count is zero. Returns .Cancelled if the task
 is cancelled while it waits. Returns immediately when the count is already zero.
 
-Defined at [`sync.odin:88`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L88).
+Defined at [`sync.odin:105`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L105).
 
 ### `wait_group_wait_deadline`
 
@@ -4411,7 +4414,7 @@ Like wait_group_wait, but gives up at the absolute monotonic deadline_ns (zero
 waits without a timeout). On .Deadline the task is no longer in the waiter list.
 A count that reaches zero at the same time still returns .None.
 
-Defined at [`sync.odin:93`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L93).
+Defined at [`sync.odin:110`](https://github.com/hectormiguel1/weave/blob/main/sync.odin#L110).
 
 ### `wait_set_deadline`
 
@@ -4419,7 +4422,7 @@ Defined at [`sync.odin:93`](https://github.com/hectormiguel1/weave/blob/main/syn
 wait_set_deadline :: proc(w: Wait_Token, absolute_ns: i64) -> Error
 ```
 
-Defined at [`scheduler.odin:508`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L508).
+Defined at [`scheduler.odin:536`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L536).
 
 ### `wait_shutdown_until`
 
@@ -4433,7 +4436,7 @@ This host-only function refuses calls from any Weave task or worker, and never
 holds a runtime pointer between registry checks. On timeout the runtime may still
 be running; inspect it with runtime_snapshot. It never kills workers or frees stacks.
 
-Defined at [`shutdown.odin:24`](https://github.com/hectormiguel1/weave/blob/main/shutdown.odin#L24).
+Defined at [`shutdown.odin:29`](https://github.com/hectormiguel1/weave/blob/main/shutdown.odin#L29).
 
 ### `walk`
 
@@ -4443,7 +4446,7 @@ walk :: proc(path: string, options: Walk_Options = {}, fs: FS = {}) -> ^Walker
 
 Caller owns the iterator. Entry strings are borrowed until next/close.
 
-Defined at [`walk.odin:25`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L25).
+Defined at [`walk.odin:26`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L26).
 
 ### `walk_close`
 
@@ -4451,7 +4454,7 @@ Defined at [`walk.odin:25`](https://github.com/hectormiguel1/weave/blob/main/wal
 walk_close :: proc(it: ^Walker)
 ```
 
-Defined at [`walk.odin:44`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L44).
+Defined at [`walk.odin:55`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L55).
 
 ### `walk_next`
 
@@ -4459,7 +4462,7 @@ Defined at [`walk.odin:44`](https://github.com/hectormiguel1/weave/blob/main/wal
 walk_next :: proc(it: ^Walker, out: ^Walk_Entry) -> bool
 ```
 
-Defined at [`walk.odin:52`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L52).
+Defined at [`walk.odin:63`](https://github.com/hectormiguel1/weave/blob/main/walk.odin#L63).
 
 ### `write_at`
 
@@ -4470,7 +4473,7 @@ write_at :: proc(f: ^File, p: []u8, offset: i64) -> Transfer
 Writes all of `p` starting at absolute `offset`, unless an error interrupts the write. The file
 cursor is not used or changed. `n` reports the bytes written before any error.
 
-Defined at [`files.odin:117`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L117).
+Defined at [`files.odin:119`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L119).
 
 ### `write_at_until`
 
@@ -4480,7 +4483,7 @@ write_at_until :: proc(f: ^File, p: []u8, offset: i64, deadline_ns: i64) -> Tran
 
 write_at_until is write_at with an absolute deadline. Progress and .Deadline behave as in read_at_until.
 
-Defined at [`files.odin:122`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L122).
+Defined at [`files.odin:124`](https://github.com/hectormiguel1/weave/blob/main/files.odin#L124).
 
 ### `write_file`
 
@@ -4506,7 +4509,7 @@ write_ranges_at :: proc(f: ^File, ranges: []File_Range, results: []Transfer, dea
 
 Writes follow input order, including overlapping ranges. No rollback on error.
 
-Defined at [`file_ranges.odin:25`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L25).
+Defined at [`file_ranges.odin:26`](https://github.com/hectormiguel1/weave/blob/main/file_ranges.odin#L26).
 
 ### `yield`
 
@@ -4514,7 +4517,7 @@ Defined at [`file_ranges.odin:25`](https://github.com/hectormiguel1/weave/blob/m
 yield :: proc()
 ```
 
-Defined at [`scheduler.odin:1227`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1227).
+Defined at [`scheduler.odin:1312`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L1312).
 
 ## Procedure groups
 
@@ -4524,7 +4527,7 @@ Defined at [`scheduler.odin:1227`](https://github.com/hectormiguel1/weave/blob/m
 async :: proc{async0_value, async0_error, async0_void, async1_value, async1_error, async1_void}
 ```
 
-Defined at [`future.odin:187`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L187).
+Defined at [`future.odin:189`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L189).
 
 ### `async_scope`
 
@@ -4540,7 +4543,7 @@ Defined at [`scope.odin:40`](https://github.com/hectormiguel1/weave/blob/main/sc
 close :: proc{_net_close_tcp, _net_close_udp}
 ```
 
-Defined at [`net_common.odin:146`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L146).
+Defined at [`net_common.odin:186`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L186).
 
 ### `listen`
 
@@ -4551,7 +4554,7 @@ listen :: proc{listen_task, listen_task_error, listen_task_plain, listen_task_pl
 Without a dispatcher, listen starts one cooperative task and returns its
 future. With a dispatcher, it registers one batched host-thread callback.
 
-Defined at [`stream.odin:104`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L104).
+Defined at [`stream.odin:109`](https://github.com/hectormiguel1/weave/blob/main/stream.odin#L109).
 
 ### `local_endpoint`
 
@@ -4559,7 +4562,7 @@ Defined at [`stream.odin:104`](https://github.com/hectormiguel1/weave/blob/main/
 local_endpoint :: proc{_net_local_tcp, _net_local_udp}
 ```
 
-Defined at [`net_common.odin:150`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L150).
+Defined at [`net_common.odin:190`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L190).
 
 ### `scope`
 
@@ -4588,7 +4591,7 @@ reaps it: detached children release their frame through scope reap, and an
 error from a `proc() -> Error` body is kept as the detached task result for
 that reap to report.
 
-Defined at [`future.odin:370`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L370).
+Defined at [`future.odin:372`](https://github.com/hectormiguel1/weave/blob/main/future.odin#L372).
 
 ### `then`
 
@@ -4599,7 +4602,7 @@ then :: proc{then_plain, then_captured}
 The input of a transform is borrowed until the callback returns.
 A Blob returned from the callback must own its own lease.
 
-Defined at [`shared.odin:181`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L181).
+Defined at [`shared.odin:204`](https://github.com/hectormiguel1/weave/blob/main/shared.odin#L204).
 
 ### `then_on`
 
@@ -4616,7 +4619,7 @@ available to await. After admission, then_on consumes f. If publishing the
 result fails, the result is dropped and callback does not run. Pointers in
 capture must remain valid through callback delivery or discard.
 
-Defined at [`dispatcher.odin:276`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L276).
+Defined at [`dispatcher.odin:364`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L364).
 
 ### `then_on_owned`
 
@@ -4630,7 +4633,7 @@ capture caller-owned. Delivery and discard callbacks run without the queue
 mutex, on the attached thread and closing thread respectively. Callback data
 must remain valid until its selected callback returns.
 
-Defined at [`dispatcher.odin:293`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L293).
+Defined at [`dispatcher.odin:381`](https://github.com/hectormiguel1/weave/blob/main/dispatcher.odin#L381).
 
 ## Variables
 
@@ -4640,7 +4643,7 @@ Defined at [`dispatcher.odin:293`](https://github.com/hectormiguel1/weave/blob/m
 net_mu: Mutex
 ```
 
-Defined at [`net_common.odin:23`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L23).
+Defined at [`net_common.odin:24`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L24).
 
 ### `net_registry_epoch`
 
@@ -4650,7 +4653,7 @@ net_registry_epoch: u64
 
 bumped atomically on net_shutdown to invalidate worker TLS caches
 
-Defined at [`net_common.odin:25`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L25).
+Defined at [`net_common.odin:26`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L26).
 
 ### `net_runtimes`
 
@@ -4658,7 +4661,7 @@ Defined at [`net_common.odin:25`](https://github.com/hectormiguel1/weave/blob/ma
 net_runtimes: map[u64]^Net_Runtime
 ```
 
-Defined at [`net_common.odin:24`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L24).
+Defined at [`net_common.odin:25`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L25).
 
 ### `pools`
 
@@ -4666,7 +4669,7 @@ Defined at [`net_common.odin:24`](https://github.com/hectormiguel1/weave/blob/ma
 pools: [32]^Pools_Runtime
 ```
 
-Defined at [`pools.odin:79`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L79).
+Defined at [`pools.odin:80`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L80).
 
 ### `pools_count`
 
@@ -4674,7 +4677,7 @@ Defined at [`pools.odin:79`](https://github.com/hectormiguel1/weave/blob/main/po
 pools_count: int
 ```
 
-Defined at [`pools.odin:80`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L80).
+Defined at [`pools.odin:81`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L81).
 
 ### `pools_lock`
 
@@ -4682,7 +4685,7 @@ Defined at [`pools.odin:80`](https://github.com/hectormiguel1/weave/blob/main/po
 pools_lock: Mutex
 ```
 
-Defined at [`pools.odin:78`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L78).
+Defined at [`pools.odin:79`](https://github.com/hectormiguel1/weave/blob/main/pools.odin#L79).
 
 ### `tls_blocking_region`
 
@@ -4690,7 +4693,7 @@ Defined at [`pools.odin:78`](https://github.com/hectormiguel1/weave/blob/main/po
 tls_blocking_region: bool
 ```
 
-Defined at [`blocking_region.odin:10`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L10).
+Defined at [`blocking_region.odin:11`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L11).
 
 ### `tls_blocking_runtime`
 
@@ -4698,7 +4701,7 @@ Defined at [`blocking_region.odin:10`](https://github.com/hectormiguel1/weave/bl
 tls_blocking_runtime: ^Runtime
 ```
 
-Defined at [`blocking_region.odin:11`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L11).
+Defined at [`blocking_region.odin:12`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L12).
 
 ### `tls_blocking_task`
 
@@ -4706,7 +4709,7 @@ Defined at [`blocking_region.odin:11`](https://github.com/hectormiguel1/weave/bl
 tls_blocking_task: Task_Token
 ```
 
-Defined at [`blocking_region.odin:12`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L12).
+Defined at [`blocking_region.odin:13`](https://github.com/hectormiguel1/weave/blob/main/blocking_region.odin#L13).
 
 ### `tls_generation`
 
@@ -4714,7 +4717,7 @@ Defined at [`blocking_region.odin:12`](https://github.com/hectormiguel1/weave/bl
 tls_generation: u32
 ```
 
-Defined at [`scheduler.odin:136`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L136).
+Defined at [`scheduler.odin:137`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L137).
 
 ### `tls_net_epoch`
 
@@ -4722,7 +4725,7 @@ Defined at [`scheduler.odin:136`](https://github.com/hectormiguel1/weave/blob/ma
 tls_net_epoch: u64
 ```
 
-Defined at [`net_common.odin:28`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L28).
+Defined at [`net_common.odin:29`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L29).
 
 ### `tls_net_id`
 
@@ -4730,7 +4733,7 @@ Defined at [`net_common.odin:28`](https://github.com/hectormiguel1/weave/blob/ma
 tls_net_id: u64
 ```
 
-Defined at [`net_common.odin:27`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L27).
+Defined at [`net_common.odin:28`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L28).
 
 ### `tls_net_rt`
 
@@ -4738,7 +4741,7 @@ Defined at [`net_common.odin:27`](https://github.com/hectormiguel1/weave/blob/ma
 tls_net_rt: ^Net_Runtime
 ```
 
-Defined at [`net_common.odin:29`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L29).
+Defined at [`net_common.odin:30`](https://github.com/hectormiguel1/weave/blob/main/net_common.odin#L30).
 
 ### `tls_runtime`
 
@@ -4746,7 +4749,7 @@ Defined at [`net_common.odin:29`](https://github.com/hectormiguel1/weave/blob/ma
 tls_runtime: ^Runtime
 ```
 
-Defined at [`scheduler.odin:133`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L133).
+Defined at [`scheduler.odin:134`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L134).
 
 ### `tls_task`
 
@@ -4754,7 +4757,7 @@ Defined at [`scheduler.odin:133`](https://github.com/hectormiguel1/weave/blob/ma
 tls_task: u32
 ```
 
-Defined at [`scheduler.odin:135`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L135).
+Defined at [`scheduler.odin:136`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L136).
 
 ### `tls_worker`
 
@@ -4762,5 +4765,5 @@ Defined at [`scheduler.odin:135`](https://github.com/hectormiguel1/weave/blob/ma
 tls_worker: int
 ```
 
-Defined at [`scheduler.odin:134`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L134).
+Defined at [`scheduler.odin:135`](https://github.com/hectormiguel1/weave/blob/main/scheduler.odin#L135).
 
