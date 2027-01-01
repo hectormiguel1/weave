@@ -34,9 +34,11 @@ On Linux amd64, put [Odin](odin-version.txt) and NASM on your path. From the rep
 
 ```sh
 export WEAVE_ODIN="$(command -v odin)"
-scripts/check.sh
+odin run tools/weave-tool -- check
 ```
 
-For scheduler or synchronization changes, also run `STRESS_RUNS=3 scripts/stress.sh`. Prefer a channel or barrier over a short sleep to put a task in the state you need. Test cancellation before a task starts, while it waits and after it makes progress.
+For scheduler or synchronization changes, also run `STRESS_RUNS=3 odin run tools/weave-tool -- stress`. Prefer a channel or barrier over a short sleep to put a task in the state you need. Test cancellation before a task starts, while it waits and after it makes progress.
+
+When changing public declarations, regenerate and verify the API reference with `odin run tools/docgen -- --out docs/reference` and `odin run tools/docgen -- --out docs/reference --check`.
 
 See the build notes for [Linux arm64](docs/ARM64.md), [Windows](docs/WINDOWS.md) and [macOS](docs/DARWIN.md). For performance changes, include the [workload](docs/BENCHMARKS.md), build flags, worker counts and timings for both revisions.

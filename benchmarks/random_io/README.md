@@ -23,20 +23,20 @@ Runtime variants use one scheduler worker, one blocking worker and disable io_ur
 
 ## Run
 
-From the repository root, set `ODIN` to the pinned compiler path and run the driver. It uses `scripts/with-nasm.sh` to find NASM, builds an optimized executable, and writes raw TSV and summary files under `.tools/perf/random_io/`.
+From the repository root, set `WEAVE_ODIN` to the pinned compiler path and run the benchmark command. It resolves NASM via `tools/weave-tool`, builds an optimized executable, and writes raw TSV and summary files under `.tools/perf/random_io/`.
 
 ```sh
-export ODIN="$(command -v odin)"
-python3 -I benchmarks/random_io/run.py
+export WEAVE_ODIN="$(command -v odin)"
+odin run tools/weave-tool -- bench-random-io
 ```
 
-The driver accepts `PASSES` for process count (3), `REPS` for timed passes per process (7, minimum 5), `OPS` for reads per pass (65536), `VARIANTS` for a comma-separated subset, and `SKIP_BUILD=1` to reuse the existing executable.
+The command accepts `PASSES` for process count (3), `REPS` for timed passes per process (7, minimum 5), `OPS` for reads per pass (65536), `VARIANTS` for a comma-separated subset, and `SKIP_BUILD=1` to reuse the existing executable.
 
 To isolate one variant, run it directly.
 
 ```sh
 mkdir -p .tools/perf/random_io/{bin,data}
-scripts/with-nasm.sh "${ODIN:-$(command -v odin)}" build benchmarks/random_io -o:speed -out:.tools/perf/random_io/bin/random_io
+odin run tools/weave-tool -- nasm -- "${WEAVE_ODIN:-$(command -v odin)}" build benchmarks/random_io -o:speed -out:.tools/perf/random_io/bin/random_io
 .tools/perf/random_io/bin/random_io -variant:read_files_at32 -ops:65536 -reps:7 -dir:.tools/perf/random_io/data
 ```
 

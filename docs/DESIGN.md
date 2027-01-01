@@ -35,7 +35,7 @@ When a task body returns, Weave joins any remaining children. If the body return
 
 If a child borrows a local array, join it explicitly before leaving the array's scope. By the time automatic cleanup starts, that local is gone.
 
-A host can receive results through a dispatcher. The host owns its event loop and must pump the dispatcher to run callbacks. See the [host loop example](../examples/host_loop/README.md) for shutdown and callback draining.
+A host can receive results through a dispatcher. The host owns its event loop and must pump the dispatcher to run callbacks. See the [host loop example](https://github.com/hectormiguel1/weave/blob/main/examples/host_loop/README.md) for shutdown and callback draining.
 
 ## Diagnosing a stall
 

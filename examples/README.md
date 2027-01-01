@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [API reference](../docs/API.md) · [Platform support](../README.md#platform-support)
 
-Run `odin run examples/hello` from the repository root with the [pinned compiler](../odin-version.txt). Substitute any example directory below. Linux amd64 needs NASM. If you use the copy under `.tools/`, run `scripts/with-nasm.sh odin run examples/hello`.
+Run `odin run examples/hello` from the repository root with the [pinned compiler](../odin-version.txt). Substitute any example directory below. Linux amd64 needs NASM. If you use the copy under `.tools/`, run `odin run tools/weave-tool -- nasm -- odin run examples/hello`.
 
 ## Tasks and cancellation
 

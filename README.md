@@ -2,7 +2,7 @@
 
 Weave is a cooperative task runtime for Odin. Start work with `async` and collect a typed result with `->await()`. When a socket read has to wait, Weave parks the task with its call stack intact. The worker can run another task until the data arrives.
 
-[Quick start](#quick-start) · [API reference](docs/API.md) · [Recipes](docs/RECIPES.md) · [Runtime](docs/DESIGN.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Documentation](https://hectormiguel1.github.io/weave/) · [API reference](docs/API.md) · [Generated API](docs/reference/index.md) · [Recipes](docs/RECIPES.md) · [Runtime](docs/DESIGN.md) · [Examples](examples/) · [Filesystems](docs/FILESYSTEMS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/schedule@2x.png">

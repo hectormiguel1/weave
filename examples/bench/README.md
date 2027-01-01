@@ -7,7 +7,7 @@ Build from the repository root with the pinned Odin compiler.
 ```sh
 export ODIN="${WEAVE_ODIN:-$(command -v odin)}"
 mkdir -p build
-scripts/with-nasm.sh "$ODIN" build examples/bench -o:speed -out:build/bench
+odin run tools/weave-tool -- nasm -- "$ODIN" build examples/bench -o:speed -out:build/bench
 ```
 
 ## Modes

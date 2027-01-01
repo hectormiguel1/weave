@@ -3,7 +3,7 @@
 Run [this example](main.odin) to send jobs to a background runtime and handle their results on the UI thread. The callbacks can arrive in any order.
 
 ```sh
-scripts/with-nasm.sh odin run examples/host_loop
+odin run tools/weave-tool -- nasm -- odin run examples/host_loop
 ```
 
 Run the command from the repository root. Omit the NASM wrapper outside Linux amd64.
