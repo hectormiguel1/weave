@@ -4,7 +4,7 @@ package fiber_abi_darwin_test
 // darwin_amd64. The per-architecture bindings are in abi_helpers_darwin_*.odin.
 // Run on a Mac, one test thread, because the FP probes and fork-based guard
 // checks assume the thread that prepares a fiber is the one that resumes it.
-// For cross-target compilation and linking, use scripts/check-darwin.sh. Its
+// For cross-target compilation and linking, use `odin run tools/weave-tool -- check-darwin`. Its
 // arm64 assembly step uses clang and its amd64 assembly step uses NASM:
 //   odin test tests/abi_darwin -define:ODIN_TEST_THREADS=1 -target:darwin_arm64
 //   odin test tests/abi_darwin -define:ODIN_TEST_THREADS=1 -target:darwin_amd64

@@ -1,7 +1,7 @@
-# Project-private tools (NASM from scripts/with-nasm.sh --install) and check.sh temp files.
+# Project-private tools (NASM from `odin run tools/weave-tool -- nasm --install`) and check temp files.
 /.tools/
 
-# Build outputs. scripts/check.sh writes to a temporary directory and removes it.
+# Build outputs. `tools/weave-tool` writes to a temporary directory and removes it.
 /build/
 /out/
 *.o

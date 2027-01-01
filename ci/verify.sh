@@ -1,41 +1,32 @@
-#!/usr/bin/env bash
-# Weave CI gate for the Debian trixie container (no network). Runs from any
-# cwd. STRESS_RUNS defaults to 2. Native Linux only; no cross-target checks.
-set -euo pipefail
+#!/bin/sh
+# Weave CI gate: native Linux only, no network. Builds tools/weave-tool with the
+# pinned compiler and runs its aliases, check and stress commands.
+# WEAVE_ODIN defaults to /opt/odin/odin when CI is set, otherwise to odin on PATH.
+set -eu
 cd "$(dirname "$0")/.."
-ROOT="$PWD"
 
-if [ -n "${CI:-}" ]; then weave_odin_name="${WEAVE_ODIN:-/opt/odin/odin}"; else weave_odin_name="${WEAVE_ODIN:-odin}"; fi
-WEAVE_ODIN="$(command -v "$weave_odin_name")" || { echo "WEAVE_ODIN not found: $weave_odin_name" >&2; exit 1; }
-WEAVE_ODIN="$(readlink -f -- "$WEAVE_ODIN")" || { echo "cannot resolve WEAVE_ODIN: $weave_odin_name" >&2; exit 1; }
-[ -x "$WEAVE_ODIN" ] || { echo "WEAVE_ODIN not executable: $WEAVE_ODIN" >&2; exit 1; }
-export WEAVE_ODIN ODIN="$WEAVE_ODIN"
+name="${WEAVE_ODIN:-$([ -n "${CI:-}" ] && echo /opt/odin/odin || echo odin)}"
+WEAVE_ODIN="$(command -v "$name")" || { echo "WEAVE_ODIN not found: $name" >&2; exit 1; }
+WEAVE_ODIN="$(readlink -f -- "$WEAVE_ODIN")"
+export WEAVE_ODIN
+
+expected="$(head -n 1 odin-version.txt)"
+actual="$("$WEAVE_ODIN" version | awk '{print $NF}')"
+[ "$actual" = "$expected" ] || { echo "odin $actual != pinned $expected" >&2; exit 1; }
+echo "==> git $(git rev-parse HEAD), odin $actual"
 
 mkdir -p build
-WORK="$(mktemp -d "$ROOT/build/ci-verify.XXXXXX")"
-cleanup() { rm -rf -- "$WORK"; }
-trap cleanup EXIT
+work="$(mktemp -d "$PWD/build/ci-verify.XXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -p "$WORK/tmp" "$WORK/run"
-chmod 0700 "$WORK/run"
-export TMPDIR="$WORK/tmp" TEMP="$WORK/tmp" TMP="$WORK/tmp"
-export XDG_RUNTIME_DIR="$WORK/run"
+mkdir -m 0700 "$work/run"
+export TMPDIR="$work" XDG_RUNTIME_DIR="$work/run"
 
-git_head="$(git rev-parse HEAD)"
-echo "==> git $git_head"
-expected="$(head -n 1 odin-version.txt)"
-actual="$("$WEAVE_ODIN" version 2>/dev/null | awk '{print $NF}')"
-[ "$actual" = "$expected" ] || { echo "odin $actual != pinned $expected" >&2; exit 1; }
-echo "==> odin $actual"
-
-python3 -B scripts/check-aliases.py
-
-echo "==> scripts/check.sh (WEAVE_ODIN=$WEAVE_ODIN)"
-bash scripts/check.sh
-
-echo "==> scripts/stress.sh (STRESS_RUNS=${STRESS_RUNS:-2})"
-STRESS_RUNS="${STRESS_RUNS:-2}" bash scripts/stress.sh
-
+tool="$work/weave-tool"
+"$WEAVE_ODIN" build tools/weave-tool "-out:$tool"
+for command in aliases check stress; do
+	echo "==> weave-tool $command"
+	"$tool" "$command"
+done
 echo "PASS weave ci/verify.sh"
-echo "scope: native Linux only; no cross-target checks"

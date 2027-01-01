@@ -18,7 +18,7 @@ Blob :: distinct struct {using methods: ^Blob_Methods, bytes: []u8, state: ^Blob
 
 Copies alias the same lease. Use retain or slice for a new lifetime.
 
-Defined at [`memory/blob.odin:18`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L18).
+Defined at [`memory/blob.odin:19`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L19).
 
 ### `Buffer_Pool`
 
@@ -37,7 +37,7 @@ All storage and lease records are allocated at construction. Acquire
 grants exclusive write access until the caller publishes the bytes.
 Reused blocks can contain old data. Only share the initialized prefix.
 
-Defined at [`memory/buffers.odin:10`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L10).
+Defined at [`memory/buffers.odin:11`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L11).
 
 ### `Byte_Lease`
 
@@ -48,7 +48,7 @@ Byte_Lease :: distinct struct {bytes: []u8, user: rawptr, release: proc(_: rawpt
 The provider transfers one immutable lease. Release must be thread safe,
 nonblocking and callable outside a Weave task.
 
-Defined at [`memory/blob.odin:9`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L9).
+Defined at [`memory/blob.odin:10`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L10).
 
 ## Procedures
 
@@ -58,7 +58,7 @@ Defined at [`memory/blob.odin:9`](https://github.com/hectormiguel1/weave/blob/ma
 blob_adopt :: proc(lease: Byte_Lease) -> (Blob, Error)
 ```
 
-Defined at [`memory/blob.odin:27`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L27).
+Defined at [`memory/blob.odin:28`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L28).
 
 ### `blob_release`
 
@@ -66,7 +66,7 @@ Defined at [`memory/blob.odin:27`](https://github.com/hectormiguel1/weave/blob/m
 blob_release :: proc(b: Blob)
 ```
 
-Defined at [`memory/blob.odin:50`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L50).
+Defined at [`memory/blob.odin:56`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L56).
 
 ### `blob_retain`
 
@@ -74,7 +74,7 @@ Defined at [`memory/blob.odin:50`](https://github.com/hectormiguel1/weave/blob/m
 blob_retain :: proc(b: Blob) -> Blob
 ```
 
-Defined at [`memory/blob.odin:37`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L37).
+Defined at [`memory/blob.odin:39`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L39).
 
 ### `blob_slice`
 
@@ -84,7 +84,7 @@ blob_slice :: proc(b: Blob, start: int, end: int) -> (Blob, Error)
 
 Half-open [start, end) with an independent reference.
 
-Defined at [`memory/blob.odin:43`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L43).
+Defined at [`memory/blob.odin:45`](https://github.com/hectormiguel1/weave/blob/main/memory/blob.odin#L45).
 
 ### `buffer_acquire`
 
@@ -92,7 +92,7 @@ Defined at [`memory/blob.odin:43`](https://github.com/hectormiguel1/weave/blob/m
 buffer_acquire :: proc(p: ^Buffer_Pool) -> (Blob, Error)
 ```
 
-Defined at [`memory/buffers.odin:45`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L45).
+Defined at [`memory/buffers.odin:62`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L62).
 
 ### `buffer_pool`
 
@@ -100,7 +100,7 @@ Defined at [`memory/buffers.odin:45`](https://github.com/hectormiguel1/weave/blo
 buffer_pool :: proc(capacity: int, block_size: int) -> (^Buffer_Pool, Error)
 ```
 
-Defined at [`memory/buffers.odin:25`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L25).
+Defined at [`memory/buffers.odin:26`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L26).
 
 ### `buffer_pool_destroy`
 
@@ -110,5 +110,5 @@ buffer_pool_destroy :: proc(p: ^Buffer_Pool) -> Error
 
 Stop new acquisitions before destroy. Busy leaves the pool intact.
 
-Defined at [`memory/buffers.odin:66`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L66).
+Defined at [`memory/buffers.odin:89`](https://github.com/hectormiguel1/weave/blob/main/memory/buffers.odin#L89).
 
