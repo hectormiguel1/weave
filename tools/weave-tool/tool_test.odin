@@ -119,6 +119,24 @@ statistics_and_formatting :: proc(t: ^testing.T) {
 cli_arguments :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 
+	// root command dispatch
+	cmd, name, rest, rerr := parse_root_args({"check-windows", "--strict-run"})
+	testing.expect(t, rerr == nil && cmd == .check_windows && name == "check-windows" && len(rest) == 1 && rest[0] == "--strict-run")
+	cmd, name, rest, rerr = parse_root_args({"--command=bench-io", "a", "b"})
+	testing.expect(t, rerr == nil && cmd == .bench_io && name == "bench-io" && len(rest) == 2)
+	cmd, name, rest, rerr = parse_root_args({"help"})
+	testing.expect(t, rerr == nil && cmd == .help && name == "help" && len(rest) == 0)
+	_, _, _, rerr = parse_root_args({"--help"})
+	_, is_help := rerr.(flags.Help_Request)
+	testing.expect(t, is_help)
+	_, _, _, rerr = parse_root_args({"-h"})
+	_, is_help = rerr.(flags.Help_Request)
+	testing.expect(t, is_help)
+	for bad in ([][]string{{}, {"bogus"}, {"check_windows"}, {"--unknown"}}) {
+		_, _, _, rerr = parse_root_args(bad)
+		testing.expectf(t, rerr != nil, "root accepted: %v", bad)
+	}
+
 	// bench-io
 	io_args, err := parse_io_args({"old", "new"})
 	testing.expect(t, err == nil && io_args == {"old", "new", 8})
@@ -127,7 +145,7 @@ cli_arguments :: proc(t: ^testing.T) {
 	io_args, err = parse_io_args({"old", "new", "--pairs=3"})
 	testing.expect(t, err == nil && io_args.pairs == 3)
 	_, err = parse_io_args({"--help"})
-	_, is_help := err.(flags.Help_Request)
+	_, is_help = err.(flags.Help_Request)
 	testing.expect(t, is_help)
 	for bad in ([][]string{{}, {"old"}, {"a", "b", "c"}, {"a", "b", "--pairs"}, {"a", "b", "--pairs", "0"}, {"a", "b", "--pairs=x"}, {"a", "b", "--other"}}) {
 		_, err = parse_io_args(bad)
