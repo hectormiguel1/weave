@@ -2,13 +2,15 @@
 
 This reference covers the socket reactors (`net_common.odin`, `net.odin`, `net_reactor_darwin.odin`, `net_windows.odin`), positional file I/O (`uring.odin`, `files.odin`, `file_port_windows.odin`), worker pools (`pools.odin`), process pipes (`proc_io.odin`), channels (`channel.odin`), streams (`stream.odin`), and host dispatchers (`dispatcher.odin`).
 
+<figure class="weave-diagram">
+  <img class="diagram-dark" src="../diagram/io-and-pools.svg" alt="Bit layouts for 64-bit socket generation handles and atomic Net_Entry.state, plus three swimlanes showing Weave fibers, platform I/O reactors and worker pools, and the host dispatcher loop.">
+  <img class="diagram-light" src="../diagram/io-and-pools.light.svg" alt="Bit layouts for 64-bit socket generation handles and atomic Net_Entry.state, plus three swimlanes showing Weave fibers, platform I/O reactors and worker pools, and the host dispatcher loop.">
+  <figcaption>Top: handle and refcount bit packing. Bottom: dataflow across task fibers, platform I/O reactors and pools, and the host dispatcher.</figcaption>
+</figure>
+
 ## Socket table and generation handles
 
-`TCP_Socket` and `UDP_Socket` store `{runtime: u64, fd: Socket_Fd, generation: u64}`. `NET_DEFAULT_MAX_SOCKETS` is `4096` and `NET_MAX_SOCKETS_LIMIT` is `1 << 20`. Generations pack a monotonically increasing sequence and slot index:
-
-```text
-generation = (sequence << 20) | slot    (NET_SLOT_BITS = 20, sequence starts at 1)
-```
+`TCP_Socket` and `UDP_Socket` store `{runtime: u64, fd: Socket_Fd, generation: u64}`. `NET_DEFAULT_MAX_SOCKETS` is `4096` and `NET_MAX_SOCKETS_LIMIT` is `1 << 20`. Generations pack a monotonically increasing sequence (starting at `1`) and the 20-bit slot index (`NET_SLOT_BITS = 20`) as `(sequence << 20) | slot`.
 
 Copying handles is allowed. Closing one invalidates every copy by matching `generation` against the table entry. `_net_runtime` caches the active `^Net_Runtime` in TLS and invalidates it via atomic `net_registry_epoch` on `net_shutdown`.
 

@@ -14,21 +14,15 @@ This reference covers Weave's cooperative context-switching backends in `fiber_p
 
 On Linux and Darwin, `Fiber_Context` is `distinct rawptr` holding the suspended stack pointer. On Windows, `Fiber_Context` holds the opaque handle returned by `ConvertThreadToFiberEx` or `CreateFiberEx`.
 
+<figure class="weave-diagram">
+  <img class="diagram-dark" src="../diagram/fiber-frames.svg" alt="Suspended fiber stack frame layouts for x86-64 (64 bytes) and AArch64 (176 bytes) above 64 KiB PROT_NONE guard pages.">
+  <img class="diagram-light" src="../diagram/fiber-frames.light.svg" alt="Suspended fiber stack frame layouts for x86-64 (64 bytes) and AArch64 (176 bytes) above 64 KiB PROT_NONE guard pages.">
+  <figcaption>Left: x86-64 SysV 64-byte frame (Linux and Darwin). Right: AArch64 AAPCS64 176-byte frame (Linux and Darwin). Both sit above a 64 KiB PROT_NONE guard page.</figcaption>
+</figure>
+
 ## x86-64 frame layout (Linux and Darwin)
 
-Both `fiber_linux_amd64.asm` and `fiber_darwin_amd64.asm` follow the System V AMD64 ABI. A suspended fiber stores 64 bytes above the saved `rsp`:
-
-```text
-  rsp + 0   u32 MXCSR
-  rsp + 4   u16 x87 control word (2 unused bytes at +6)
-  rsp + 8   r15
-  rsp + 16  r14
-  rsp + 24  r13   (bootstrap: arg)
-  rsp + 32  r12   (bootstrap: entry)
-  rsp + 40  rbx
-  rsp + 48  rbp   (bootstrap: 0)
-  rsp + 56  return address (resume PC, or weave_fiber_trampoline on first run)
-```
+Both `fiber_linux_amd64.asm` and `fiber_darwin_amd64.asm` follow the System V AMD64 ABI. A suspended fiber stores 64 bytes above the saved `rsp`: `MXCSR` (`u32`) at `+0`, x87 control word (`u16`) at `+4` with 2 padding bytes at `+6`, `r15`..`r12`, `rbx`, `rbp` at `+8`..`+48` (bootstrap puts `arg` in `r13`, `entry` in `r12`, and `0` in `rbp`), and the return address (resume PC or `weave_fiber_trampoline`) at `+56`.
 
 `weave_fiber_switch(from /* rdi */, to /* rsi */)` pushes `rbp`, `rbx`, `r12`-`r15`, reserves 8 bytes, saves `MXCSR` with `stmxcsr` and x87 CW with `fnstcw`, stores `rsp` into `*from`, loads `rsp` from `to`, restores `MXCSR` (`ldmxcsr`) and x87 CW (`fldcw`), adds 8, pops `r15`-`r12`, `rbx`, `rbp`, clears the direction flag (`cld`), and executes `ret`.
 
@@ -42,22 +36,7 @@ Linux marks `section .note.GNU-stack noalloc noexec nowrite progbits` so the lin
 
 ## AArch64 frame layout (Linux and Darwin)
 
-Both `fiber_linux_arm64.asm` and `fiber_darwin_arm64.asm` save AAPCS64 callee-saved state in 176 bytes above `sp` (keeping `sp` 16-byte aligned):
-
-```text
-  sp + 0    x19, x20  (bootstrap: entry, arg)
-  sp + 16   x21, x22
-  sp + 32   x23, x24
-  sp + 48   x25, x26
-  sp + 64   x27, x28
-  sp + 80   x29 (fp), x30 (lr: resume PC, or trampoline)
-  sp + 96   d8, d9
-  sp + 112  d10, d11
-  sp + 128  d12, d13
-  sp + 144  d14, d15
-  sp + 160  FPCR (64-bit slot, low 32 bits used)
-  sp + 168  FPSR (64-bit slot, low 32 bits used)
-```
+Both `fiber_linux_arm64.asm` and `fiber_darwin_arm64.asm` save AAPCS64 callee-saved state in 176 bytes above `sp` (keeping `sp` 16-byte aligned): `x19`..`x28` at `+0`..`+64` (bootstrap puts `entry` in `x19` and `arg` in `x20`), `x29` (fp) and `x30` (lr) at `+80`, `d8`..`d15` at `+96`..`+144`, and 64-bit slots for `FPCR` (`+160`) and `FPSR` (`+168`, low 32 bits used).
 
 On Darwin arm64, `x18` is the platform register and the switch never touches it. Mach-O symbols carry explicit leading underscores (`_weave_fiber_switch`, `_weave_fiber_trampoline_address`, `_weave_fiber_capture_fpu`), and the trampoline uses the local symbol `Lweave_fiber_trampoline`. Linux uses `.section .note.GNU-stack,"",%progbits`.
 

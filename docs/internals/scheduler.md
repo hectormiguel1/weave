@@ -19,17 +19,13 @@ When `task_submit` pops a slot from `rt.free_head`, it increments `t.generation`
 
 ## Task states and wait states
 
-`Task_Status` has five values.
+`Task_Status` has five states and pairs with a four-state `Wait_State` handshake under `rt.mutex`.
 
-```text
-  Free --(task_submit)--> Queued --(worker dispatch)--> Running
-   ^                        ^                              |
-   |                        | (wait_complete_locked)       | (wait_park_locked)
-   |                        +---------- Parked <-----------+
-   |                                                       |
-   |                                  (entry returns)      v
-   +-----(task_release_locked / auto_reap)------------- Complete
-```
+<figure class="weave-diagram">
+  <img class="diagram-dark" src="../diagram/task-states.svg" alt="Task_Status transitions across Free, Queued, Running, Parked, and Complete, and Wait_State transitions across None, Registering, Parked, and Woken.">
+  <img class="diagram-light" src="../diagram/task-states.light.svg" alt="Task_Status transitions across Free, Queued, Running, Parked, and Complete, and Wait_State transitions across None, Registering, Parked, and Woken.">
+  <figcaption>Task slots move from Free through Queued, Running, Parked, and Complete; Wait_State avoids lost wakes when a wakeup lands before fiber_switch.</figcaption>
+</figure>
 
 A task also tracks `Wait_State` (`None`, `Registering`, `Parked`, `Woken`) under `rt.mutex`:
 
@@ -64,7 +60,7 @@ Before sleeping on `worker.ready`, an idle worker checks `worker.short_waits > 0
 
 Effective deadlines combine three sources via `earlier_deadline` (where `0` means no deadline):
 
-```text
+```odin
 effective_deadline = min_nonzero(task_deadline_ns, inherited_deadline_ns, scope_deadline_ns)
 ```
 

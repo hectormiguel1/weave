@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 556" role="img" aria-labelledby="title desc">
+  <title id="title">Weave runtime architecture</title>
+  <desc id="desc">Host thread and UI loop communicate with Weave tasks via channels and dispatchers. The runtime core owns bounded task slots, a deadline timer heap, and worker queues backed by platform fiber switching, worker pools with io_uring or IOCP, and socket reactors.</desc>
+  <style>
+    text { font-family: 'DejaVu Sans', sans-serif; }
+    .code { font-family: 'DejaVu Sans Mono', monospace; }
+  </style>
+  <rect width="1080" height="556" rx="16" fill="#101929"/>
+
+  <!-- Header -->
+  <text x="540" y="42" text-anchor="middle" fill="#eef4ff" font-size="23" font-weight="bold">Weave runtime architecture</text>
+  <text x="540" y="66" text-anchor="middle" fill="#b2bfd7" font-size="14">One w.run(app) instance owns the task table, worker threads, pools, and platform I/O</text>
+
+  <!-- Tier 1: Host thread / UI loop -->
+  <rect x="44" y="88" width="992" height="84" rx="12" fill="#182438" stroke="#77dafa" stroke-width="2"/>
+  <text x="68" y="118" fill="#77dafa" font-size="17" font-weight="bold">Host thread / UI loop</text>
+  <text x="1012" y="118" text-anchor="end" fill="#b2bfd7" font-size="13">optional embedding boundary</text>
+
+  <rect x="68" y="130" width="210" height="30" rx="7" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="173" y="150" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">chan_try_send()</text>
+  <path d="M284 145h34m-6 -5l6 5 -6 5" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="326" y="130" width="186" height="30" rx="7" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="419" y="150" text-anchor="middle" fill="#eef4ff" font-size="13" font-weight="bold">Weave tasks</text>
+  <path d="M518 145h34m-6 -5l6 5 -6 5" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="560" y="130" width="216" height="30" rx="7" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="668" y="150" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">then_on() · listen()</text>
+  <path d="M782 145h34m-6 -5l6 5 -6 5" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="824" y="130" width="188" height="30" rx="7" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="918" y="150" text-anchor="middle" class="code" fill="#77dafa" font-size="13">dispatcher_pump()</text>
+
+  <!-- Connector Tier 1 -> Tier 2 -->
+  <path d="M540 172v34m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 2: Runtime core -->
+  <rect x="44" y="210" width="992" height="124" rx="12" fill="#182438" stroke="#62dfbd" stroke-width="2"/>
+  <text x="68" y="240" fill="#62dfbd" font-size="18" font-weight="bold">Runtime</text>
+  <text x="158" y="240" class="code" fill="#b2bfd7" font-size="13">rt.mutex · rt.id · scheduler_runtimes[128]</text>
+  <text x="1012" y="240" text-anchor="end" fill="#b2bfd7" font-size="13">cooperative scheduler core</text>
+
+  <!-- 3 internal structures -->
+  <rect x="68" y="254" width="296" height="64" rx="9" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="216" y="279" text-anchor="middle" class="code" fill="#eef4ff" font-size="14" font-weight="bold">tasks[1..max_tasks-1]</text>
+  <text x="216" y="302" text-anchor="middle" fill="#b2bfd7" font-size="12.5">bounded slots · generation ABA guard</text>
+
+  <rect x="392" y="254" width="296" height="64" rx="9" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="540" y="279" text-anchor="middle" class="code" fill="#eef4ff" font-size="14" font-weight="bold">timer_heap[0..max_tasks-1]</text>
+  <text x="540" y="302" text-anchor="middle" fill="#b2bfd7" font-size="12.5">O(log n) min-heap · deadline inheritance</text>
+
+  <rect x="716" y="254" width="296" height="64" rx="9" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="864" y="279" text-anchor="middle" class="code" fill="#eef4ff" font-size="14" font-weight="bold">workers[0..base+spare-1]</text>
+  <text x="864" y="302" text-anchor="middle" fill="#b2bfd7" font-size="12.5">fresh steal + pinned FIFO · 20 us spin</text>
+
+  <!-- Branch arrows Tier 2 -> Tier 3 -->
+  <path d="M540 334v24M202 358h676M202 358v26m-7 -7l7 7 7 -7M540 358v26m-7 -7l7 7 7 -7M878 358v26m-7 -7l7 7 7 -7" fill="none" stroke="#7285a5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tier 3: 3 backend cards -->
+  <rect x="44" y="388" width="316" height="140" rx="12" fill="#182438" stroke="#ffb66f" stroke-width="2"/>
+  <text x="202" y="418" text-anchor="middle" fill="#ffb66f" font-size="17" font-weight="bold">Fiber switch</text>
+  <text x="202" y="446" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">amd64: NASM (64 B frame)</text>
+  <text x="202" y="470" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">arm64: Clang GAS (176 B)</text>
+  <text x="202" y="494" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">Windows: Win32 Fibers</text>
+  <text x="202" y="516" text-anchor="middle" fill="#b2bfd7" font-size="12">64 KiB guard · 8-stack worker cache</text>
+
+  <rect x="382" y="388" width="316" height="140" rx="12" fill="#182438" stroke="#b7a3ff" stroke-width="2"/>
+  <text x="540" y="418" text-anchor="middle" fill="#b7a3ff" font-size="17" font-weight="bold">Pools and file I/O</text>
+  <text x="540" y="446" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">blocking + cpu worker pools</text>
+  <text x="540" y="470" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">Linux: io_uring (32 SQEs)</text>
+  <text x="540" y="494" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">Windows: IOCP File_Port</text>
+  <text x="540" y="516" text-anchor="middle" fill="#b2bfd7" font-size="12">stack calls &lt;= 512 B · cleanup retry</text>
+
+  <rect x="720" y="388" width="316" height="140" rx="12" fill="#182438" stroke="#77dafa" stroke-width="2"/>
+  <text x="878" y="418" text-anchor="middle" fill="#77dafa" font-size="17" font-weight="bold">Socket reactor</text>
+  <text x="878" y="446" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">Linux: epoll (EPOLLET)</text>
+  <text x="878" y="470" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">macOS: kqueue (EV_ONESHOT)</text>
+  <text x="878" y="494" text-anchor="middle" class="code" fill="#eef4ff" font-size="13">Windows: WSAPoll (2 ms tick)</text>
+  <text x="878" y="516" text-anchor="middle" fill="#b2bfd7" font-size="12">generation handles · pipe borrowing</text>
+
+</svg>

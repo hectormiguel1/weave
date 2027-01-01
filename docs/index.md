@@ -2,33 +2,21 @@
 
 Weave is a cooperative task runtime for Odin. Launch a task with `async`, wait for its typed result with `->await()`, and keep the worker thread running other tasks while sockets, timers, channels, or pool jobs wait.
 
-![Task A parks waiting for a socket read while task B runs on the same worker.](diagram/schedule.svg)
+<figure class="weave-diagram">
+  <img class="diagram-dark" src="diagram/schedule.svg" alt="Task A parks waiting for a socket read while task B runs on the same worker.">
+  <img class="diagram-light" src="diagram/schedule.light.svg" alt="Task A parks waiting for a socket read while task B runs on the same worker.">
+  <figcaption>Task A parks on a socket read while task B runs on the same worker; when B yields, A resumes on its original stack.</figcaption>
+</figure>
 
 ## Architecture
 
 A single `w.run(app)` call starts one runtime with a bounded task table, a pool of worker OS threads, a blocking pool, a CPU pool, and a platform I/O backend.
 
-```text
-+-----------------------------------------------------------------------+
-|  Host thread / UI loop                                                |
-|  chan_try_send() ---> Weave tasks ---> then_on() / listen() ---> pump |
-+-----------------------------------------------------------------------+
-                              |
-              +---------------+---------------+
-              |  Runtime (rt.mutex, rt.id)    |
-              |  tasks[1..max_tasks-1]        |
-              |  timer_heap[0..max_tasks-1]   |
-              |  workers[0..base+spare-1]     |
-              +---------------+---------------+
-                |             |             |
-       +--------+----+  +-----+------+  +---+-----------+
-       | Fiber switch|  | Pools      |  | Socket reactor|
-       | asm / Win32 |  | blocking   |  | epoll (Linux) |
-       |             |  | cpu        |  | kqueue (macOS)|
-       |             |  | io_uring / |  | WSAPoll (Win) |
-       |             |  | IOCP       |  |               |
-       +-------------+  +------------+  +---------------+
-```
+<figure class="weave-diagram">
+  <img class="diagram-dark" src="diagram/architecture.svg" alt="Weave runtime architecture showing host loop, runtime task table, timer heap, worker queues, fiber switching, worker pools, and platform socket reactors.">
+  <img class="diagram-light" src="diagram/architecture.light.svg" alt="Weave runtime architecture showing host loop, runtime task table, timer heap, worker queues, fiber switching, worker pools, and platform socket reactors.">
+  <figcaption>Host threads exchange work through channels and dispatchers; the runtime owns task slots, timers, workers, fibers, pools, and socket reactors.</figcaption>
+</figure>
 
 Every task occupies one slot from submission until its owner consumes the result or the runtime auto-reaps a detached child. Generation counters prevent stale handles from matching reused slots. Once a worker runs a task for the first time, that task stays pinned to the worker so its stack and thread-local context remain valid across suspensions.
 
