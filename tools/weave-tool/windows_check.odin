@@ -15,6 +15,7 @@ package main
 //	WEAVE_WINDOWS_WINEPREFIX      default .tools/windows/wineprefix
 //	WEAVE_WINDOWS_T_CHECK (120), _T_BUILD (180), _T_TEST (300), _T_EXAMPLE (180)
 
+import "core:flags"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -23,39 +24,32 @@ import "core:strings"
 WINDOWS_TARGET :: "-target:windows_amd64"
 WINDOWS_TEST_PACKAGES :: []string{".", "containerfs", "archivefs", "tests/consumer", "tests/host_loop"}
 
-WINDOWS_USAGE :: `Usage: check-windows [--strict-run | --build-only | --check-only]
+Windows_Args :: struct {
+	strict_run: bool `usage:"Fail instead of skipping when Wine is missing."`,
+	build_only: bool `usage:"Build and link, run nothing."`,
+	check_only: bool `usage:"Type checks only; needs no MinGW."`,
+}
 
-  --strict-run   fail instead of skipping when Wine is missing
-  --build-only   build and link, run nothing
-  --check-only   type checks only; needs no MinGW
-
-On Windows the command takes no options and runs every test and example.
-`
+parse_windows_args :: proc(args: []string) -> (opts: Windows_Args, err: flags.Error) {
+	err = flags.parse(&opts, args, .Unix)
+	if err == nil && opts.check_only && opts.build_only {
+		err = flags.Validation_Error{"--check-only and --build-only cannot be combined."}
+	}
+	return
+}
 
 check_windows :: proc(args: []string) -> int {
-	strict, build_only, check_only: bool
-	for arg in args {
-		switch arg {
-		case "--strict-run": strict = true
-		case "--build-only": build_only = true
-		case "--check-only": check_only = true
-		case "-h", "--help":
-			fmt.print(WINDOWS_USAGE)
-			return 0
-		case:
-			die("unknown option: %s", arg)
-		}
-	}
-	if check_only && build_only {
-		die("--check-only and --build-only cannot be combined")
+	opts, err := parse_windows_args(args)
+	if err != nil {
+		handle_flag_error(Windows_Args, err)
 	}
 	if ODIN_OS == .Windows {
-		if len(args) > 0 {
+		if opts.strict_run || opts.build_only || opts.check_only {
 			die("check-windows takes no options on Windows")
 		}
 		return check_windows_native()
 	}
-	return check_windows_cross(strict, build_only, check_only)
+	return check_windows_cross(opts.strict_run, opts.build_only, opts.check_only)
 }
 
 // ---- native -----------------------------------------------------------------
@@ -149,7 +143,8 @@ check_windows_cross :: proc(strict, build_only, check_only: bool) -> int {
 	Program :: struct { label, action, pkg, mode: string }
 	programs: [dynamic]Program
 	for pkg in WINDOWS_TEST_PACKAGES {
-		name := "root" if pkg == "." else strings.join(strings.split(pkg, "/"), "_")
+		replaced, _ := strings.replace_all(pkg, "/", "_")
+		name := "root" if pkg == "." else replaced
 		append(&programs, Program{fmt.tprintf("test-%s-debug", name), "test", pkg, "-debug"})
 		append(&programs, Program{fmt.tprintf("test-%s-speed", name), "test", pkg, "-o:speed"})
 	}

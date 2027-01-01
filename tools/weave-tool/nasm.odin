@@ -2,6 +2,7 @@ package main
 
 // WEAVE_NASM_MIRROR: one mirror, base URL ending in /extra/os/x86_64.
 
+import "core:flags"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -13,25 +14,45 @@ _ :: posix // unused on Windows
 KEYRING    :: "/usr/share/pacman/keyrings/archlinux.gpg"
 MIRRORLIST :: "/etc/pacman.d/mirrorlist"
 
-nasm :: proc(args: []string) -> int {
-	args := args
-	if len(args) > 0 {
-		switch args[0] {
-		case "--install":
-			install_nasm()
-			return 0
-		case "--which":
-			fmt.println(require_nasm())
-			return 0
-		case "--":
-			args = args[1:]
-		}
+Nasm_Args :: struct {
+	install:  bool            `usage:"Unpack a verified NASM into .tools/."`,
+	which:    bool            `usage:"Print the NASM path that would be used."`,
+	overflow: [dynamic]string `usage:"Command and arguments to run with NASM on PATH (prefix with -- when args contain flags)."`,
+}
+
+parse_nasm_args :: proc(args: []string) -> (opts: Nasm_Args, err: flags.Error) {
+	// Bare `<command> [args...]` forwards child flags verbatim without requiring `--`.
+	if len(args) > 0 && !strings.has_prefix(args[0], "-") {
+		append(&opts.overflow, ..args)
+		return
 	}
-	if len(args) == 0 {
-		die("usage: nasm --install | --which | [--] <command> [args...]")
+	// shortcut: core:flags rejects empty string args (`""`) after `--`; bare commands above still allow them.
+	err = flags.parse(&opts, args, .Unix)
+	if err != nil {
+		return
+	}
+	modes := int(opts.install) + int(opts.which) + int(len(opts.overflow) > 0)
+	if modes != 1 {
+		err = flags.Validation_Error{"Specify exactly one of --install, --which, or [--] <command> [args...]."}
+	}
+	return
+}
+
+nasm :: proc(args: []string) -> int {
+	opts, err := parse_nasm_args(args)
+	if err != nil {
+		handle_flag_error(Nasm_Args, err)
+	}
+	switch {
+	case opts.install:
+		install_nasm()
+		return 0
+	case opts.which:
+		fmt.println(require_nasm())
+		return 0
 	}
 	use_nasm()
-	return exec(args)
+	return exec(opts.overflow[:])
 }
 
 // Replaces this process where the system allows it.

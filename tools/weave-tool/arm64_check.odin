@@ -27,13 +27,16 @@ ARM64_INSTRUCTIONS :: [][]string{
 	{"add", "sp, sp, #0xb0"}, {"blr", "x19"}, {"brk"}, {"adr", "x0"}, {"ret"},
 }
 
+Arm64_Args :: struct {
+	install_emulator: bool `usage:"Install verified qemu-aarch64 and aarch64 sysroot into .tools/arm64."`,
+}
+
 check_arm64 :: proc(args: []string) -> int {
-	if len(args) == 1 && args[0] == "--install-emulator" {
+	opts: Arm64_Args
+	parse_flags(&opts, args)
+	if opts.install_emulator {
 		install_arm64_emulator()
 		return 0
-	}
-	if len(args) > 0 {
-		die("usage: check-arm64 [--install-emulator]")
 	}
 	t_check, t_build := env_int("T_CHECK", 120), env_int("T_BUILD", 120)
 	t_test_build, t_test_run := env_int("T_TEST_BUILD", 300), env_int("T_TEST_RUN", 300)

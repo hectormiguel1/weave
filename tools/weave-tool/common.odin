@@ -234,20 +234,28 @@ sha256_file :: proc(path: string) -> string {
 
 // Every file and symlink below root as a sorted '/' path, without the top-level .git and .tools.
 tree_files :: proc(root: string) -> []string {
-	walk :: proc(root, prefix: string, files: ^[dynamic]string) {
-		for entry in list_dir(join(root, prefix)) {
-			if prefix == "" && (entry.name == ".git" || entry.name == ".tools") {
-				continue
+	if !os.is_directory(root) {
+		return nil
+	}
+	base := absolute(root)
+	w := os.walker_create(base)
+	defer os.walker_destroy(&w)
+	files: [dynamic]string
+	for info in os.walker_walk(&w) {
+		if path, err := os.walker_error(&w); err != nil {
+			die("cannot walk %s: %v", path, err)
+		}
+		rel, _ := os.get_relative_path(base, info.fullpath, context.allocator)
+		rel, _ = os.replace_path_separators(rel, '/', context.allocator)
+		#partial switch info.type {
+		case .Directory:
+			if rel == ".git" || rel == ".tools" {
+				os.walker_skip_dir(&w)
 			}
-			path := entry.name if prefix == "" else strings.concatenate({prefix, "/", entry.name})
-			#partial switch entry.type {
-			case .Directory:         walk(root, path, files)
-			case .Regular, .Symlink: append(files, path)
-			}
+		case .Regular, .Symlink:
+			append(&files, rel)
 		}
 	}
-	files: [dynamic]string
-	walk(root, "", &files)
 	slice.sort(files[:])
 	return files[:]
 }

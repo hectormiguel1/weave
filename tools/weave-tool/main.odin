@@ -5,6 +5,7 @@
 // Exit status: 0 pass, 1 failed step, 2 setup or usage error.
 package main
 
+import "core:flags"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
@@ -77,8 +78,22 @@ main :: proc() {
 	quit(code)
 }
 
-no_args :: proc(args: []string) {
-	if len(args) > 0 {
-		die("%s takes no arguments", command_name)
+No_Args :: struct {}
+
+handle_flag_error :: proc($T: typeid, err: flags.Error) -> ! {
+	program := fmt.tprintf("weave-tool %s", command_name)
+	flags.print_errors(T, err, program, .Unix)
+	_, is_help := err.(flags.Help_Request)
+	quit(0 if is_help else 2)
+}
+
+parse_flags :: proc(opts: ^$T, args: []string) {
+	if err := flags.parse(opts, args, .Unix); err != nil {
+		handle_flag_error(T, err)
 	}
+}
+
+no_args :: proc(args: []string) {
+	opts: No_Args
+	parse_flags(&opts, args)
 }

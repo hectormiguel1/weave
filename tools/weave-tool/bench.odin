@@ -1,5 +1,6 @@
 package main
 
+import "core:flags"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -149,16 +150,26 @@ VFS_METRICS :: []string{
 	"asset_direct_ns", "asset_vfs_job_ns", "asset_weave_blocking_ns", "dup_direct_ns", "dup_vfs_cold_ns", "dup_weave_ns",
 }
 
+Vfs_Args :: struct {
+	samples: int `args:"pos=0" usage:"Timed samples per revision (default 7)."`,
+}
+
+parse_vfs_args :: proc(args: []string) -> (opts: Vfs_Args, err: flags.Error) {
+	opts.samples = 7
+	err = flags.parse(&opts, args, .Unix)
+	if err == nil && opts.samples < 1 {
+		err = flags.Validation_Error{"samples must be at least 1."}
+	}
+	return
+}
+
 // WEAVE_BEFORE_ARCHIVE: earlier source to compare with. FF13_STUDIO: SDK checkout.
 bench_vfs :: proc(args: []string) -> int {
-	samples := 7
-	if len(args) > 0 {
-		ok: bool
-		samples, ok = strconv.parse_int(args[0], 10)
-		if !ok || samples < 1 || len(args) > 1 {
-			die("usage: bench-vfs [samples]")
-		}
+	parsed, err := parse_vfs_args(args)
+	if err != nil {
+		handle_flag_error(Vfs_Args, err)
 	}
+	samples := parsed.samples
 	perf := repo(".tools/perf")
 	archive := env("WEAVE_BEFORE_ARCHIVE", join(perf, "before/project.tar.gz"))
 	odin := bench_compiler()
@@ -235,41 +246,25 @@ bench_vfs :: proc(args: []string) -> int {
 IO_OPERATIONS :: []string{"whole", "async_whole", "read_at", "literal", "pipe_roundtrip"}
 
 Io_Args :: struct {
-	before, after: string,
-	pairs:         int,
+	before: string `args:"pos=0,required" usage:"Baseline benchmarks/io executable."`,
+	after:  string `args:"pos=1,required" usage:"Candidate benchmarks/io executable."`,
+	pairs:  int    `usage:"Alternating pairs to run (default 8)."`,
 }
 
-parse_io_args :: proc(args: []string) -> (parsed: Io_Args, ok: bool) {
+parse_io_args :: proc(args: []string) -> (parsed: Io_Args, err: flags.Error) {
 	parsed.pairs = 8
-	paths: [dynamic]string
-	for i := 0; i < len(args); i += 1 {
-		arg := args[i]
-		if arg != "--pairs" && !strings.has_prefix(arg, "--pairs=") {
-			if strings.has_prefix(arg, "-") {
-				return
-			}
-			append(&paths, arg)
-			continue
-		}
-		text := strings.trim_prefix(arg, "--pairs=")
-		if arg == "--pairs" {
-			i += 1
-			text = args[i] if i < len(args) else ""
-		}
-		parsed.pairs = strconv.parse_int(text, 10) or_return
+	err = flags.parse(&parsed, args, .Unix)
+	if err == nil && parsed.pairs < 1 {
+		err = flags.Validation_Error{"--pairs must be at least 1."}
 	}
-	if len(paths) != 2 || parsed.pairs < 1 {
-		return
-	}
-	parsed.before, parsed.after = paths[0], paths[1]
-	return parsed, true
+	return
 }
 
 // Alternates two builds of benchmarks/io. CSV goes to stdout, medians to stderr.
 bench_io :: proc(args: []string) -> int {
-	parsed, ok := parse_io_args(args)
-	if !ok {
-		die("usage: bench-io <before> <after> [--pairs N]")
+	parsed, err := parse_io_args(args)
+	if err != nil {
+		handle_flag_error(Io_Args, err)
 	}
 	names := [2]string{"before", "after"}
 	programs := [2]string{absolute(parsed.before), absolute(parsed.after)}

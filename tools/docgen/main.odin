@@ -1,6 +1,7 @@
 package main
 
 import docfmt "core:odin/doc-format"
+import "core:flags"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -30,10 +31,10 @@ PUBLIC_PACKAGES := []Package_Spec{
 }
 
 Options :: struct {
-	out_dir:  string,
-	repo_url: string,
-	odin_bin: string,
-	check:    bool,
+	out:      string `usage:"Output directory for generated reference pages."`,
+	repo_url: string `usage:"Base repository URL for source links."`,
+	odin:     string `usage:"Path to the Odin compiler executable."`,
+	check:    bool   `usage:"Verify generated files match --out without writing."`,
 }
 
 Doc_Error :: enum {
@@ -64,51 +65,25 @@ Package_Stats :: struct {
 }
 
 main :: proc() {
-	opts, ok := parse_args(os.args[1:])
-	if !ok {
-		print_usage()
-		os.exit(2)
+	opts, err := parse_args(os.args[1:])
+	if err != nil {
+		flags.print_errors(Options, err, "docgen", .Unix)
+		_, is_help := err.(flags.Help_Request)
+		os.exit(0 if is_help else 2)
 	}
 	if !run_docgen(opts) {
 		os.exit(1)
 	}
 }
 
-print_usage :: proc() {
-	fmt.eprintln("usage: docgen [--out <dir>] [--check] [--odin <path>] [--repo-url <url>]")
-}
-
-parse_args :: proc(args: []string) -> (opts: Options, ok: bool) {
-	opts.out_dir = DEFAULT_OUT_DIR
+parse_args :: proc(args: []string) -> (opts: Options, err: flags.Error) {
+	opts.out = DEFAULT_OUT_DIR
 	opts.repo_url = DEFAULT_REPO_URL
-
-	i := 0
-	for i < len(args) {
-		arg := args[i]
-		switch arg {
-		case "--check":
-			opts.check = true
-			i += 1
-		case "--out":
-			if i + 1 >= len(args) { return {}, false }
-			opts.out_dir = args[i + 1]
-			i += 2
-		case "--odin":
-			if i + 1 >= len(args) { return {}, false }
-			opts.odin_bin = args[i + 1]
-			i += 2
-		case "--repo-url":
-			if i + 1 >= len(args) { return {}, false }
-			opts.repo_url = strings.trim_right(args[i + 1], "/")
-			i += 2
-		case "-h", "--help":
-			return {}, false
-		case:
-			fmt.eprintfln("docgen: unknown argument %q", arg)
-			return {}, false
-		}
+	err = flags.parse(&opts, args, .Unix)
+	if err == nil {
+		opts.repo_url = strings.trim_right(opts.repo_url, "/")
 	}
-	return opts, true
+	return
 }
 
 resolve_odin_bin :: proc(override: string) -> string {
@@ -122,24 +97,18 @@ resolve_odin_bin :: proc(override: string) -> string {
 }
 
 validate_header :: proc(data: []byte) -> (h: ^docfmt.Header, err: Doc_Error) {
-	if len(data) < size_of(docfmt.Header_Base) {
-		return nil, .Header_Too_Small
+	hdr, rerr := docfmt.read_from_bytes(data)
+	switch rerr {
+	case .None:
+	case .Header_Too_Small: return nil, .Header_Too_Small
+	case .Invalid_Magic:    return nil, .Invalid_Magic
+	case .Data_Too_Small:   return nil, .Data_Too_Small
+	case .Invalid_Version:  return nil, .Invalid_Version
 	}
-	base := (^docfmt.Header_Base)(raw_data(data))
-	if string(base.magic[:]) != docfmt.Magic_String {
-		return nil, .Invalid_Magic
-	}
-	if base.version != docfmt.Version_Type_Default {
-		return nil, .Invalid_Version
-	}
-	if int(base.total_size) > len(data) {
-		return nil, .Data_Too_Small
-	}
-	if int(base.header_size) < size_of(docfmt.Header) || base.header_size > base.total_size {
+	if int(hdr.header_size) < size_of(docfmt.Header) || hdr.header_size > hdr.total_size {
 		return nil, .Invalid_Header_Size
 	}
-	hdr := (^docfmt.Header)(base)
-	total := u64(base.total_size)
+	total := u64(hdr.total_size)
 	if !array_in_bounds(hdr.files, size_of(docfmt.File), total) ||
 		!array_in_bounds(hdr.pkgs, size_of(docfmt.Pkg), total) ||
 		!array_in_bounds(hdr.entities, size_of(docfmt.Entity), total) ||
@@ -155,7 +124,7 @@ array_in_bounds :: proc(arr: docfmt.Array($T), elem_size: int, total_size: u64) 
 }
 
 run_docgen :: proc(opts: Options) -> bool {
-	odin_bin := resolve_odin_bin(opts.odin_bin)
+	odin_bin := resolve_odin_bin(opts.odin)
 	repo_root, root_err := os.get_working_directory(context.temp_allocator)
 	if root_err != nil {
 		fmt.eprintfln("docgen: failed to get working directory: %v", root_err)
@@ -170,7 +139,7 @@ run_docgen :: proc(opts: Options) -> bool {
 	}
 	defer _ = os.remove_all(tmp_dir)
 
-	target_dir := opts.out_dir
+	target_dir := opts.out
 	if opts.check {
 		joined, jerr := os.join_path({tmp_dir, "out"}, context.temp_allocator)
 		if jerr != nil {
@@ -252,7 +221,7 @@ run_docgen :: proc(opts: Options) -> bool {
 	}
 
 	if opts.check {
-		return check_dirs_equal(opts.out_dir, target_dir)
+		return check_dirs_equal(opts.out, target_dir)
 	}
 	return true
 }
@@ -296,14 +265,7 @@ check_dirs_equal :: proc(existing_dir, generated_dir: string) -> bool {
 		if derr == nil {
 			for entry in entries {
 				if entry.type == .Directory { continue }
-				found := false
-				for name in expected_names {
-					if entry.name == name {
-						found = true
-						break
-					}
-				}
-				if !found {
+				if !slice.contains(expected_names[:], entry.name) {
 					fmt.eprintfln("docgen --check: unexpected file %s/%s", existing_dir, entry.name)
 					ok = false
 				}
@@ -314,7 +276,7 @@ check_dirs_equal :: proc(existing_dir, generated_dir: string) -> bool {
 }
 
 normalize_path :: proc(p: string) -> string {
-	s, _ := strings.replace_all(p, "\\", "/", context.temp_allocator)
+	s, _ := os.replace_path_separators(p, '/', context.temp_allocator)
 	return strings.trim_right(s, "/")
 }
 
@@ -410,21 +372,10 @@ is_test_entity :: proc(hdr: ^docfmt.Header, ent: ^docfmt.Entity) -> bool {
 }
 
 sort_entities :: proc(base: ^docfmt.Header_Base, ents: []^docfmt.Entity) {
-	if len(ents) <= 1 { return }
-	for i := 1; i < len(ents); i += 1 {
-		key := ents[i]
-		key_name := docfmt.from_string(base, key.name)
-		j := i - 1
-		for j >= 0 && docfmt.from_string(base, ents[j].name) > key_name {
-			ents[j + 1] = ents[j]
-			j -= 1
-		}
-		ents[j + 1] = key
-	}
-}
-
-sort_entity_names :: proc(names: []string) {
-	slice.sort(names)
+	slice.sort_by_with_data(ents, proc(a, b: ^docfmt.Entity, data: rawptr) -> bool {
+		b_hdr := (^docfmt.Header_Base)(data)
+		return docfmt.from_string(b_hdr, a.name) < docfmt.from_string(b_hdr, b.name)
+	}, base)
 }
 
 render_index :: proc(stats: []Package_Stats, repo_url: string) -> string {

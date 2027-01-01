@@ -1,5 +1,6 @@
 package main
 
+import "core:flags"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -79,6 +80,14 @@ tree_hash_and_copy :: proc(t: ^testing.T) {
 	copy_tree(src, dst)
 	testing.expect_value(t, tree_hash(dst), before)
 	testing.expect(t, !os.exists(join(dst, ".git")) && !os.exists(join(dst, ".tools")))
+	when ODIN_OS != .Windows {
+		testing.expect_value(t, os.symlink("b", join(src, "b_link")), nil)
+		testing.expect_value(t, tree_hash(src), before)
+		dst2 := join(dir, "dst2")
+		copy_tree(src, dst2)
+		target, link_err := os.read_link(join(dst2, "b_link"), context.allocator)
+		testing.expect(t, link_err == nil && target == "b")
+	}
 	write_text(join(dst, "a.txt"), "changed")
 	testing.expect(t, tree_hash(dst) != before)
 	testing.expect_value(t, sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -107,17 +116,81 @@ statistics_and_formatting :: proc(t: ^testing.T) {
 }
 
 @(test)
-io_arguments :: proc(t: ^testing.T) {
+cli_arguments :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	args, ok := parse_io_args({"old", "new"})
-	testing.expect(t, ok && args == {"old", "new", 8})
-	args, ok = parse_io_args({"--pairs", "12", "old", "new"})
-	testing.expect(t, ok && args == {"old", "new", 12})
-	args, ok = parse_io_args({"old", "new", "--pairs=3"})
-	testing.expect(t, ok && args.pairs == 3)
+
+	// bench-io
+	io_args, err := parse_io_args({"old", "new"})
+	testing.expect(t, err == nil && io_args == {"old", "new", 8})
+	io_args, err = parse_io_args({"--pairs", "12", "old", "new"})
+	testing.expect(t, err == nil && io_args == {"old", "new", 12})
+	io_args, err = parse_io_args({"old", "new", "--pairs=3"})
+	testing.expect(t, err == nil && io_args.pairs == 3)
+	_, err = parse_io_args({"--help"})
+	_, is_help := err.(flags.Help_Request)
+	testing.expect(t, is_help)
 	for bad in ([][]string{{}, {"old"}, {"a", "b", "c"}, {"a", "b", "--pairs"}, {"a", "b", "--pairs", "0"}, {"a", "b", "--pairs=x"}, {"a", "b", "--other"}}) {
-		_, ok = parse_io_args(bad)
-		testing.expectf(t, !ok, "accepted: %v", bad)
+		_, err = parse_io_args(bad)
+		testing.expectf(t, err != nil, "bench-io accepted: %v", bad)
+	}
+
+	// bench-vfs
+	vfs_args, vfs_err := parse_vfs_args({})
+	testing.expect(t, vfs_err == nil && vfs_args.samples == 7)
+	vfs_args, vfs_err = parse_vfs_args({"5"})
+	testing.expect(t, vfs_err == nil && vfs_args.samples == 5)
+	_, vfs_err = parse_vfs_args({"-h"})
+	_, is_help = vfs_err.(flags.Help_Request)
+	testing.expect(t, is_help)
+	for bad in ([][]string{{"0"}, {"-1"}, {"x"}, {"1", "2"}, {"--bad"}}) {
+		_, vfs_err = parse_vfs_args(bad)
+		testing.expectf(t, vfs_err != nil, "bench-vfs accepted: %v", bad)
+	}
+
+	// check-windows
+	win_args, win_err := parse_windows_args({})
+	testing.expect(t, win_err == nil && win_args == {})
+	win_args, win_err = parse_windows_args({"--strict-run", "--build-only"})
+	testing.expect(t, win_err == nil && win_args.strict_run && win_args.build_only && !win_args.check_only)
+	_, win_err = parse_windows_args({"--help"})
+	_, is_help = win_err.(flags.Help_Request)
+	testing.expect(t, is_help)
+	for bad in ([][]string{{"--build-only", "--check-only"}, {"--unknown"}, {"extra"}}) {
+		_, win_err = parse_windows_args(bad)
+		testing.expectf(t, win_err != nil, "check-windows accepted: %v", bad)
+	}
+
+	// check-arm64 & No_Args
+	arm: Arm64_Args
+	testing.expect(t, flags.parse(&arm, {"--install-emulator"}, .Unix) == nil && arm.install_emulator)
+	_, is_help = flags.parse(&arm, {"--help"}, .Unix).(flags.Help_Request)
+	testing.expect(t, is_help)
+	testing.expect(t, flags.parse(&arm, {"--bad"}, .Unix) != nil)
+	no: No_Args
+	testing.expect(t, flags.parse(&no, {}, .Unix) == nil)
+	_, is_help = flags.parse(&no, {"--help"}, .Unix).(flags.Help_Request)
+	testing.expect(t, is_help)
+	testing.expect(t, flags.parse(&no, {"extra"}, .Unix) != nil)
+
+	// nasm
+	n, nerr := parse_nasm_args({"--install"})
+	testing.expect(t, nerr == nil && n.install && !n.which && len(n.overflow) == 0)
+	n, nerr = parse_nasm_args({"--which"})
+	testing.expect(t, nerr == nil && !n.install && n.which && len(n.overflow) == 0)
+	n, nerr = parse_nasm_args({"--", "odin", "build", "-o:speed"})
+	testing.expect(t, nerr == nil && strings.join(n.overflow[:], " ") == "odin build -o:speed")
+	n, nerr = parse_nasm_args({"--", "odin", "--help"})
+	testing.expect(t, nerr == nil && strings.join(n.overflow[:], " ") == "odin --help")
+	n, nerr = parse_nasm_args({"odin", "build", "-o:speed"})
+	testing.expect(t, nerr == nil && strings.join(n.overflow[:], " ") == "odin build -o:speed")
+	n, nerr = parse_nasm_args({"odin", "--help"})
+	testing.expect(t, nerr == nil && strings.join(n.overflow[:], " ") == "odin --help")
+	_, nerr = parse_nasm_args({"--help"})
+	_, is_help = nerr.(flags.Help_Request)
+	testing.expect(t, is_help)
+	for bad in ([][]string{{}, {"--"}, {"--install", "--which"}, {"--install", "--", "echo", "hi"}, {"--unknown"}}) {
+		_, nerr = parse_nasm_args(bad)
+		testing.expectf(t, nerr != nil, "nasm accepted: %v", bad)
 	}
 }
 

@@ -1,8 +1,39 @@
 package main
 
 import docfmt "core:odin/doc-format"
+import "core:flags"
 import "core:mem"
 import "core:testing"
+
+@(test)
+test_parse_args :: proc(t: ^testing.T) {
+	opts, err := parse_args({})
+	testing.expect(t, err == nil)
+	testing.expect_value(t, opts.out, DEFAULT_OUT_DIR)
+	testing.expect_value(t, opts.repo_url, DEFAULT_REPO_URL)
+	testing.expect_value(t, opts.odin, "")
+	testing.expect_value(t, opts.check, false)
+
+	opts, err = parse_args({"--out", "custom/out", "--check", "--odin=/bin/odin", "--repo-url", "https://example.com/repo/"})
+	testing.expect(t, err == nil)
+	testing.expect_value(t, opts.out, "custom/out")
+	testing.expect_value(t, opts.check, true)
+	testing.expect_value(t, opts.odin, "/bin/odin")
+	testing.expect_value(t, opts.repo_url, "https://example.com/repo")
+
+	_, err = parse_args({"--help"})
+	_, is_help := err.(flags.Help_Request)
+	testing.expect(t, is_help)
+
+	_, err = parse_args({"-h"})
+	_, is_help = err.(flags.Help_Request)
+	testing.expect(t, is_help)
+
+	for bad in ([][]string{{"--unknown"}, {"--out"}, {"--out="}, {"extra"}}) {
+		_, err = parse_args(bad)
+		testing.expectf(t, err != nil, "docgen accepted: %v", bad)
+	}
+}
 
 @(test)
 test_validate_header_rejects_bad_inputs :: proc(t: ^testing.T) {
