@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:mem"
 import "core:sync"
 import "core:testing"
@@ -34,8 +35,11 @@ startup_oom_allocator :: proc(probe: ^Startup_OOM_Allocator) -> mem.Allocator {
 
 startup_oom_probe_run :: proc(probe: ^Startup_OOM_Allocator, options: Options) -> Error {
 	old_allocator := context.allocator
+	old_logger := context.logger
 	context.allocator = startup_oom_allocator(probe)
+	context.logger = log.nil_logger()
 	err := run_with_entry(proc(_: rawptr) -> Error { return .None }, nil, options)
+	context.logger = old_logger
 	context.allocator = old_allocator
 	return err
 }
@@ -77,8 +81,11 @@ startup_oom_pool_init_allocations :: proc(t: ^testing.T) {
 	pool: Pool
 	probe := Startup_OOM_Allocator{backing = context.allocator, fail_size = size_of(Pool_Job) * 7}
 	old_allocator := context.allocator
+	old_logger := context.logger
 	context.allocator = startup_oom_allocator(&probe)
+	context.logger = log.nil_logger()
 	jobs_err := pool_init(&pool, 1, 7)
+	context.logger = old_logger
 	context.allocator = old_allocator
 	jobs_failed := probe.failed
 	if jobs_err == .None {
@@ -89,8 +96,11 @@ startup_oom_pool_init_allocations :: proc(t: ^testing.T) {
 
 	probe = Startup_OOM_Allocator{backing = context.allocator, fail_size = size_of(^thread.Thread) * 1}
 	old_allocator = context.allocator
+	old_logger = context.logger
 	context.allocator = startup_oom_allocator(&probe)
+	context.logger = log.nil_logger()
 	handle_err := pool_init(&pool, 1, 7)
+	context.logger = old_logger
 	context.allocator = old_allocator
 	if handle_err == .None {
 		pool_shutdown(&pool)
@@ -135,8 +145,11 @@ startup_oom_select_app :: proc() -> Error {
 	for i in 0..<len(cases) { cases[i] = Select_Case(int){chan = &channels[i], op = .Recv} }
 	probe := Startup_OOM_Allocator{backing = context.allocator, fail_size = size_of(Chan_Waiter(int)) * 9}
 	old := context.allocator
+	old_logger := context.logger
 	context.allocator = startup_oom_allocator(&probe)
+	context.logger = log.nil_logger()
 	index, _, err := chan_select(cases[:], false, deadline_after(250 * time.Millisecond))
+	context.logger = old_logger
 	context.allocator = old
 	if !probe.failed { return .Invalid }
 	if index != -1 || err != .Out_Of_Memory { return .Invalid }

@@ -2,7 +2,9 @@
 
 package weave
 
+import "base:runtime"
 import "core:c"
+import "core:log"
 import "core:sync"
 import "core:thread"
 import posix "core:sys/posix"
@@ -26,6 +28,7 @@ Net_Runtime :: struct {
 	free_slots: []u32, // stack of unused slots
 	free_count: int,
 	sequence:   u64, // last issued sequence number
+	logger:     runtime.Logger,
 }
 
 // Each direction is an independent knote: EVFILT_READ and EVFILT_WRITE, both EV_ONESHOT, with
@@ -44,12 +47,20 @@ Net_Entry :: struct {
 
 @(private) _net_open_reactor :: proc(r: ^Net_Runtime) -> Error {
 	kqfd, kerr := kq.kqueue()
-	if kerr != .NONE { return .IO }
+	if kerr != .NONE {
+		log.errorf("weave/net: kqueue failed: %v", kerr)
+		return .IO
+	}
 	// kqueue has no close-on-exec flag at creation, so set it now.
-	if posix.fcntl(kqfd, .SETFD, posix.FD_CLOEXEC) < 0 { _ = posix.close(kqfd); return .IO }
+	if posix.fcntl(kqfd, .SETFD, posix.FD_CLOEXEC) < 0 {
+		log.errorf("weave/net: kqueue FD_CLOEXEC failed: %v", posix.errno())
+		_ = posix.close(kqfd)
+		return .IO
+	}
 	r.kqfd = kqfd
 	wake := [1]kq.KEvent{{ident = NET_KQUEUE_WAKE_IDENT, filter = .User, flags = {.Add, .Clear}}}
 	if _, werr := kq.kevent(kqfd, wake[:], nil, nil); werr != .NONE {
+		log.errorf("weave/net: kqueue wake EV_ADD failed: %v", werr)
 		_ = posix.close(kqfd)
 		return .IO
 	}
@@ -61,7 +72,14 @@ Net_Entry :: struct {
 }
 
 @(private) _net_close_entries :: proc(r: ^Net_Runtime) {
-	for &e in r.entries { if e.used { _ = posix.close(e.fd) } }
+	closed := 0
+	for &e in r.entries {
+		if e.used {
+			_ = posix.close(e.fd)
+			closed += 1
+		}
+	}
+	if closed > 0 { log.debugf("weave/net: closed %d leaked socket(s) on shutdown", closed) }
 }
 
 // Triggers the reactor's EVFILT_USER event. The trigger persists until the reactor retrieves it,
@@ -156,12 +174,19 @@ Net_Entry :: struct {
 // a newer waiter early; that wake is benign because callers retry their syscall until EAGAIN.
 @(private) net_reactor :: proc(t: ^thread.Thread) {
 	r := cast(^Net_Runtime)t.data
+	context.logger = r.logger
+	log.debug("weave/net: kqueue reactor started")
+	defer log.debug("weave/net: kqueue reactor stopped")
 	events: [128]kq.KEvent
 	shutdown_watchdog := posix.timespec{tv_sec = 1}
 	for {
 		n, errno := kq.kevent(r.kqfd, nil, events[:], &shutdown_watchdog)
 		if errno == .EINTR { continue }
-		if errno != .NONE { _net_die(r); return }
+		if errno != .NONE {
+			log.errorf("weave/net: kevent failed: %v; reactor stopping", errno)
+			_net_die(r)
+			return
+		}
 		if n == 0 {
 			sync.lock(&r.mu)
 			stop := r.stopping

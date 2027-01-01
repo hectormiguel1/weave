@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 
 // An external producer can complete a pending operation exactly once.
@@ -16,7 +17,10 @@ Promise :: struct($T: typeid) { using methods: ^Promise_Methods(T), token: Task_
 		methods = &methods,
 	}
 	frame, ok := alloc_frame(Promise_Frame(T))
-	if !ok {return future_launch_failed(T, .Out_Of_Memory), p}
+	if !ok {
+		log.error("weave/promise: failed to allocate Promise_Frame")
+		return future_launch_failed(T, .Out_Of_Memory), p
+	}
 	frame.result, frame.resolved = {value, err}, ready
 	entry := proc(data: rawptr) -> Error {
 		f := (^Promise_Frame(T))(data)
@@ -50,7 +54,10 @@ deferred :: proc($T: typeid) -> (Future(T), Promise(T)) { return promise_make(T,
 
 // A successful call transfers ownership of a Blob. A refusal leaves it
 // with the producer. The caller must never mutate a published result.
-promise_resolve :: proc(p: Promise($T), value: T, err: Error = .None) -> Error {
+promise_resolve :: proc(p: Promise($T), value: T, err: Error = .None) -> (reject: Error) {
+	defer if reject != .None {
+		log.debugf("weave/promise: resolve rejected (runtime=%d slot=%d err=%v)", p.token.runtime, p.token.slot, reject)
+	}
 	sync.guard(&scheduler_registry_mutex)
 	rt := scheduler_find_locked(p.token.runtime)
 	if rt == nil {return .Invalid_Future}

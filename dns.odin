@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:mem/virtual"
 import "core:net"
 
@@ -60,7 +61,10 @@ resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (add
 
 @(private) resolve_job :: proc(name: string) -> Value_Result(Resolved_Addresses) {
 	arena: virtual.Arena
-	if virtual.arena_init_growing(&arena) != .None { return {err = .Out_Of_Memory} }
+	if virtual.arena_init_growing(&arena) != .None {
+		log.errorf("weave/dns: failed to init arena for %q", name)
+		return {err = .Out_Of_Memory}
+	}
 	defer virtual.arena_destroy(&arena)
 
 	// net.resolve allocates intermediate records from context.temp_allocator.
@@ -68,7 +72,11 @@ resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (add
 	context.temp_allocator = virtual.arena_allocator(&arena)
 
 	ep4, ep6, nerr := net.resolve(name)
-	if nerr != nil { return {err = map_network_error(nerr)} }
+	if nerr != nil {
+		err := map_network_error(nerr)
+		log.debugf("weave/dns: resolve %q failed: %v (err=%v)", name, nerr, err)
+		return {err = err}
+	}
 	return {value = Resolved_Addresses{
 		ip4     = ep4,
 		ip6     = ep6,

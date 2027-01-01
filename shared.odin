@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 
 // A share keeps the original result frame alive. Both the producer slot
@@ -33,22 +34,38 @@ shared :: proc(f: Future($T)) -> (s: Shared_Future(T)) {
 	s.methods = &methods
 	if f.failed {s.err = f.ready_error;return}
 	rt := tls_runtime
-	if rt == nil || current_task().slot == 0 {s.err = .No_Scope;return}
+	if rt == nil || current_task().slot == 0 {
+		log.debug("weave/shared: shared rejected (outside task)")
+		s.err = .No_Scope
+		return
+	}
 	p, e := new(Shared_State, runtime.heap_allocator())
-	if e != nil {s.err = .Out_Of_Memory;return}
+	if e != nil {
+		log.errorf("weave/shared: failed to allocate Shared_State: %v", e)
+		s.err = .Out_Of_Memory
+		return
+	}
 	defer if s.err != .None {free(p, runtime.heap_allocator())}
-	sync.guard(&rt.mutex)
-	if !task_valid_locked(rt, f.token) {s.err = .Invalid_Future;return}
+	sync.lock(&rt.mutex)
+	if !task_valid_locked(rt, f.token) {
+		sync.unlock(&rt.mutex)
+		log.debug("weave/shared: shared rejected (invalid future)")
+		s.err = .Invalid_Future
+		return
+	}
 	t := &rt.tasks[f.token.slot]
 	if t.parent != current_task() ||
 	   t.completion != nil ||
 	   t.shared_result != nil {
+		sync.unlock(&rt.mutex)
+		log.debug("weave/shared: shared rejected (future not owned or already consumed)")
 		s.err = .Invalid_Future
 		return
 	}
 	p.token, p.frame, p.cleanup, p.refs = f.token, t.data, t.cleanup, 2
 	t.shared_result, t.observed = p, true
 	if t.state == .Complete {shared_publish_locked(rt, t)}
+	sync.unlock(&rt.mutex)
 	s.state = p
 	return
 }
@@ -133,9 +150,15 @@ shared_await :: proc(f: Shared_Future($T), deadline_ns: i64 = 0) -> (out: T, err
 }
 
 @(private) launch_transform :: proc($B: typeid, f: Future($A), capture: $C, transform: $F) -> Future(B) {
-	if transform == nil {return future_launch_failed(B, .Invalid)}
+	if transform == nil {
+		log.debug("weave/shared: then rejected (nil transform)")
+		return future_launch_failed(B, .Invalid)
+	}
 	frame, ok := alloc_frame(Continuation(A, B, C, F))
-	if !ok {return future_launch_failed(B, .Out_Of_Memory)}
+	if !ok {
+		log.error("weave/shared: failed to allocate continuation frame")
+		return future_launch_failed(B, .Out_Of_Memory)
+	}
 	frame.input, frame.capture, frame.transform = shared(f), capture, transform
 	if frame.input.err != .None {
 		err := frame.input.err

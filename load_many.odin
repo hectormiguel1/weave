@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:slice"
 
 // One lease per successful output, including duplicates. No cache survives
@@ -28,22 +29,34 @@ Load_Result :: struct { blob: Blob, err: Error }
 load_many :: proc(
 	paths: []string, out: []Load_Result, fs: FS = {}, concurrency: int = 0, deadline_ns: i64 = 0,
 ) -> Error {
-	if concurrency < 0 || len(out) < len(paths) {return .Invalid}
+	if concurrency < 0 || len(out) < len(paths) {
+		log.debugf("weave/load_many: invalid args (concurrency=%d paths=%d out=%d)", concurrency, len(paths), len(out))
+		return .Invalid
+	}
 	if len(paths) == 0 {return .None}
 	for &r in out[:len(paths)] { r = {err = .Cancelled} }
-	if tls_runtime == nil || tls_task == 0 {return .No_Scope}
+	if tls_runtime == nil || tls_task == 0 {
+		log.debug("weave/load_many: called outside task")
+		return .No_Scope
+	}
 	check_cancel() or_return
 	if deadline_expired(deadline_ns) {return .Deadline}
 	heap := runtime.heap_allocator()
 	items, ae := make([]Load_Item, len(paths), heap)
-	if ae != nil {return .Out_Of_Memory}
+	if ae != nil {
+		log.errorf("weave/load_many: failed to allocate %d items: %v", len(paths), ae)
+		return .Out_Of_Memory
+	}
 	defer delete(items, heap)
 	for path, i in paths {items[i] = {path, &out[i]}}
 	if len(items) >= 1024 {
 		cpu_until(load_sort, items, deadline_ns) or_return
 	} else {_ = load_sort(items)}
 	jobs, je := make([]Load_Run, len(items), heap)
-	if je != nil {return .Out_Of_Memory}
+	if je != nil {
+		log.errorf("weave/load_many: failed to allocate %d jobs: %v", len(items), je)
+		return .Out_Of_Memory
+	}
 	defer delete(jobs, heap)
 	n := 0
 	for start := 0; start < len(items); {

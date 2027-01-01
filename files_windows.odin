@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import "core:os"
 import win32 "core:sys/windows"
 
@@ -55,6 +56,7 @@ WIN_MAX_RW :: 1 << 30
 		// path does for ESPIPE, so positional calls on them never block.
 		code := win32.GetLastError()
 		if code == win32.ERROR_INVALID_FUNCTION { return 0, .Unsupported }
+		log.debugf("weave/files: SetFilePointerEx failed (win32=%d)", code)
 		return 0, map_win32_code(code)
 	}
 	defer {
@@ -76,7 +78,10 @@ WIN_MAX_RW :: 1 << 30
 		if !ok {
 			code := win32.GetLastError()
 			if !write && code == win32.ERROR_HANDLE_EOF { return n, .EOF }
-			return n, map_win32_code(code)
+			mapped := map_win32_code(code)
+			log.debugf("weave/files: overlapped %s failed (offset=%d win32=%d err=%v)",
+				write ? "write" : "read", offset+i64(n), code, mapped)
+			return n, mapped
 		}
 		if done == 0 {
 			if write { return n, .IO }

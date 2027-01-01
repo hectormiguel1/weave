@@ -11,6 +11,7 @@ package weave
 // send, close) lives in proc_io_linux.odin or proc_io_darwin.odin, which also declare
 // Native_Fd and map errno values onto Pio_Status.
 
+import "core:log"
 import "core:os"
 import "core:sync"
 import "core:time"
@@ -58,6 +59,7 @@ Pipe_Writer :: struct { fd: Native_Fd, open: bool, state: Pipe_State }
 		if deadline != 0 { delay = min(delay, time.Duration(deadline-deadline_now_ns())) }
 		if delay <= 0 { return .Deadline }
 		sync.unlock(&s.mu)
+		log.warn("weave/pipe: socket table full; falling back to 1ms timer poll")
 		e := sleep(delay)
 		sync.lock(&s.mu)
 		return e
@@ -167,7 +169,10 @@ process_reap_cleanup :: proc(p: os.Process) -> Unit {
 // reaped; a reaped pid may already belong to another process.
 process_cleanup :: proc(p: os.Process) {
 	_, ran, _ := pool_run_cleanup(.Blocking, process_reap_cleanup, p)
-	if !ran { _ = os.process_kill(p) } // Pool closed: kill now; the zombie is left to the kernel.
+	if !ran {
+		log.warnf("weave/pipe: pool closed during process cleanup for pid=%d; killing without wait", p.pid)
+		_ = os.process_kill(p) // Pool closed: kill now; the zombie is left to the kernel.
+	}
 }
 
 // capture_pipe_make is a pipe whose read end alone is nonblocking, so the child's
@@ -190,13 +195,23 @@ capture_pipe_make :: proc() -> (Pipe_Reader, Pipe_Writer, Error) {
 	args := Process_Args{desc = {command = argv, stdout = out, stderr = err}}
 	start, ran, gate := pool_run(.Blocking, process_start_blocking, args, true, deadline, true)
 	if !ran { return {}, gate }
-	if start.e != nil { return {}, .IO }
-	if gate != .None { process_cleanup(start.p); return {}, gate }
+	if start.e != nil {
+		log.debugf("weave/pipe: process_start failed for %q: %v", argv[0], start.e)
+		return {}, .IO
+	}
+	if gate != .None {
+		log.debugf("weave/pipe: process %q started after %v; cleaning up", argv[0], gate)
+		process_cleanup(start.p)
+		return {}, gate
+	}
 	return start.p, .None
 }
 
 @(private) capture_poll :: proc(child: os.Process) -> (os.Process_State, bool, Error) {
 	state, err := os.process_wait(child, 0)
 	if err == .Timeout { return {}, false, .None }
+	if err != nil {
+		log.debugf("weave/pipe: process_wait failed for pid=%d: %v", child.pid, err)
+	}
 	return state, err == nil, err == nil ? .None : .IO
 }

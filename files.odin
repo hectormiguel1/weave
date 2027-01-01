@@ -3,6 +3,7 @@ package weave
 import "base:intrinsics"
 import "base:runtime"
 import "core:io"
+import "core:log"
 import "core:mem/virtual"
 import "core:os"
 import "core:time"
@@ -68,6 +69,7 @@ open_file_until :: proc(
 	if !ran { return {}, berr }
 	if res.value != nil && (res.err != .None || berr != .None) {
 		// A descriptor exists but no File will own it. Release it even though the caller was cancelled.
+		log.debugf("weave/files: closing opened file %q after late error (res=%v wait=%v)", path, res.err, berr)
 		_, _, _ = pool_run_cleanup(.Blocking, close_job, res.value)
 	}
 	if res.err != .None { return {}, res.err }
@@ -278,6 +280,10 @@ file_transfer :: proc(
 	if res.err == .None {
 		res.err = berr
 	}
+	if res.err != .None && res.err != .EOF {
+		log.debugf("weave/files: transfer failed (write=%v offset=%d len=%d n=%d err=%v)",
+			write, offset, len(p), res.n, res.err)
+	}
 	return res
 }
 
@@ -301,10 +307,21 @@ file_transfer :: proc(
 
 @(private) open_job :: proc(a: Open_Args) -> Value_Result(^os.File) {
 	h, err := os.open(a.path, a.flags, a.perm)
-	return {value = h, err = map_os_error(err)}
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: open %q failed: %v (err=%v)", a.path, err, mapped)
+	}
+	return {value = h, err = mapped}
 }
 
-@(private) close_job :: proc(h: ^os.File) -> Error { return map_os_error(os.close(h)) }
+@(private) close_job :: proc(h: ^os.File) -> Error {
+	err := os.close(h)
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: close failed: %v (err=%v)", err, mapped)
+	}
+	return mapped
+}
 
 @(private) Transfer_Args :: struct {
 	handle:     ^os.File,
@@ -326,9 +343,13 @@ file_transfer :: proc(
 	defer virtual.arena_destroy(&arena)
 
 	fi, err := os.fstat(h, virtual.arena_allocator(&arena))
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: fstat failed: %v (err=%v)", err, mapped)
+	}
 	return {
 		value = File_Info{size = fi.size, mode = fi.mode, type = fi.type, modification_time = fi.modification_time},
-		err   = map_os_error(err),
+		err   = mapped,
 	}
 }
 

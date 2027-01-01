@@ -1,5 +1,7 @@
 package weave
 
+import "core:log"
+
 // A listener task owns only its copied arguments. The source remains borrowed
 // from the caller, and the stream is never closed by the listener.
 @(private)
@@ -15,7 +17,10 @@ listen_task_run :: proc(a: Listen_Task_Args($T, $C, $F)) -> (int, Error) {
 	for {
 		value, err := receive(a.src)
 		if err == .Closed { return count, .None }
-		if err != .None { return count, err }
+		if err != .None {
+			log.debugf("weave/stream: listener task stopped after %d item(s) (%v)", count, err)
+			return count, err
+		}
 
 		when F == (proc(C, T)) {
 			a.callback(a.capture, value)
@@ -26,7 +31,10 @@ listen_task_run :: proc(a: Listen_Task_Args($T, $C, $F)) -> (int, Error) {
 		} else {
 			err = a.callback(a.capture, value)
 		}
-		if err != .None { return count, err }
+		if err != .None {
+			log.debugf("weave/stream: listener callback failed after %d item(s) (%v)", count, err)
+			return count, err
+		}
 		count += 1
 		if count % 32 == 0 {
 			yield()

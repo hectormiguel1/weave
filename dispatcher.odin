@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 import "base:runtime"
 
@@ -31,24 +32,48 @@ Dispatcher :: struct {
 // Binds storage to context.allocator. Returns .Busy while the Dispatcher holds
 // storage or is attached, and .Invalid when capacity <= 0.
 dispatcher_init :: proc(d: ^Dispatcher, capacity: int, wake: Dispatcher_Wake = nil, wake_data: rawptr = nil) -> Error {
-	if d == nil || capacity <= 0 { return .Invalid }
-	if d.attached || len(d.items) != 0 { return .Busy }
+	if d == nil || capacity <= 0 {
+		log.debugf("weave/dispatcher: init rejected (has_dispatcher=%v capacity=%d)", d != nil, capacity)
+		return .Invalid
+	}
+	if d.attached || len(d.items) != 0 {
+		log.debug("weave/dispatcher: init rejected (already initialized or attached)")
+		return .Busy
+	}
 	allocator := context.allocator
 	items := make([]Dispatcher_Item, capacity, allocator)
-	if items == nil { return .Out_Of_Memory }
+	if items == nil {
+		log.errorf("weave/dispatcher: failed to allocate %d item slots", capacity)
+		return .Out_Of_Memory
+	}
 	d^ = Dispatcher{items = items, allocator = allocator, wake = wake, wake_data = wake_data}
+	log.debugf("weave/dispatcher: initialized (capacity=%d has_wake=%v)", capacity, wake != nil)
 	return .None
 }
 
 // Binds pumping to the calling OS thread. Pumping requires attachment.
 // Closing does not, and attaching after close returns .Closed.
-dispatcher_attach :: proc(d: ^Dispatcher) -> Error {
-	if d == nil { return .Invalid }
+dispatcher_attach :: proc(d: ^Dispatcher) -> (err: Error) {
+	if d == nil {
+		log.debug("weave/dispatcher: attach rejected (nil dispatcher)")
+		return .Invalid
+	}
+	tid: int
+	defer {
+		if err == .Busy {
+			log.debug("weave/dispatcher: attach rejected (already attached)")
+		} else if err != .None {
+			log.debugf("weave/dispatcher: attach rejected (%v)", err)
+		} else {
+			log.debugf("weave/dispatcher: attached to thread %d", tid)
+		}
+	}
 	dispatcher_lock(d)
 	defer dispatcher_unlock(d)
 	dispatcher_storage_error(d) or_return
 	if d.attached { return .Busy }
-	d.owner_thread = sync.current_thread_id()
+	tid = sync.current_thread_id()
+	d.owner_thread = tid
 	d.attached = true
 	return .None
 }
@@ -63,10 +88,22 @@ dispatcher_post :: proc(d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr) -
 dispatcher_post_owned :: proc(
 	d: ^Dispatcher, fn: Dispatcher_Callback, data: rawptr, cleanup: Dispatcher_Cleanup,
 ) -> Error {
-	if d == nil || fn == nil { return .Invalid }
+	if d == nil || fn == nil {
+		log.debugf("weave/dispatcher: post rejected (has_dispatcher=%v has_fn=%v)", d != nil, fn != nil)
+		return .Invalid
+	}
 	dispatcher_lock(d)
-	if err := dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return err }
-	if d.count + d.reserved == len(d.items) { dispatcher_unlock(d); return .Capacity }
+	if err := dispatcher_storage_error(d); err != .None {
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: post rejected (%v)", err)
+		return err
+	}
+	if d.count + d.reserved == len(d.items) {
+		cap_len := len(d.items)
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: post rejected (queue full, capacity=%d)", cap_len)
+		return .Capacity
+	}
 	wake, wake_data := dispatcher_push_locked(d, Dispatcher_Item{fn = fn, data = data, cleanup = cleanup})
 	dispatcher_unlock(d)
 	// Wake hooks may call back into this dispatcher. Never invoke one under lock.
@@ -113,11 +150,20 @@ dispatcher_pop_locked :: #force_inline proc(d: ^Dispatcher) -> Dispatcher_Item {
 
 // Reserves a slot so close and destroy cannot race with publish. Pair each
 // reservation with exactly one publish or unreserve.
-@(private) dispatcher_reserve :: proc(d: ^Dispatcher) -> Error {
+@(private) dispatcher_reserve :: proc(d: ^Dispatcher) -> (err: Error) {
+	capacity: int
+	defer {
+		if err == .Capacity {
+			log.debugf("weave/dispatcher: reserve rejected (queue full, capacity=%d)", capacity)
+		} else if err != .None {
+			log.debugf("weave/dispatcher: reserve rejected (%v)", err)
+		}
+	}
 	dispatcher_lock(d)
 	defer dispatcher_unlock(d)
 	dispatcher_storage_error(d) or_return
-	if d.count+d.reserved == len(d.items) { return .Capacity }
+	capacity = len(d.items)
+	if d.count+d.reserved == capacity { return .Capacity }
 	d.reserved += 1
 	return .None
 }
@@ -149,10 +195,22 @@ dispatcher_publish_reserved :: proc(
 // Runs up to max_count callbacks without the lock. A nonpositive budget_ns
 // disables the time limit.
 dispatcher_pump :: proc(d: ^Dispatcher, max_count: int, budget_ns: i64 = 0) -> (ran: int, err: Error) {
-	if d == nil || max_count < 0 { return 0, .Invalid }
+	if d == nil || max_count < 0 {
+		log.debugf("weave/dispatcher: pump rejected (has_dispatcher=%v max_count=%d)", d != nil, max_count)
+		return 0, .Invalid
+	}
 	dispatcher_lock(d)
-	if err = dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return 0, err }
-	if !d.attached || sync.current_thread_id() != d.owner_thread { dispatcher_unlock(d); return 0, .Invalid }
+	if err = dispatcher_storage_error(d); err != .None {
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: pump rejected (%v)", err)
+		return 0, err
+	}
+	if !d.attached || sync.current_thread_id() != d.owner_thread {
+		attached := d.attached
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: pump rejected (attached=%v wrong_thread=%v)", attached, attached)
+		return 0, .Invalid
+	}
 	d.active_pumps += 1
 	dispatcher_unlock(d)
 	start := deadline_now_ns()
@@ -182,21 +240,41 @@ dispatcher_pump :: proc(d: ^Dispatcher, max_count: int, budget_ns: i64 = 0) -> (
 // then discarded without the lock. Each cleanup runs once, and close returns
 // only after all those cleanups finish. Ordinary post data remains caller-owned.
 dispatcher_close :: proc(d: ^Dispatcher, discard_pending: bool = false) -> Error {
-	if d == nil { return .Invalid }
+	if d == nil {
+		log.debug("weave/dispatcher: close rejected (nil dispatcher)")
+		return .Invalid
+	}
 	dispatcher_lock(d)
-	if err := dispatcher_storage_error(d); err != .None { dispatcher_unlock(d); return err }
-	if d.listeners > 0 || d.reserved > 0 || (d.count > 0 && !discard_pending) { dispatcher_unlock(d); return .Busy }
+	if err := dispatcher_storage_error(d); err != .None {
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: close rejected (%v)", err)
+		return err
+	}
+	if d.listeners > 0 || d.reserved > 0 || (d.count > 0 && !discard_pending) {
+		listeners, reserved, count := d.listeners, d.reserved, d.count
+		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: close busy (listeners=%d reserved=%d count=%d discard=%v)",
+			listeners, reserved, count, discard_pending)
+		return .Busy
+	}
 	d.closed = true
-	if !discard_pending { dispatcher_unlock(d); return .None }
+	if !discard_pending {
+		dispatcher_unlock(d)
+		log.debug("weave/dispatcher: closed")
+		return .None
+	}
 	d.active_discards += 1
 	dispatcher_unlock(d)
+	discarded := 0
 	for {
 		dispatcher_lock(d)
 		if d.count == 0 { d.active_discards -= 1; dispatcher_unlock(d); break }
 		item := dispatcher_pop_locked(d)
 		dispatcher_unlock(d)
 		if item.cleanup != nil { item.cleanup(item.data) }
+		discarded += 1
 	}
+	log.debugf("weave/dispatcher: closed (discarded=%d)", discarded)
 	return .None
 }
 
@@ -210,17 +288,26 @@ dispatcher_close :: proc(d: ^Dispatcher, discard_pending: bool = false) -> Error
 // must release any owned result values, for example by freeing its arena after
 // destroy.
 dispatcher_destroy :: proc(d: ^Dispatcher) -> Error {
-	if d == nil { return .Invalid }
+	if d == nil {
+		log.debug("weave/dispatcher: destroy rejected (nil dispatcher)")
+		return .Invalid
+	}
 	dispatcher_lock(d)
 	if len(d.items) == 0 {
 		closed := d.closed
 		dispatcher_unlock(d)
 		if closed { return .Closed }
+		log.debug("weave/dispatcher: destroy rejected (uninitialized)")
 		return .Invalid
 	}
 	if !d.closed || d.count != 0 || d.reserved != 0 || d.listeners != 0 ||
 	   d.active_pumps != 0 || d.active_wakes != 0 || d.active_discards != 0 {
+		closed, count, reserved, listeners := d.closed, d.count, d.reserved, d.listeners
+		pumps, wakes, discards := d.active_pumps, d.active_wakes, d.active_discards
 		dispatcher_unlock(d)
+		log.debugf("weave/dispatcher: destroy busy (closed=%v count=%d reserved=%d " +
+			"listeners=%d pumps=%d wakes=%d discards=%d)",
+			closed, count, reserved, listeners, pumps, wakes, discards)
 		return .Busy
 	}
 	items, allocator := d.items, d.allocator
@@ -233,6 +320,7 @@ dispatcher_destroy :: proc(d: ^Dispatcher) -> Error {
 	d.wake_data = nil
 	dispatcher_unlock(d)
 	delete(items, allocator)
+	log.debug("weave/dispatcher: destroyed")
 	return .None
 }
 
@@ -319,7 +407,11 @@ queue_completion :: proc(
 	Plain :: F == (proc(T, Error))
 	Completion :: Dispatcher_Completion(T) when Plain else Captured_Completion(T, C)
 	c, alloc_err := new(Completion, queue.allocator)
-	if alloc_err != nil { dispatcher_unreserve(queue); return .Out_Of_Memory }
+	if alloc_err != nil {
+		dispatcher_unreserve(queue)
+		log.errorf("weave/dispatcher: failed to allocate completion: %v", alloc_err)
+		return .Out_Of_Memory
+	}
 	c.allocator = queue.allocator
 	when !Plain { c.capture = capture }
 	c.callback = callback
@@ -348,6 +440,7 @@ queue_completion :: proc(
 	cleanup := dispatcher_completion_free
 	if owned { cleanup = discard }
 	if publish_err := dispatcher_publish_reserved(queue, entry, c, cleanup); publish_err != .None {
+		log.debugf("weave/dispatcher: completion publish failed (%v)", publish_err)
 		if owned { discard(c) } else { dispatcher_completion_free(c) }
 		return publish_err
 	}

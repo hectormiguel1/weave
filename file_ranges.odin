@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:os"
 
 // A single absolute read or write on one open file. The caller owns the buffer.
@@ -41,7 +42,10 @@ file_ranges :: proc(
 	f: ^File, ranges: []File_Range, results: []Transfer, deadline_ns: i64,
 	write: bool, concurrent := false,
 ) -> (done: int, err: Error) {
-	if len(results) < len(ranges) { return 0, .Invalid }
+	if len(results) < len(ranges) {
+		log.debugf("weave/files: file_ranges results too small (%d < %d)", len(results), len(ranges))
+		return 0, .Invalid
+	}
 	if len(ranges) == 0 { return 0, .None }
 	file_begin_op(f) or_return
 	defer file_end_op(f)
@@ -54,6 +58,10 @@ file_ranges :: proc(
 				if rt.uring_enabled && rt.uring.available {
 					if concurrent { return ring_read_ranges(&rt.uring,job) }
 					res := file_ranges_loop(job, &rt.uring)
+					if res.err != .None {
+						log.debugf("weave/files: ring range batch stopped (%d/%d err=%v)",
+							res.completed, len(ranges), res.err)
+					}
 					return res.completed, res.err
 				}
 			}
@@ -62,7 +70,11 @@ file_ranges :: proc(
 	pool_job :: proc(j: File_Ranges_Job) -> Batch_Read_Outcome { return file_ranges_loop(j, nil) }
 	res, ran, pool_err := pool_run(.Blocking, pool_job, job, true, deadline)
 	if !ran { return 0, pool_err }
-	return res.completed, file_ranges_pool_error(res.err, pool_err)
+	agg := file_ranges_pool_error(res.err, pool_err)
+	if agg != .None {
+		log.debugf("weave/files: range batch stopped (%d/%d err=%v)", res.completed, len(ranges), agg)
+	}
+	return res.completed, agg
 }
 
 @(private) file_ranges_pool_error :: proc(worker_err, pool_err: Error) -> Error {

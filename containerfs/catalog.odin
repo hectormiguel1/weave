@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:sync"
 import w ".."
@@ -62,6 +63,8 @@ catalog_mount :: proc(
 		return nil, .Out_Of_Memory
 	}
 	if parent_index >= 0 { t.sources[parent_index].children += 1 }
+	log.debugf("containerfs: catalog mounted %q (layer=%v entries=%d priority=%d has_parent=%v)",
+		path, layer, len(entries), priority, parent != nil)
 	return c, .None
 }
 
@@ -73,10 +76,16 @@ catalog_loose :: proc(t: ^Catalog, name, path: string, layer: Layer = .Loose) ->
 	// Skip the disk probe for a retired catalog. catalog_mount re-checks under catalog_write.
 	if sync.atomic_load(&t.access) == -2 { return .Closed }
 	f, err := os.open(path, {.Read})
-	if err != nil { return .IO }
+	if err != nil {
+		log.debugf("containerfs: catalog_loose open %q failed: %v", path, err)
+		return .IO
+	}
 	defer os.close(f)
 	size, se := os.file_size(f)
-	if se != nil { return .IO }
+	if se != nil {
+		log.debugf("containerfs: catalog_loose file_size %q failed: %v", path, se)
+		return .IO
+	}
 	_, e := catalog_mount(t, layer, path, {{name, 0, size}})
 	return e
 }
@@ -118,6 +127,9 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 		_ = unmount(c)
 		free(c)
 	}
+	defer if published {
+		log.debugf("containerfs: catalog_put %q (%d bytes, replaced=%v)", path, len(bytes), i >= 0)
+	}
 	_ = open_tree(c, true) or_return
 	defer close_tree(c, true)
 	idx, ok := lookup(&c.tree, path, .Archive)
@@ -136,15 +148,20 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 	return .None
 }
 
-catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
+catalog_revert :: proc(t: ^Catalog, path: string) -> (err: w.Error) {
 	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	i := edit_index(t, path)
-	if i < 0 { return .Invalid }
+	if i < 0 {
+		log.debugf("containerfs: catalog_revert missing edit %q", path)
+		return .Invalid
+	}
 	c := t.sources[i].c
+	defer if err != .None { log.debugf("containerfs: catalog_revert unmount %q failed (%v)", path, err) }
 	unmount(c) or_return
 	free(c, runtime.heap_allocator())
 	ordered_remove(&t.sources, i)
+	log.debugf("containerfs: catalog_revert removed %q", path)
 	return .None
 }
 
@@ -229,9 +246,12 @@ catalog_filesystem :: proc(t: ^Catalog) -> w.FS {
 // Outstanding leases and rings return Busy before any source is retired.
 catalog_destroy :: proc(t: ^Catalog) -> w.Error {
 	catalog_write(t) or_return
+	total := len(t.sources)
 	for src in t.sources {
-		if sync.atomic_load(&src.c.refs) != 1+src.children {
+		refs := sync.atomic_load(&src.c.refs)
+		if refs != 1+src.children {
 			sync.atomic_store(&t.access, 0)
+			log.debugf("containerfs: catalog_destroy busy (sources=%d refs=%d children=%d)", total, refs, src.children)
 			return .Busy
 		}
 	}
@@ -242,6 +262,8 @@ catalog_destroy :: proc(t: ^Catalog) -> w.Error {
 			// A direct user of a borrowed pointer broke quiescence.
 			// Keep the remaining mounts intact for a teardown retry.
 			sync.atomic_store(&t.access, 0)
+			log.warnf("containerfs: catalog_destroy unmount failed at source %d/%d (%v); remaining mounts intact",
+				i, total, e)
 			return e
 		}
 		if parent != nil {
@@ -255,5 +277,6 @@ catalog_destroy :: proc(t: ^Catalog) -> w.Error {
 	delete(t.sources)
 	t.sources = nil
 	sync.atomic_store(&t.access, -2)
+	log.debugf("containerfs: catalog destroyed (sources=%d)", total)
 	return .None
 }

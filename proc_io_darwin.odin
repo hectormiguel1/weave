@@ -12,15 +12,20 @@ package weave
 // once the child is reaped, and a socket reader is shut down before it is closed.
 
 import "core:c"
+import "core:log"
 import "core:sys/posix"
 
 Native_Fd :: posix.FD
 
 pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	fds: [2]posix.FD
-	if posix.socketpair(.UNIX, .STREAM, .IP, &fds) != .OK { return 0, 0, false }
+	if posix.socketpair(.UNIX, .STREAM, .IP, &fds) != .OK {
+		log.debugf("weave/pipe: socketpair failed: %v", posix.errno())
+		return 0, 0, false
+	}
 	for fd in fds {
 		if !_net_prepare_socket(fd) {
+			log.debugf("weave/pipe: prepare socketpair fd=%d failed: %v", fd, posix.errno())
 			_ = posix.close(fds[0])
 			_ = posix.close(fds[1])
 			return 0, 0, false
@@ -31,8 +36,12 @@ pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 
 pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	fds: [2]posix.FD
-	if posix.pipe(&fds) != .OK { return 0, 0, false }
+	if posix.pipe(&fds) != .OK {
+		log.debugf("weave/pipe: pipe failed: %v", posix.errno())
+		return 0, 0, false
+	}
 	if !pio_set_cloexec(fds[0]) || !pio_set_cloexec(fds[1]) || !pio_set_nonblock(fds[0]) {
+		log.debugf("weave/pipe: fcntl setup failed on pipe: %v", posix.errno())
 		_ = posix.close(fds[0])
 		_ = posix.close(fds[1])
 		return 0, 0, false

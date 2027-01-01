@@ -3,6 +3,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -146,7 +147,20 @@ open_tree :: proc(p: rawptr, writing := false) -> (container: ^Container, err: w
 	pin(c) or_return
 	if writing { sync.mutex_lock(&c.tree.writer) }
 	sync.mutex_lock(&c.tree.mu)
-	if err := tree_init(c); err != .None { close_tree(c, writing); return nil, err }
+	was_init := c.tree.initialized
+	if err := tree_init(c); err != .None {
+		close_tree(c, writing)
+		log.debugf("containerfs: tree_init failed (%v)", err)
+		return nil, err
+	}
+	if !was_init && c.tree.partial {
+		node_count := len(c.tree.nodes)
+		sync.mutex_unlock(&c.tree.mu)
+		if writing { sync.mutex_unlock(&c.tree.writer) }
+		log.debugf("containerfs: tree marked partial (nodes=%d)", node_count)
+		if writing { sync.mutex_lock(&c.tree.writer) }
+		sync.mutex_lock(&c.tree.mu)
+	}
 	return c, .None
 }
 

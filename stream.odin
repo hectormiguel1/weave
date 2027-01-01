@@ -1,5 +1,7 @@
 package weave
 
+import "core:log"
+
 // Stream owns its channel storage. Keep the Stream value at a stable address
 // while any borrowed Sink or Source is in use. Close it and drain it before destroying it.
 Stream :: struct($T: typeid) {
@@ -93,9 +95,12 @@ close_stream :: proc(s: ^Stream($T)) -> Error {
 stream_destroy :: proc(s: ^Stream($T)) -> Error {
 	if s == nil { return .Invalid }
 	chan_lock(&s.channel)
-	ready := s.channel.closed && s.channel.count == 0 && s.listener.dispatcher == nil
+	closed, count, has_listener := s.channel.closed, s.channel.count, s.listener.dispatcher != nil
 	chan_unlock(&s.channel)
-	if !ready { return .Busy }
+	if !closed || count != 0 || has_listener {
+		log.debugf("weave/stream: destroy busy (closed=%v count=%d has_listener=%v)", closed, count, has_listener)
+		return .Busy
+	}
 	return chan_destroy(&s.channel)
 }
 
@@ -136,22 +141,34 @@ listener_status :: proc(s: ^Stream($T)) -> Error {
 @(private)
 register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback: $F, batch: int) -> (err: Error) {
 	s := src.stream
-	if s == nil || d == nil || callback == nil || batch <= 0 { return .Invalid }
+	if s == nil || d == nil || callback == nil || batch <= 0 {
+		log.debugf("weave/stream: register_listener rejected (has_stream=%v has_dispatcher=%v has_cb=%v batch=%d)",
+			s != nil, d != nil, callback != nil, batch)
+		return .Invalid
+	}
 	c := &s.channel
 	{
+		defer if err != .None { log.debugf("weave/stream: register_listener rejected (%v)", err) }
 		chan_lock(c)
 		defer chan_unlock(c)
 		listener_status(s) or_return
+	}
+	{
+		defer if err != .None { log.debugf("weave/stream: register_listener reserve failed (%v)", err) }
 		dispatcher_reserve(d) or_return
 	}
 	defer if err != .None { dispatcher_unreserve(d) }
 	Binding :: Listener_Binding(C, F)
 	b, alloc_err := new(Binding, d.allocator)
-	if alloc_err != nil { return .Out_Of_Memory }
+	if alloc_err != nil {
+		log.errorf("weave/stream: failed to allocate listener binding: %v", alloc_err)
+		return .Out_Of_Memory
+	}
 	b.allocator, b.capture, b.callback = d.allocator, capture, callback
 	defer if err != .None { dispatcher_completion_free(b) }
 	{
 		chan_lock(c)
+		defer if err != .None { log.debugf("weave/stream: register_listener lost race (%v)", err) }
 		defer chan_unlock(c)
 		listener_status(s) or_return
 		dispatcher_lock(d)
@@ -169,6 +186,7 @@ register_listener :: proc(src: Source($T), d: ^Dispatcher, capture: $C, callback
 			},
 		}
 	}
+	log.debugf("weave/stream: listener registered (batch=%d)", batch)
 	stream_signal(s)
 	return .None
 }

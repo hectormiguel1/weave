@@ -2,6 +2,8 @@
 
 package weave
 
+import "base:runtime"
+import "core:log"
 import stdnet "core:net"
 import "core:sync"
 import "core:thread"
@@ -29,6 +31,7 @@ Net_Runtime :: struct {
 	free_slots: []u32, // stack of unused slots
 	free_count: int,
 	sequence:   u64, // last issued sequence number
+	logger:     runtime.Logger,
 }
 
 // Aligned to 64 bytes so adjacent sockets do not share cache lines across workers.
@@ -50,14 +53,22 @@ Net_Entry :: struct #align(64) {
 
 @(private) _net_open_reactor :: proc(r: ^Net_Runtime) -> Error {
 	epfd, errno := linux.epoll_create1({.FDCLOEXEC})
-	if errno != .NONE { return .IO }
+	if errno != .NONE {
+		log.errorf("weave/net: epoll_create1 failed: %v", errno)
+		return .IO
+	}
 	r.epoll = epfd
 	wake_fd: linux.Fd
 	wake_fd, errno = linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
-	if errno != .NONE { linux.close(r.epoll); return .IO }
+	if errno != .NONE {
+		log.errorf("weave/net: wake eventfd failed: %v", errno)
+		linux.close(r.epoll)
+		return .IO
+	}
 	r.wake = wake_fd
 	wev := linux.EPoll_Event{events = {.IN}, data = {u64 = 0}}
-	if linux.epoll_ctl(r.epoll, .ADD, r.wake, &wev) != .NONE {
+	if err := linux.epoll_ctl(r.epoll, .ADD, r.wake, &wev); err != .NONE {
+		log.errorf("weave/net: epoll_ctl wake ADD failed: %v", err)
 		linux.close(r.wake)
 		linux.close(r.epoll)
 		return .IO
@@ -71,11 +82,14 @@ Net_Entry :: struct #align(64) {
 }
 
 @(private) _net_close_entries :: proc(r: ^Net_Runtime) {
+	closed := 0
 	for &e in r.entries {
 		if (sync.atomic_load_explicit(&e.state, .Acquire) & NET_STATE_OPEN) != 0 {
 			linux.close(e.fd)
+			closed += 1
 		}
 	}
+	if closed > 0 { log.debugf("weave/net: closed %d leaked socket(s) on shutdown", closed) }
 }
 
 @(private) _net_signal :: proc(r: ^Net_Runtime) {
@@ -172,12 +186,17 @@ _net_wait :: proc(
 	active := read ? &e.read_active : &e.write_active
 	token := read ? &e.read_wait : &e.write_wait
 	{
+		arming := false
+		defer if arming && err != .None {
+			log.debugf("weave/net: epoll arm failed for fd=%d gen=%d", fd, gen)
+		}
 		sync.guard(&e.mu)
 		if sync.atomic_load_explicit(&r.dead, .Acquire) { return false, .IO }
 		if !_net_entry_open_locked(e, fd, gen) { return false, .Closed }
 		if active^ { return false, .Busy }
 		if e.registered && sync.atomic_load_explicit(edges, .Acquire) != seq { return false, .None }
 		// The reactor takes e.mu before advancing either edge sequence or consuming a waiter.
+		arming = true
 		_net_arm_et_locked(r, e) or_return
 		active^, token^ = true, w
 	}
@@ -222,11 +241,18 @@ _net_wait :: proc(
 
 @(private) net_reactor :: proc(t: ^thread.Thread) {
 	r := cast(^Net_Runtime)t.data
+	context.logger = r.logger
+	log.debug("weave/net: epoll reactor started")
+	defer log.debug("weave/net: epoll reactor stopped")
 	events: [256]linux.EPoll_Event
 	for {
 		n, errno := linux.epoll_wait(r.epoll, &events[0], len(events), -1)
 		if errno == .EINTR { continue }
-		if errno != .NONE { _net_die(r); return }
+		if errno != .NONE {
+			log.errorf("weave/net: epoll_wait failed: %v; reactor stopping", errno)
+			_net_die(r)
+			return
+		}
 		for i in 0..<int(n) {
 			gen := events[i].data.u64
 			if gen == 0 {
@@ -270,10 +296,23 @@ _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 
 @(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
 	fd, err := linux.socket(a.family, tcp ? .STREAM : .DGRAM, {.NONBLOCK, .CLOEXEC}, tcp ? .TCP : .UDP)
-	if err != .NONE { return {}, .IO }
-	if bind && (linux.bind(fd, a) != .NONE || (tcp && linux.listen(fd, 256) != .NONE)) {
-		linux.close(fd)
+	if err != .NONE {
+		log.debugf("weave/net: socket failed (tcp=%v): %v", tcp, err)
 		return {}, .IO
+	}
+	if bind {
+		if berr := linux.bind(fd, a); berr != .NONE {
+			log.debugf("weave/net: bind failed (fd=%d tcp=%v): %v", fd, tcp, berr)
+			linux.close(fd)
+			return {}, .IO
+		}
+		if tcp {
+			if lerr := linux.listen(fd, 256); lerr != .NONE {
+				log.debugf("weave/net: listen failed (fd=%d): %v", fd, lerr)
+				linux.close(fd)
+				return {}, .IO
+			}
+		}
 	}
 	return fd, .None
 }
@@ -296,16 +335,23 @@ _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 		if resumed {
 			code: i32
 			_, e := linux.getsockopt_base(fd, int(linux.Socket_API_Level.SOCKET), linux.Socket_Option.ERROR, &code)
-			if e != .NONE || code != 0 { return 0, .Failed }
+			if e != .NONE || code != 0 {
+				log.debugf("weave/net: connect failed (fd=%d getsockopt=%v so_error=%d)", fd, e, code)
+				return 0, .Failed
+			}
 		}
 		err = linux.connect(fd, a)
 		if err == .EISCONN { return 0, .Done }
 		if err == .EINTR || err == .EINPROGRESS || err == .EALREADY { return 0, .Wait }
-		if err != .NONE { return 0, .Failed }
+		if err != .NONE {
+			log.debugf("weave/net: connect failed (fd=%d): %v", fd, err)
+			return 0, .Failed
+		}
 	}
 	if err == .NONE { return n, .Done }
 	if err == .EINTR { return 0, .Retry }
 	if err == .EAGAIN || err == .EWOULDBLOCK { return 0, .Wait }
+	log.debugf("weave/net: %v failed (fd=%d): %v", op, fd, err)
 	return 0, .Failed
 }
 
@@ -366,6 +412,9 @@ _net_local :: proc(owner: u64, fd: linux.Fd, gen: u64) -> (ep: stdnet.Endpoint, 
 	a: linux.Sock_Addr_Any
 	errno := linux.getsockname(fd, &a)
 	_net_unpin(e)
-	if errno != .NONE { return {}, .IO }
+	if errno != .NONE {
+		log.debugf("weave/net: getsockname failed (fd=%d): %v", fd, errno)
+		return {}, .IO
+	}
 	return _net_endpoint(a), .None
 }

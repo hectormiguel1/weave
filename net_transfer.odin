@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import stdnet "core:net"
 import "core:sync"
 
@@ -44,7 +45,9 @@ _net_transfer :: proc(
 			if op == .Receive && n == 0 { return 0, parked, .EOF }
 			return n, parked, .None
 		case .Retry: continue
-		case .Failed: return 0, parked, .IO
+		case .Failed:
+			when ODIN_OS != .Linux { log.debugf("weave/net: %v failed (gen=%d)", op, gen) }
+			return 0, parked, .IO
 		case .Wait:
 			when ODIN_OS == .Linux {
 				did_park := _net_wait(r, fd, gen, read, seq, deadline_ns) or_return
@@ -67,6 +70,7 @@ _net_transfer :: proc(
 @(private) _net_adopt :: proc($T: typeid, r: ^Net_Runtime, fd: Socket_Fd) -> (T, Error) {
 	gen, err := _net_track(r, fd)
 	if err != .None {
+		log.debugf("weave/net: failed to track socket fd (%v)", err)
 		_net_close_fd(fd)
 		return {}, err
 	}

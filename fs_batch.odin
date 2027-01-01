@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:os"
 
 // Read_Range is one request in a batch: read up to len(dst) bytes of `path` starting at absolute `offset`.
@@ -41,11 +42,20 @@ Read_Range :: struct { path: string, dst: []byte, offset: i64 }
 read_files_at :: proc(
 	requests: []Read_Range, results: []Transfer, fs: FS = {}, deadline_ns: i64 = 0,
 ) -> (completed: int, err: Error) {
-	if len(results) < len(requests) { return 0, .Invalid }
+	if len(results) < len(requests) {
+		log.debugf("weave/fs: read_files_at results too small (%d < %d)", len(results), len(requests))
+		return 0, .Invalid
+	}
 	native := fs_is_native(fs)
-	if !native && fs.read_at == nil { return 0, .Unsupported }
+	if !native && fs.read_at == nil {
+		log.debug("weave/fs: read_files_at custom FS lacks read_at")
+		return 0, .Unsupported
+	}
 	if len(requests) == 0 { return 0, .None }
-	if tls_runtime == nil || tls_task == 0 { return 0, .No_Scope }
+	if tls_runtime == nil || tls_task == 0 {
+		log.debug("weave/fs: read_files_at called outside task")
+		return 0, .No_Scope
+	}
 	job := Batch_Read_Job{requests, results, fs, deadline_ns, tls_runtime, tls_task}
 	if native && whole_file_ring_enabled() {
 		out := batch_read(job, true)

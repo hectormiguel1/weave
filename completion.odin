@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 
 // A single owner consumes results. Publishers already hold the scheduler
@@ -40,13 +41,30 @@ completion_queue :: proc($T: typeid, capacity: int) -> (q: Completion_Queue(T)) 
 	}
 	q.methods = &methods
 	q.owner = current_task()
-	if q.owner.slot == 0 {q.err = .No_Scope;return}
-	if capacity <= 0 || capacity > max(int) / size_of(Completion_Event) {q.err = .Invalid;return}
+	if q.owner.slot == 0 {
+		log.debug("weave/completion: completion_queue rejected (outside task)")
+		q.err = .No_Scope
+		return
+	}
+	if capacity <= 0 || capacity > max(int) / size_of(Completion_Event) {
+		log.debugf("weave/completion: invalid capacity=%d", capacity)
+		q.err = .Invalid
+		return
+	}
 	context.allocator = runtime.heap_allocator()
 	state, e := new(Completion_State)
-	if e != nil {q.err = .Out_Of_Memory;return}
+	if e != nil {
+		log.errorf("weave/completion: failed to allocate state: %v", e)
+		q.err = .Out_Of_Memory
+		return
+	}
 	state.ring, e = make([]Completion_Event, capacity)
-	if e != nil {free(state);q.err = .Out_Of_Memory;return}
+	if e != nil {
+		log.errorf("weave/completion: failed to allocate ring (capacity=%d): %v", capacity, e)
+		free(state)
+		q.err = .Out_Of_Memory
+		return
+	}
 	// Only this owner can modify or traverse its list. The id prevents a
 	// destroyed alias from accidentally referring to a new allocation.
 	owner := &tls_runtime.tasks[q.owner.slot]
@@ -83,14 +101,24 @@ completion_submit :: proc(q: Completion_Queue($T), f: Future(T)) -> Error {
 	s := completion_state(q) or_return
 	if f.failed {return f.ready_error}
 	rt := tls_runtime
-	sync.guard(&rt.mutex)
-	if !future_owned_locked(rt, f.token) { return .Invalid_Future }
+	sync.lock(&rt.mutex)
+	if !future_owned_locked(rt, f.token) {
+		sync.unlock(&rt.mutex)
+		log.debug("weave/completion: submit rejected (invalid future)")
+		return .Invalid_Future
+	}
 	t := &rt.tasks[f.token.slot]
-	if s.pending == len(s.ring) {return .Capacity}
+	if s.pending == len(s.ring) {
+		cap_len := len(s.ring)
+		sync.unlock(&rt.mutex)
+		log.debugf("weave/completion: submit rejected (queue full, capacity=%d)", cap_len)
+		return .Capacity
+	}
 	t.completion, t.completion_index = s, s.sequence
 	s.sequence += 1
 	s.pending += 1
 	if t.state == .Complete {completion_publish_locked(rt, f.token.slot)}
+	sync.unlock(&rt.mutex)
 	return .None
 }
 
@@ -149,6 +177,7 @@ completion_destroy :: proc(q: Completion_Queue($T)) {
 	rt := tls_runtime
 	owner := &rt.tasks[q.owner.slot]
 	if s.pending != 0 {
+		log.debugf("weave/completion: destroying queue with %d pending future(s); detaching", s.pending)
 		sync.lock(&rt.mutex)
 		for slot := owner.child_head; slot != 0; slot = rt.tasks[slot].sibling_next {
 			if rt.tasks[slot].completion == s {rt.tasks[slot].completion = nil}

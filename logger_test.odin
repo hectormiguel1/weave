@@ -75,3 +75,66 @@ logger_test_root_override_stays_local :: proc(t: ^testing.T) {
 	testing.expect_value(t, startup, Logger_Test_Counts{1, 1, 1, 1, 1, 0})
 	testing.expect_value(t, overridden, Logger_Test_Counts{local = 1})
 }
+
+@(test)
+logger_test_background_threads_inherit_startup_logger :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		Logger_Probe :: struct { seen: int }
+		probe_proc :: proc(
+			data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location,
+		) {
+			if text == "weave/net: epoll reactor started" || text == "weave/net: kqueue reactor started" {
+				sync.atomic_add(&(^Logger_Probe)(data).seen, 1)
+			}
+		}
+		sync.guard(&run_lock)
+		probe: Logger_Probe
+		expected := log.Logger{procedure = probe_proc, data = &probe}
+		saved := context.logger
+		context.logger = expected
+		defer context.logger = saved
+		err := run_with_data(proc(want: log.Logger) -> Error {
+			when ODIN_OS != .Windows {
+				nr := _net_runtime(runtime_id())
+				if nr == nil || nr.logger.procedure != want.procedure || nr.logger.data != want.data {
+					return .Invalid
+				}
+			}
+			when POOL_NATIVE_RING_SUPPORTED {
+				p, direct := current_pools()
+				if p == nil { return .Closed }
+				defer release_current_pools(p, direct)
+				logger := p.uring.logger
+				if p.uring.available && (logger.procedure != want.procedure || logger.data != want.data) {
+					return .Invalid
+				}
+			}
+			return .None
+		}, expected, {workers = 1, enable_uring = true})
+		testing.expect_value(t, err, Error.None)
+		testing.expect_value(t, sync.atomic_load(&probe.seen), 1)
+	}
+}
+
+when POOL_NATIVE_RING_SUPPORTED {
+	@(test)
+	logger_test_full_ring_logs_after_unlock :: proc(t: ^testing.T) {
+		err := run_serialised(proc() -> Error {
+			Probe :: struct { ring: Ring, unlocked: bool }
+			probe: Probe
+			for &q in probe.ring.requests { q.used = true }
+			observe :: proc(
+				data: rawptr, level: log.Level, text: string, options: log.Options, location := #caller_location,
+			) {
+				p := (^Probe)(data)
+				p.unlocked = sync.mutex_try_lock(&p.ring.lock)
+				if p.unlocked { sync.mutex_unlock(&p.ring.lock) }
+			}
+			context.logger = {procedure = observe, data = &probe}
+			n, err := ring_wave(&probe.ring, -1, .Read, {{}}, {{}}, 0)
+			if n != 0 || err != .Capacity || !probe.unlocked { return .Invalid }
+			return .None
+		}, {workers = 1})
+		testing.expect_value(t, err, Error.None)
+	}
+}
