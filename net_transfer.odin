@@ -77,15 +77,16 @@ _net_transfer :: proc(
 	return {runtime = runtime_id(), fd = fd, generation = gen}, .None
 }
 
-@(private) _net_bound :: proc($T: typeid, endpoint: stdnet.Endpoint) -> (sock: T, err: Error) {
+@(private) _net_bound :: proc($T: typeid, endpoint: stdnet.Endpoint, reuse := false) -> (sock: T, err: Error) {
 	r := _net_scope(runtime_id()) or_return
 	a := _net_address(endpoint) or_return
-	fd := _net_open(&a, T == TCP_Socket, true) or_return
+	fd := _net_open(&a, T == TCP_Socket, true, reuse) or_return
 	return _net_adopt(T, r, fd)
 }
 
-listen_tcp :: proc(endpoint: stdnet.Endpoint) -> (TCP_Socket, Error) {
-	return _net_bound(TCP_Socket, endpoint)
+// `reuse_address` frees the port right after a server stops. On Windows it would also let another program take a port in use.
+listen_tcp :: proc(endpoint: stdnet.Endpoint, reuse_address := ODIN_OS != .Windows) -> (TCP_Socket, Error) {
+	return _net_bound(TCP_Socket, endpoint, reuse_address)
 }
 
 udp_socket :: proc(endpoint: stdnet.Endpoint) -> (UDP_Socket, Error) {

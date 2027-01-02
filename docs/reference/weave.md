@@ -1526,7 +1526,7 @@ Defined at [`uring.odin:55`](https://github.com/hectormiguel1/weave/blob/main/ur
 accept :: proc(sock: TCP_Socket, deadline_ns: i64 = 0) -> (child: TCP_Socket, peer: Endpoint, err: Error)
 ```
 
-Defined at [`net_transfer.odin:106`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L106).
+Defined at [`net_transfer.odin:107`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L107).
 
 ### `alloc_frame`
 
@@ -2549,7 +2549,7 @@ dial_tcp :: proc(endpoint: Endpoint, deadline_ns: i64 = 0) -> (result: TCP_Socke
 
 Deadlines bound time spent waiting for readiness. Zero means no deadline.
 
-Defined at [`net_transfer.odin:96`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L96).
+Defined at [`net_transfer.odin:97`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L97).
 
 ### `dispatcher_attach`
 
@@ -2960,10 +2960,12 @@ Defined at [`blocking_region.odin:55`](https://github.com/hectormiguel1/weave/bl
 ### `listen_tcp`
 
 ```odin
-listen_tcp :: proc(endpoint: Endpoint) -> (TCP_Socket, Error)
+listen_tcp :: proc(endpoint: Endpoint, reuse_address: bool = ODIN_OS != .Windows) -> (TCP_Socket, Error)
 ```
 
-Defined at [`net_transfer.odin:87`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L87).
+`reuse_address` frees the port right after a server stops. On Windows it would also let another program take a port in use.
+
+Defined at [`net_transfer.odin:88`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L88).
 
 ### `load_blob`
 
@@ -3599,7 +3601,7 @@ Defined at [`stream.odin:64`](https://github.com/hectormiguel1/weave/blob/main/s
 recv :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:114`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L114).
+Defined at [`net_transfer.odin:115`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L115).
 
 ### `recv_from`
 
@@ -3607,7 +3609,7 @@ Defined at [`net_transfer.odin:114`](https://github.com/hectormiguel1/weave/blob
 recv_from :: proc(sock: UDP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, peer: Endpoint, err: Error)
 ```
 
-Defined at [`net_transfer.odin:126`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L126).
+Defined at [`net_transfer.odin:127`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L127).
 
 ### `remove_path`
 
@@ -3986,7 +3988,7 @@ Defined at [`sync.odin:31`](https://github.com/hectormiguel1/weave/blob/main/syn
 send :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:120`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L120).
+Defined at [`net_transfer.odin:121`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L121).
 
 ### `send_all`
 
@@ -3996,7 +3998,7 @@ send_all :: proc(sock: TCP_Socket, buf: []u8, deadline_ns: i64 = 0) -> (done: in
 
 Bound uninterrupted progress without yielding again after a Linux reactor park.
 
-Defined at [`net_transfer.odin:141`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L141).
+Defined at [`net_transfer.odin:142`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L142).
 
 ### `send_to`
 
@@ -4004,7 +4006,7 @@ Defined at [`net_transfer.odin:141`](https://github.com/hectormiguel1/weave/blob
 send_to :: proc(sock: UDP_Socket, buf: []u8, endpoint: Endpoint, deadline_ns: i64 = 0) -> (n: int, err: Error)
 ```
 
-Defined at [`net_transfer.odin:133`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L133).
+Defined at [`net_transfer.odin:134`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L134).
 
 ### `set_deadline_ns`
 
@@ -4304,7 +4306,7 @@ Defined at [`stream.odin:73`](https://github.com/hectormiguel1/weave/blob/main/s
 udp_socket :: proc(endpoint: Endpoint) -> (UDP_Socket, Error)
 ```
 
-Defined at [`net_transfer.odin:91`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L91).
+Defined at [`net_transfer.odin:92`](https://github.com/hectormiguel1/weave/blob/main/net_transfer.odin#L92).
 
 ### `uring_enter_kernel`
 

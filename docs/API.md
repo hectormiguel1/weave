@@ -631,7 +631,7 @@ app :: proc() -> w.Error {
 
 ## Sockets
 
-- `listen_tcp(endpoint)`, `dial_tcp(endpoint, deadline_ns)`, `accept(listener, deadline_ns)` and `local_endpoint(sock)` use `core:net` endpoints. The deadline argument is optional and defaults to none.
+- `listen_tcp(endpoint)`, `dial_tcp(endpoint, deadline_ns)`, `accept(listener, deadline_ns)` and `local_endpoint(sock)` use `core:net` endpoints. The deadline argument is optional and defaults to none. `listen_tcp` also takes `reuse_address`, which frees the port right after a server stops. It is on by default, except on Windows.
 - `recv(sock, buf, deadline_ns)` returns `(n, err)`. A closed peer gives `(0, .EOF)` for a non-empty buffer. An empty TCP buffer returns `(0, .None)` without parking. A socket deadline bounds time parked for readiness.
 - `send` can write fewer bytes than requested. `send_all` yields between 64 KiB chunks and reports the bytes written, including on error.
 - `udp_socket`, `recv_from` and `send_to` cover datagrams. A zero-length datagram is a valid message.

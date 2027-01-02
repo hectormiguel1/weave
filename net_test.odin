@@ -169,6 +169,27 @@ net_tcp_loopback_delayed_client :: proc(t: ^testing.T) {
 }
 
 @(test)
+net_tcp_listener_gets_its_port_back :: proc(t: ^testing.T) {
+	err := run(proc() -> Error {
+		endpoint := net_loopback_endpoint()
+		for _ in 0 ..< 2 { // the first takes a free port, the second the same one
+			listener := listen_tcp(endpoint) or_return
+			defer close(listener)
+			endpoint = local_endpoint(listener) or_return
+			client := dial_tcp(endpoint) or_return
+			defer close(client)
+			server, _ := accept(listener) or_return
+			close(server) // the side that closes first keeps the port for a minute
+		}
+		when ODIN_OS == .Linux { // without it the port is still taken
+			if _, refused := listen_tcp(endpoint, reuse_address = false); refused != .IO { return .Invalid }
+		}
+		return .None
+	})
+	testing.expect_value(t, err, Error.None)
+}
+
+@(test)
 net_tcp_rejects_missing_address :: proc(t: ^testing.T) {
 	_, missing_err := _net_address({})
 	testing.expect_value(t, missing_err, Error.Invalid)
