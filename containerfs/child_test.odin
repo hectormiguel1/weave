@@ -1,3 +1,4 @@
+#+test
 package containerfs
 
 import "core:sync"

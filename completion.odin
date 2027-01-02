@@ -1,7 +1,9 @@
 package weave
 
 import "base:runtime"
+@(require)
 import "core:log"
+@(require)
 import "core:sync"
 
 // A single owner consumes results. Publishers already hold the scheduler

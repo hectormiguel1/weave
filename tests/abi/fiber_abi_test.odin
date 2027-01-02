@@ -1,3 +1,4 @@
+#+test
 package fiber_abi_test
 
 // Real-switch ABI tests for the Linux amd64 fiber primitives. Every test that

@@ -1,6 +1,8 @@
 package weave
 
+@(require)
 import "core:log"
+@(require)
 import "core:sync"
 
 // Validate the entire group before consuming any result. An owner cannot

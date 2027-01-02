@@ -1,3 +1,4 @@
+#+test
 package weave
 
 import "base:runtime"
@@ -5,6 +6,7 @@ import "core:fmt"
 import "core:io"
 import "core:mem"
 import "core:os"
+@(require)
 import "core:sync"
 import "core:testing"
 import "core:time"

@@ -1,3 +1,4 @@
+#+test
 #+build linux amd64
 
 package weave

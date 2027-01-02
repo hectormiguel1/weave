@@ -1,3 +1,4 @@
+#+test
 package weave
 
 import "core:net"

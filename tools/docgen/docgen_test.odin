@@ -1,3 +1,4 @@
+#+test
 package main
 
 import docfmt "core:odin/doc-format"

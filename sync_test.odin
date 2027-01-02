@@ -1,3 +1,4 @@
+#+test
 package weave
 
 // Wait group tests that block through the real scheduler. Run with
