@@ -218,8 +218,12 @@ resolve_source :: proc(
 
 @(private) catalog_borrow :: proc(q: Catalog_Request, wait: bool) -> (view: View, err: w.Error) {
 	if q.offset < 0 || q.size < -1 { return {}, .Invalid }
-	c, r, blob := resolve_source(q.t, q.path, wait) or_return
+	c, r, blob := select_entry(q, wait) or_return
 	return borrow_selected({c, q.path, q.offset, q.size}, r, blob, wait)
+}
+
+@(private) select_in_catalog :: proc(q: Catalog_Request, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+	return resolve_source(q.t, q.path, wait)
 }
 
 catalog_try_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, w.Error) {

@@ -352,7 +352,7 @@ Mounting the child decodes the parent member once and pins those bytes until chi
 
 A plain member shares its mapped or decoded backing. A compressed leaf decodes in full on its first read, even for a small range. Independently compressed blocks can be indexed separately to bound that cost.
 
-`cf.filesystem(&inner)` makes the same decoded bytes available through ordinary Weave file reads. These calls use the blocking pool and copy into owned or caller-supplied memory. The [compressed pack example](https://github.com/hectormiguel1/weave/blob/main/examples/compressed_pack/main.odin) exercises both paths.
+`cf.filesystem(&inner)` makes the same decoded bytes available through ordinary Weave file reads. These calls use the blocking pool and copy into owned or caller-supplied memory. Reading a whole member that nobody has cached decodes it straight into that memory and leaves the cache as it is. Borrow a view when several readers share the bytes. The [compressed pack example](https://github.com/hectormiguel1/weave/blob/main/examples/compressed_pack/main.odin) exercises both paths.
 
 ### Cache and expansion limits
 
