@@ -45,6 +45,15 @@ compressed_members_and_independent_subviews :: proc(t: ^testing.T) {
 		defer delete(out)
 		testing.expect_value(t, e, w.Error.None)
 		testing.expect_value(t, string(out), string(plain))
+		testing.expect_value(t, cache_usage(&c.cache.local), 0) // load leaves the cache alone
+		_, cold = try_view(&c, "asset")
+		testing.expect_value(t, cold, w.Error.Busy)
+		first: [1]byte
+		testing.expect_value(t, fs.read_at(fs.data, "asset", first[:], 0).err, w.Error.None)
+		warm, we := fs.load(fs.data, "asset", context.allocator)
+		defer delete(warm)
+		testing.expect_value(t, we, w.Error.None)
+		testing.expect_value(t, string(warm), string(plain))
 		v, err := try_view(&c, "asset", 1, 12)
 		testing.expect_value(t, err, w.Error.None)
 		testing.expect_value(t, string(v.bytes), string(plain[1:13]))

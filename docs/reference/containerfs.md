@@ -297,7 +297,7 @@ catalog_destroy :: proc(t: ^Catalog) -> Error
 Quiesce direct users of borrowed container pointers before teardown.
 Outstanding leases and rings return Busy before any source is retired.
 
-Defined at [`containerfs/catalog.odin:247`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L247).
+Defined at [`containerfs/catalog.odin:251`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L251).
 
 ### `catalog_filesystem`
 
@@ -305,7 +305,7 @@ Defined at [`containerfs/catalog.odin:247`](https://github.com/hectormiguel1/wea
 catalog_filesystem :: proc(t: ^Catalog) -> FS
 ```
 
-Defined at [`containerfs/catalog.odin:233`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L233).
+Defined at [`containerfs/catalog.odin:237`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L237).
 
 ### `catalog_loose`
 
@@ -354,7 +354,7 @@ Defined at [`containerfs/catalog.odin:151`](https://github.com/hectormiguel1/wea
 catalog_try_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, Error)
 ```
 
-Defined at [`containerfs/catalog.odin:225`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L225).
+Defined at [`containerfs/catalog.odin:229`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L229).
 
 ### `catalog_view`
 
@@ -362,7 +362,7 @@ Defined at [`containerfs/catalog.odin:225`](https://github.com/hectormiguel1/wea
 catalog_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, Error)
 ```
 
-Defined at [`containerfs/catalog.odin:229`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L229).
+Defined at [`containerfs/catalog.odin:233`](https://github.com/hectormiguel1/weave/blob/main/containerfs/catalog.odin#L233).
 
 ### `filesystem`
 
@@ -384,7 +384,10 @@ load :: proc(data: rawptr, path: string, allocator: Allocator) -> ([]u8, Error)
 load returns a fresh copy of entry `path`, allocated with `allocator`. The result is non-nil and the caller
 frees it with delete. Unknown paths return .Invalid. Allocation failure returns .Out_Of_Memory.
 
-Defined at [`containerfs/container.odin:238`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L238).
+A compressed entry that is not in the cache is decoded straight into the caller's memory, and the cache stays
+as it is. Use view for bytes that several readers share.
+
+Defined at [`containerfs/container.odin:241`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L241).
 
 ### `mount`
 
@@ -437,7 +440,7 @@ mount_empty :: proc(c: ^Container, paths: Path_Mode = .Exact) -> (err: Error)
 Start an empty writable tree without an OS file. The same unmount and
 lease rules apply to this container and any children mounted inside it.
 
-Defined at [`containerfs/container.odin:369`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L369).
+Defined at [`containerfs/container.odin:378`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L378).
 
 ### `mount_populated`
 
@@ -472,7 +475,7 @@ Defined at [`containerfs/container.odin:215`](https://github.com/hectormiguel1/w
 release_view :: proc(v: ^View)
 ```
 
-Defined at [`containerfs/view.odin:104`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L104).
+Defined at [`containerfs/view.odin:113`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L113).
 
 ### `subview`
 
@@ -482,7 +485,7 @@ subview :: proc(parent: ^View, offset: int, size: int) -> (view: View, err: Erro
 
 A subview has its own lease and may outlive the original View.
 
-Defined at [`containerfs/view.odin:91`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L91).
+Defined at [`containerfs/view.odin:100`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L100).
 
 ### `try_view`
 
@@ -518,7 +521,7 @@ view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -> (V
 view is the task API. Cold decodes and contended edits use a pool job.
 If cancellation wins during a decode, release the worker's lease here.
 
-Defined at [`containerfs/view.odin:86`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L86).
+Defined at [`containerfs/view.odin:95`](https://github.com/hectormiguel1/weave/blob/main/containerfs/view.odin#L95).
 
 ### `view_ring_close`
 
@@ -612,5 +615,5 @@ with_view calls fn with a zero-copy, read-only view of entry `path`. The view is
 fn must not keep it. The container stays pinned for the whole call, so unmount returns .Busy from inside fn.
 An empty entry gives an empty view. Unknown paths return .Invalid.
 
-Defined at [`containerfs/container.odin:258`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L258).
+Defined at [`containerfs/container.odin:267`](https://github.com/hectormiguel1/weave/blob/main/containerfs/container.odin#L267).
 

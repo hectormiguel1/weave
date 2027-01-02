@@ -234,13 +234,22 @@ read_at :: proc(data: rawptr, path: string, dst: []byte, offset: i64) -> w.Trans
 /*
 load returns a fresh copy of entry `path`, allocated with `allocator`. The result is non-nil and the caller
 frees it with delete. Unknown paths return .Invalid. Allocation failure returns .Out_Of_Memory.
+
+A compressed entry that is not in the cache is decoded straight into the caller's memory, and the cache stays
+as it is. Use view for bytes that several readers share.
 */
 load :: proc(data: rawptr, path: string, allocator: runtime.Allocator) -> ([]byte, w.Error) {
 	return load_member(View_Request{(^Container)(data), path, 0, -1}, allocator)
 }
 
 @(private) load_member :: proc(req: $Q, allocator: runtime.Allocator) -> (data: []byte, err: w.Error) {
-	v := lookup_view(req, true) or_return
+	c, r, blob := select_entry(req, true) or_return
+	if blob == nil && r.slot != nil && sync.atomic_load(&r.slot.refs) <= 0 {
+		defer unpin(c)
+		out := decode(r.slot, c.backing[r.offset:r.offset+r.size], allocator) or_return
+		return out[:], .None
+	}
+	v := borrow_selected({c, req.path, 0, -1}, r, blob, true) or_return
 	defer release_view(&v)
 	bytes := v.bytes
 	buf, alloc_err := make([]byte, max(1, len(bytes)), allocator)

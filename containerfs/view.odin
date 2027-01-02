@@ -18,12 +18,21 @@ try_view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -
 }
 
 @(private) borrow :: proc(req: View_Request, allow_decode: bool) -> (view: View, err: w.Error) {
-	c := req.c
-	if c == nil || req.offset < 0 || req.size < -1 { return {}, .Invalid }
-	pin(c) or_return
-	r, blob, lookup_err := member(c, req.path, allow_decode)
-	if lookup_err != .None { unpin(c); return {}, lookup_err }
+	if req.offset < 0 || req.size < -1 { return {}, .Invalid }
+	_, r, blob := select_entry(req, allow_decode) or_return
 	return borrow_selected(req, r, blob, allow_decode)
+}
+
+// Pins the container and takes a reference to the version of the entry. The caller owns both.
+@(private) select_entry :: proc{select_mounted, select_in_catalog}
+
+@(private) select_mounted :: proc(req: View_Request, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+	c = req.c
+	if c == nil { return nil, nil, nil, .Invalid }
+	pin(c) or_return
+	r, blob, err = member(c, req.path, wait)
+	if err != .None { unpin(c) }
+	return
 }
 
 // Takes ownership of both the mount pin and the selected version reference.

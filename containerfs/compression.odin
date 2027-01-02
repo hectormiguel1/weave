@@ -89,12 +89,12 @@ cache_init :: proc(cache: ^Decode_Cache, records: []Record, opts: Mount_Options,
 	return .None
 }
 
-// Decoded data is shared across workers. Always use the thread-safe heap,
-// regardless of the allocator that owns the immutable index.
-@(private) decode :: proc(s: ^Decode_Slot, stored: []byte) -> ([dynamic]byte, w.Error) {
+// Cached data is shared across workers and lives on the thread-safe heap, regardless of the allocator that owns the
+// immutable index. Only load asks for other memory. Mounting has checked the size against the ratio and the limit.
+@(private) decode :: proc(s: ^Decode_Slot, stored: []byte, allocator: runtime.Allocator) -> ([dynamic]byte, w.Error) {
 	heap := runtime.heap_allocator()
 	limit := max(1, s.size)
-	out, alloc_err := make([dynamic]byte, 0, min(limit, 64<<10), heap)
+	out, alloc_err := make([dynamic]byte, 0, limit, allocator)
 	if alloc_err != nil { return nil, .Out_Of_Memory }
 	input := stored
 	ctx := compress.init_context_from_slice(&input, &out)
@@ -228,7 +228,7 @@ cache_init :: proc(cache: ^Decode_Cache, records: []Record, opts: Mount_Options,
 	sync.atomic_store(&s.refs, -1)
 	sync.unlock(&cache.budget.mu)
 
-	data, err := decode(s, stored)
+	data, err := decode(s, stored, runtime.heap_allocator())
 	sync.lock(&cache.budget.mu)
 	if err == .None {
 		s.data = data
