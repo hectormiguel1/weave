@@ -1,0 +1,24 @@
+[book]
+title = "Weave"
+description = "Cooperative task runtime for Odin: architecture, internals, guides, and API reference."
+authors = ["Hector R."]
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "build/book"
+create-missing = false
+
+[output.html]
+site-url = "/weave/"
+git-repository-url = "https://github.com/hectormiguel1/weave"
+edit-url-template = "https://github.com/hectormiguel1/weave/edit/main/{path}"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+no-section-label = true
+additional-css = ["docs/theme/custom.css"]
+
+[output.html.search]
+enable = true
+limit-results = 30
+copy-js = true

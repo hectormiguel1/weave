@@ -6,7 +6,7 @@ Build and run from the repository root with the pinned compiler.
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build examples/bench -o:speed -out:build/bench
+odin run tools/weave-tool -- nasm -- odin build examples/bench -o:speed -out:build/bench
 build/bench joins 10000
 build/bench parked 10000
 build/bench yields 1000000

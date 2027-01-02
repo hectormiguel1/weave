@@ -67,7 +67,9 @@ async_scope :: proc{async_scope0_opts, async_scope0_policy, async_scope1_opts, a
 	return scope0_report_opts(fn, Scope_Options{policy = policy})
 }
 
-@(private) scope1_report_opts :: proc(fn: proc($A) -> Error, arg: A, opts: Scope_Options = {}) -> (Scope_Report, Error) {
+@(private) scope1_report_opts :: proc(
+	fn: proc($A) -> Error, arg: A, opts: Scope_Options = {},
+) -> (Scope_Report, Error) {
 	return scope_join(fn, arg, opts)
 }
 

@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 
 import w ".."
 
@@ -26,16 +27,30 @@ import w ".."
 
 @(private) async_mount_entry :: proc(args: Async_Mount_Args) -> (w.Unit, w.Error) {
 	mount_err, wait_err, ran := w.blocking_until_outcome(async_mount_worker, args, args.deadline_ns)
-	if !ran { return {}, wait_err }
-	if mount_err != .None { return {}, mount_err }
+	if !ran {
+		log.debugf("containerfs: async_mount %q skipped (%v)", args.path, wait_err)
+		return {}, wait_err
+	}
+	if mount_err != .None {
+		log.debugf("containerfs: async_mount %q failed (%v)", args.path, mount_err)
+		return {}, mount_err
+	}
 
 	// A deadline or cancellation can be reported after the blocking worker has
 	// successfully mounted the container. In that case, undo only this mount on
 	// a blocking worker before returning the late error to the Future's owner.
 	if wait_err != .None {
+		log.debugf("containerfs: async_mount %q hit late %v; rolling back", args.path, wait_err)
 		cleanup_err, cleanup_ran, pool_err := w.pool_run_cleanup(.Blocking, unmount, args.container)
-		if !cleanup_ran || pool_err != .None { return {}, pool_err }
-		if cleanup_err != .None { return {}, cleanup_err }
+		if !cleanup_ran || pool_err != .None {
+			log.errorf("containerfs: async_mount rollback dispatch failed for %q (ran=%v err=%v)",
+				args.path, cleanup_ran, pool_err)
+			return {}, pool_err
+		}
+		if cleanup_err != .None {
+			log.errorf("containerfs: async_mount rollback unmount failed for %q (%v)", args.path, cleanup_err)
+			return {}, cleanup_err
+		}
 	}
 	return {}, wait_err
 }
@@ -51,7 +66,10 @@ discarding the container, including when the Future's Unit result is ignored.
 If the blocking operation completes after its deadline or cancellation, this
 function unmounts the mount on a blocking worker and returns that late error.
 */
-async_mount :: proc(c: ^Container, path: string, entries: []Entry, deadline_ns: i64 = 0, options: Mount_Options = {}) -> w.Future(w.Unit) {
+async_mount :: proc(
+	c: ^Container, path: string, entries: []Entry,
+	deadline_ns: i64 = 0, options: Mount_Options = {},
+) -> w.Future(w.Unit) {
 	return w.async(async_mount_entry, Async_Mount_Args{
 		container = c,
 		path = path,
@@ -71,7 +89,10 @@ On .None, the caller owns the child mount and must unmount it, even when the
 Future's Unit result is ignored. A late deadline or cancellation after a
 successful mount triggers cleanup on a blocking worker.
 */
-async_mount_child :: proc(c: ^Container, parent: ^Container, path: string, entries: []Entry, deadline_ns: i64 = 0, options: Mount_Options = {}) -> w.Future(w.Unit) {
+async_mount_child :: proc(
+	c: ^Container, parent: ^Container, path: string, entries: []Entry,
+	deadline_ns: i64 = 0, options: Mount_Options = {},
+) -> w.Future(w.Unit) {
 	return w.async(async_mount_entry, Async_Mount_Args{
 		container = c,
 		parent = parent,

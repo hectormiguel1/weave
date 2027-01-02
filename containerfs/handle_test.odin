@@ -1,3 +1,4 @@
+#+test
 package containerfs
 import w ".."
 import "core:testing"

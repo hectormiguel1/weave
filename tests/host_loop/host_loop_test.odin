@@ -1,3 +1,4 @@
+#+test
 // Tests for the UI-thread host in examples/host_loop/host.
 //
 // Run from the repository root. Each test keeps its state on its own stack or

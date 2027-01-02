@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 
 // Chan is a typed FIFO channel. Capacity zero selects rendezvous behavior.
@@ -45,18 +46,24 @@ Chan_Waiter :: struct($T: typeid) {
 }
 
 chan_init :: proc($T: typeid, capacity: int) -> (Chan(T), Error) {
-	if capacity < 0 { return {}, .Invalid }
+	if capacity < 0 {
+		log.debugf("weave/chan: invalid capacity=%d", capacity)
+		return {}, .Invalid
+	}
 	c: Chan(T)
 	c.capacity = capacity
 	// Zero-sized tokens need only the count. No backing allocation or
 	// addressable element exists for Unit channels.
 	when size_of(T) != 0 {
 		if capacity > 0 {
-			if capacity > max(int)/size_of(T) { return {}, .Out_Of_Memory }
+			if capacity > max(int)/size_of(T) {
+				log.debugf("weave/chan: capacity=%d overflows buffer size", capacity)
+				return {}, .Out_Of_Memory
+			}
 			allocator := context.allocator
 			buf, err := make([]T, capacity, allocator)
-			if err != nil || len(buf) != capacity {
-				if len(buf) > 0 { delete(buf, allocator) }
+			if err != nil {
+				log.errorf("weave/chan: failed to allocate buffer (capacity=%d): %v", capacity, err)
 				return {}, .Out_Of_Memory
 			}
 			c.buffer = buf
@@ -201,11 +208,16 @@ chan_try_recv :: proc(c: ^Chan($T)) -> (T, Error) {
 // different case already completed is skipped, so its claim is not overwritten.
 close_channel :: proc(c: ^Chan($T)) -> Error {
 	chan_lock(c)
-	defer chan_unlock(c)
-	if c.closed { return .Closed }
+	if c.closed {
+		chan_unlock(c)
+		return .Closed
+	}
 	c.closed = true
-	for chan_claim(&c.receivers, .Closed) != nil {}
-	for chan_claim(&c.senders, .Closed) != nil {}
+	woken := 0
+	for chan_claim(&c.receivers, .Closed) != nil { woken += 1 }
+	for chan_claim(&c.senders, .Closed) != nil { woken += 1 }
+	chan_unlock(c)
+	if woken > 0 { log.debugf("weave/chan: closed (woke=%d)", woken) }
 	return .None
 }
 
@@ -218,7 +230,9 @@ chan_closed :: proc(c: ^Chan($T)) -> bool {
 chan_destroy :: proc(c: ^Chan($T)) -> Error {
 	chan_lock(c)
 	if !c.closed || c.senders.first != nil || c.receivers.first != nil {
+		closed, has_senders, has_receivers := c.closed, c.senders.first != nil, c.receivers.first != nil
 		chan_unlock(c)
+		log.debugf("weave/chan: destroy busy (closed=%v senders=%v receivers=%v)", closed, has_senders, has_receivers)
 		return .Busy
 	}
 	buf, allocator := c.buffer, c.allocator

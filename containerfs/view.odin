@@ -1,5 +1,6 @@
 package containerfs
 
+import "core:log"
 import "core:sync"
 import w ".."
 
@@ -16,19 +17,30 @@ try_view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -
 	return borrow({c, path, offset, size}, false)
 }
 
-@(private) borrow :: proc(req: View_Request, allow_decode: bool) -> (View, w.Error) {
-	c := req.c
-	if c == nil || req.offset < 0 || req.size < -1 { return {}, .Invalid }
-	if err := pin(c); err != .None { return {}, err }
-	r, blob, lookup_err := member(c, req.path, allow_decode)
-	if lookup_err != .None { unpin(c); return {}, lookup_err }
+@(private) borrow :: proc(req: View_Request, allow_decode: bool) -> (view: View, err: w.Error) {
+	if req.offset < 0 || req.size < -1 { return {}, .Invalid }
+	_, r, blob := select_entry(req, allow_decode) or_return
 	return borrow_selected(req, r, blob, allow_decode)
+}
+
+// Pins the container and takes a reference to the version of the entry. The caller owns both.
+@(private) select_entry :: proc{select_mounted, select_in_catalog}
+
+@(private) select_mounted :: proc(req: View_Request, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+	c = req.c
+	if c == nil { return nil, nil, nil, .Invalid }
+	pin(c) or_return
+	r, blob, err = member(c, req.path, wait)
+	if err != .None { unpin(c) }
+	return
 }
 
 // Takes ownership of both the mount pin and the selected version reference.
 // No directory lookup is needed after the catalog reservation is dropped.
 @(private)
-borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool) -> (View, w.Error) {
+borrow_selected :: proc(
+	req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_decode: bool,
+) -> (view: View, err: w.Error) {
 	c := req.c
 	keep := false
 	defer if !keep {
@@ -48,9 +60,7 @@ borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_d
 		if !try_borrow(r.slot) { return {}, .Busy }
 		bytes = r.slot.data[:]
 	} else {
-		err: w.Error
-		bytes, err = entry_bytes(c, r)
-		if err != .None { return {}, err }
+		bytes = entry_bytes(c, r) or_return
 	}
 	keep = true
 	return View{bytes[req.offset:end], c, r.slot, nil}, .None
@@ -70,8 +80,12 @@ borrow_selected :: proc(req: View_Request, r: ^Record, blob: ^Edit_Blob, allow_d
 		return {v, e}
 	}, req)
 	if wait_err != .None {
+		log.debugf("containerfs: view request %q failed after wait (%v); releasing view", req.path, wait_err)
 		release_view(&res.view)
 		return {}, wait_err
+	}
+	if res.err != .None {
+		log.debugf("containerfs: view request %q failed (%v)", req.path, res.err)
 	}
 	return res.view, res.err
 }
@@ -83,11 +97,11 @@ view :: proc(c: ^Container, path: string, offset: i64 = 0, size: i64 = -1) -> (V
 }
 
 // A subview has its own lease and may outlive the original View.
-subview :: proc(parent: ^View, offset, size: int) -> (View, w.Error) {
+subview :: proc(parent: ^View, offset, size: int) -> (view: View, err: w.Error) {
 	if parent == nil || parent.owner == nil || offset < 0 || size < 0 || offset > len(parent.bytes)-size {
 		return {}, .Invalid
 	}
-	if err := pin(parent.owner); err != .None { return {}, err }
+	pin(parent.owner) or_return
 	if parent.slot != nil && !try_borrow(parent.slot) {
 		unpin(parent.owner)
 		return {}, .Closed

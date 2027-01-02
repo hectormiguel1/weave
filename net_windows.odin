@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import stdnet "core:net"
 import "core:sync"
 import "core:sys/windows"
@@ -31,6 +32,7 @@ Net_Entry :: struct {
 }
 
 @(private) _net_close_entries :: proc(r: ^Net_Runtime) {
+	closed := 0
 	sync.lock(&r.mu)
 	r.stopping = true
 	for &e in r.entries {
@@ -38,8 +40,10 @@ Net_Entry :: struct {
 		win.closesocket(e.fd)
 		_net_wake_dir_locked(&e.read_wait, &e.read_active, .Closed)
 		_net_wake_dir_locked(&e.write_wait, &e.write_active, .Closed)
+		closed += 1
 	}
 	sync.unlock(&r.mu)
+	if closed > 0 { log.debugf("weave/net: closed %d leaked socket(s) on shutdown", closed) }
 }
 
 @(private) _net_direction_locked :: proc(e: ^Net_Entry, read, claim: bool) -> Error {
@@ -70,7 +74,10 @@ Net_Entry :: struct {
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return false, .Closed }
 	n := win.WSAPoll(&pfd, 1, 0)
 	sync.unlock(&r.mu)
-	if n == win.SOCKET_ERROR { return false, .IO }
+	if n == win.SOCKET_ERROR {
+		log.debugf("weave/net: WSAPoll failed (wsa=%d)", win.WSAGetLastError())
+		return false, .IO
+	}
 	if n == 0 { return false, .None }
 	ready_mask := win.c_short(win.POLLERR | win.POLLHUP | win.POLLNVAL)
 	if read { ready_mask |= win.c_short(win.POLLIN) } else { ready_mask |= win.c_short(win.POLLOUT) }
@@ -128,22 +135,39 @@ Net_Entry :: struct {
 	return 0, .Invalid
 }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
-	addr_len, err := _net_address_len(a)
-	if err != .None { return {}, err }
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool, reuse := false) -> (sock: Socket_Fd, err: Error) {
+	addr_len := _net_address_len(a) or_return
 	kind := tcp ? win.SOCK_STREAM : win.SOCK_DGRAM
 	protocol := tcp ? win.IPPROTO_TCP : win.IPPROTO_UDP
 	fd := win.socket(win.c_int(a.ss_family), win.c_int(kind), win.c_int(protocol))
-	if fd == win.INVALID_SOCKET { return {}, .IO }
-	if !_net_nonblocking(fd) || (bind && (win.bind(fd, a, addr_len) == win.SOCKET_ERROR ||
-	   (tcp && win.listen(fd, 256) == win.SOCKET_ERROR))) {
+	if fd == win.INVALID_SOCKET {
+		log.debugf("weave/net: socket failed (tcp=%v wsa=%d)", tcp, win.WSAGetLastError())
+		return {}, .IO
+	}
+	if !_net_nonblocking(fd) {
+		log.debugf("weave/net: FIONBIO failed (wsa=%d)", win.WSAGetLastError())
 		win.closesocket(fd)
 		return {}, .IO
+	}
+	if bind {
+		if reuse { _ = stdnet.set_option(stdnet.TCP_Socket(fd), .Reuse_Address, true) }
+		if win.bind(fd, a, addr_len) == win.SOCKET_ERROR {
+			log.debugf("weave/net: bind failed (tcp=%v wsa=%d)", tcp, win.WSAGetLastError())
+			win.closesocket(fd)
+			return {}, .IO
+		}
+		if tcp && win.listen(fd, 256) == win.SOCKET_ERROR {
+			log.debugf("weave/net: listen failed (wsa=%d)", win.WSAGetLastError())
+			win.closesocket(fd)
+			return {}, .IO
+		}
 	}
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	ptr, size := raw_data(buf), win.c_int(min(len(buf), int(max(win.c_int))))
 	length := win.c_int(size_of(Net_Sockaddr))
 	n: win.c_int
@@ -167,7 +191,8 @@ Net_Entry :: struct {
 		if resumed {
 			code: win.c_int
 			len := win.c_int(size_of(code))
-			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR || code != 0 {
+			if win.getsockopt(fd, win.SOL_SOCKET, win.SO_ERROR, cast([^]win.c_char)&code, &len) == win.SOCKET_ERROR ||
+			   code != 0 {
 				return 0, .Failed
 			}
 			return 0, .Done
@@ -188,16 +213,18 @@ Net_Entry :: struct {
 	return 0, .Failed
 }
 
-@(private) _net_local :: proc(owner: u64, fd: win.SOCKET, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner)
-	if serr != .None { return {}, serr }
+@(private) _net_local :: proc(owner: u64, fd: win.SOCKET, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+	r := _net_scope(owner) or_return
 	sync.lock(&r.mu)
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return {}, .Closed }
 	a: win.SOCKADDR_STORAGE_LH
 	a_len := win.c_int(size_of(a))
 	result := win.getsockname(fd, &a, &a_len)
 	sync.unlock(&r.mu)
-	if result == win.SOCKET_ERROR { return {}, .IO }
+	if result == win.SOCKET_ERROR {
+		log.debugf("weave/net: getsockname failed (wsa=%d)", win.WSAGetLastError())
+		return {}, .IO
+	}
 	return _net_endpoint(a), .None
 }
 

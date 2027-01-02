@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -77,8 +78,15 @@ free_listing :: proc(entries: []Dir_Entry) {
 
 @(private) validate_change :: proc(request: FS_Change, fs: FS) -> Error {
 	ops := path_ops(fs)
-	if ops == nil || ops.change == nil { return .Unsupported }
-	if request.offset < 0 || request.offset > max(i64)-i64(len(request.bytes)) { return .Invalid }
+	if ops == nil || ops.change == nil {
+		log.debugf("weave/fs: change %v unsupported on %q", request.op, request.path)
+		return .Unsupported
+	}
+	if request.offset < 0 || request.offset > max(i64)-i64(len(request.bytes)) {
+		log.debugf("weave/fs: change %v invalid offset=%d len=%d on %q",
+			request.op, request.offset, len(request.bytes), request.path)
+		return .Invalid
+	}
 	return .None
 }
 
@@ -101,23 +109,43 @@ fs_change :: proc(request: FS_Change, fs: FS = {}, deadline_ns: i64 = 0) -> Tran
 
 @(private) native_stat :: proc(_: rawptr, path: string) -> (FS_Info, Error) {
 	heap := runtime.heap_allocator()
-	if strings.index_byte(path, 0) >= 0 { return {}, .Invalid }
+	if strings.index_byte(path, 0) >= 0 {
+		log.debugf("weave/fs: native_stat rejected NUL byte in path %q", path)
+		return {}, .Invalid
+	}
 	fi, err := os.stat_do_not_follow_links(path, heap)
-	if err != nil { return {}, map_os_error(err) }
+	if err != nil {
+		mapped := map_os_error(err)
+		log.debugf("weave/fs: native_stat %q failed: %v (err=%v)", path, err, mapped)
+		return {}, mapped
+	}
 	defer os.file_info_delete(fi, heap)
 	return native_info(fi), .None
 }
 
 @(private) native_list :: proc(_: rawptr, path: string, allocator: runtime.Allocator) -> ([]Dir_Entry, Error) {
-	if strings.index_byte(path, 0) >= 0 { return nil, .Invalid }
+	if strings.index_byte(path, 0) >= 0 {
+		log.debugf("weave/fs: native_list rejected NUL byte in path %q", path)
+		return nil, .Invalid
+	}
 	items, err := os.read_all_directory_by_path(path, allocator)
 	defer os.file_info_slice_delete(items, allocator)
-	if err != nil { return nil, map_os_error(err) }
+	if err != nil {
+		mapped := map_os_error(err)
+		log.debugf("weave/fs: native_list %q failed: %v (err=%v)", path, err, mapped)
+		return nil, mapped
+	}
 	out, ae := make([]Dir_Entry, len(items), allocator)
-	if ae != nil { return nil, .Out_Of_Memory }
+	if ae != nil {
+		log.errorf("weave/fs: native_list %q failed to allocate %d entries: %v", path, len(items), ae)
+		return nil, .Out_Of_Memory
+	}
 	for item, i in items {
 		name, e := strings.clone(item.name, allocator)
-		if e != nil { return out, .Out_Of_Memory }
+		if e != nil {
+			log.errorf("weave/fs: native_list %q failed to clone entry name: %v", path, e)
+			return out, .Out_Of_Memory
+		}
 		out[i] = {name, native_info(item)}
 	}
 	return out, .None
@@ -125,37 +153,73 @@ fs_change :: proc(request: FS_Change, fs: FS = {}, deadline_ns: i64 = 0) -> Tran
 
 @(private) native_change :: proc(_: rawptr, q: FS_Change) -> (t: Transfer) {
 	if strings.index_byte(q.path, 0) >= 0 || (q.op == .Rename && strings.index_byte(q.destination, 0) >= 0) {
+		log.debugf("weave/fs: native_change %v rejected NUL byte in path", q.op)
 		return {err = .Invalid}
 	}
 	flags := os.File_Flags{.Write}
 	switch q.op {
-	case .Mkdir: return {err = map_os_error(os.make_directory(q.path))}
+	case .Mkdir:
+		err := os.make_directory(q.path)
+		mapped := map_os_error(err)
+		if mapped != .None { log.debugf("weave/fs: mkdir %q failed: %v (err=%v)", q.path, err, mapped) }
+		return {err = mapped}
 	case .Mkdir_All:
 		mkdir_err := os.make_directory_all(q.path)
 		if mkdir_err != nil {
 			if info, e := native_stat(nil, q.path); e == .None && info.kind == .Directory { return {} }
+			mapped := map_os_error(mkdir_err)
+			log.debugf("weave/fs: mkdir_all %q failed: %v (err=%v)", q.path, mkdir_err, mapped)
+			return {err = mapped}
 		}
-		return {err = map_os_error(mkdir_err)}
-	case .Rename: return {err = map_os_error(os.rename(q.path, q.destination))}
-	case .Remove: return {err = map_os_error(os.remove(q.path))}
+		return {}
+	case .Rename:
+		err := os.rename(q.path, q.destination)
+		mapped := map_os_error(err)
+		if mapped != .None {
+			log.debugf("weave/fs: rename %q -> %q failed: %v (err=%v)", q.path, q.destination, err, mapped)
+		}
+		return {err = mapped}
+	case .Remove:
+		err := os.remove(q.path)
+		mapped := map_os_error(err)
+		if mapped != .None { log.debugf("weave/fs: remove %q failed: %v (err=%v)", q.path, err, mapped) }
+		return {err = mapped}
 	case .Create: flags += {.Create, .Excl}
 	case .Write: flags += {.Create, .Trunc}
 	case .Append: flags += {.Create, .Append}
 	case .Write_At, .Truncate:
 	}
 	f, err := os.open(q.path, flags, os.Permissions_Default_File)
-	if err != nil { return {err = map_os_error(err)} }
+	if err != nil {
+		mapped := map_os_error(err)
+		log.debugf("weave/fs: %v open %q failed: %v (err=%v)", q.op, q.path, err, mapped)
+		return {err = mapped}
+	}
 	defer {
 		close_err := map_os_error(os.close(f))
+		if close_err != .None { log.debugf("weave/fs: %v close %q failed: %v", q.op, q.path, close_err) }
 		if t.err == .None { t.err = close_err }
 	}
-	if q.op == .Truncate { return {err = map_os_error(os.truncate(f, q.offset))} }
+	if q.op == .Truncate {
+		terr := os.truncate(f, q.offset)
+		mapped := map_os_error(terr)
+		if mapped != .None {
+			log.debugf("weave/fs: truncate %q to %d failed: %v (err=%v)", q.path, q.offset, terr, mapped)
+		}
+		return {err = mapped}
+	}
 	if q.op == .Create { return {} }
 	for t.n < len(q.bytes) {
-		part := transfer_job({handle = f, write = true, p = q.bytes[t.n:], offset = q.offset+i64(t.n), positional = q.op == .Write_At})
+		part := transfer_job({
+			handle = f, write = true, p = q.bytes[t.n:],
+			offset = q.offset+i64(t.n), positional = q.op == .Write_At,
+		})
 		t.n += part.n
 		if part.err != .None { t.err = part.err; break }
 		if part.n == 0 { t.err = .IO; break }
+	}
+	if t.err != .None {
+		log.debugf("weave/fs: %v write %q failed after %d byte(s): %v", q.op, q.path, t.n, t.err)
 	}
 	return
 }

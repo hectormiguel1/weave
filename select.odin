@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 
 // Select engine. A blocked select registers one record per case under a single
@@ -67,18 +68,26 @@ chan_poll_case :: proc(cs: Select_Case($T)) -> (value: T, done: bool, err: Error
 // -1 when no case completed. Cancellation returns .Cancelled and an expired deadline
 // returns .Deadline. A default_case select polls once, never blocks, and ignores
 // deadline_ns.
-chan_select :: proc(cases: []Select_Case($T), default_case: bool = false, deadline_ns: i64 = 0) -> (index: int, value: T, err: Error) {
+chan_select :: proc(
+	cases: []Select_Case($T), default_case: bool = false, deadline_ns: i64 = 0,
+) -> (index: int, value: T, err: Error) {
 	return chan_select_reason(cases, default_case, deadline_ns, .Select)
 }
 
 // chan_select with the task-diagnostics reason of the calling operation.
-chan_select_reason :: proc(cases: []Select_Case($T), default_case: bool, deadline_ns: i64, reason: Wait_Reason) -> (index: int, value: T, err: Error) {
+chan_select_reason :: proc(
+	cases: []Select_Case($T), default_case: bool, deadline_ns: i64, reason: Wait_Reason,
+) -> (index: int, value: T, err: Error) {
 	if len(cases) == 0 {
 		if default_case { return -1, T{}, .None }
+		log.debug("weave/select: empty select without default case")
 		return -1, T{}, .Invalid
 	}
-	for cs in cases {
-		if cs.chan == nil { return -1, T{}, .Invalid }
+	for cs, idx in cases {
+		if cs.chan == nil {
+			log.debugf("weave/select: nil channel at case %d", idx)
+			return -1, T{}, .Invalid
+		}
 	}
 	if default_case {
 		if i, v, e, done := chan_poll_all(cases); done { return i, v, e }
@@ -110,7 +119,9 @@ chan_poll_all :: proc(cases: []Select_Case($T)) -> (index: int, value: T, err: E
 // winner starts again with the poll, so a peer that was ready during publication is
 // completed rather than skipped. A pass that finds the deadline passed reports
 // .Deadline only after its poll, so a case that is ready at expiry still completes.
-chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wait_Reason) -> (index: int, value: T, err: Error) {
+chan_select_block :: proc(
+	cases: []Select_Case($T), deadline_ns: i64, reason: Wait_Reason,
+) -> (index: int, value: T, err: Error) {
 	task := current_task()
 	inline_records: [SELECT_INLINE_CASES]Chan_Waiter(T)
 	heap_records: []Chan_Waiter(T)
@@ -124,8 +135,8 @@ chan_select_block :: proc(cases: []Select_Case($T), deadline_ns: i64, reason: Wa
 			}
 		}
 		allocated, alloc_err := make([]Chan_Waiter(T), len(cases))
-		if alloc_err != nil || len(allocated) != len(cases) {
-			if len(allocated) > 0 { delete(allocated) }
+		if alloc_err != nil {
+			log.errorf("weave/select: failed to allocate %d waiter records: %v", len(cases), alloc_err)
 			return -1, T{}, .Out_Of_Memory
 		}
 		heap_records = allocated

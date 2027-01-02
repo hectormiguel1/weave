@@ -1,6 +1,6 @@
 # Collecting work and moving bytes
 
-These examples run inside a Weave task and use `import w "../weave"`. See the [quick start](../README.md#quick-start) for the surrounding program.
+These examples run inside a Weave task and use `import w "../weave"`. See the [quick start](https://github.com/hectormiguel1/weave/blob/main/README.md#quick-start) for the surrounding program.
 
 ## Choose the waiting pattern
 
@@ -66,7 +66,7 @@ deliver :: proc(f: w.Future(int), queue: ^w.Dispatcher, counter: ^Counter) -> w.
 }
 ```
 
-Here the task joins the future if the queue refuses it. The [host loop](../examples/host_loop/host/host.odin) retries on `.Capacity`. For a sequence of updates, use a [stream listener](API.md#deliver-events-to-a-host-thread) and request a redraw inside the host callback.
+Here the task joins the future if the queue refuses it. The [host loop](https://github.com/hectormiguel1/weave/blob/main/examples/host_loop/host/host.odin) retries on `.Capacity`. For a sequence of updates, use a [stream listener](API.md#deliver-events-to-a-host-thread) and request a redraw inside the host callback.
 
 ### Bound parallel work
 
@@ -115,4 +115,4 @@ On Linux, `w.read_ranges_concurrent_at(&file, ranges, results, deadline_ns)` gro
 
 On Windows, set `Options.enable_iocp` to use completion ports for native file handles. Keep buffers alive through completion, including after a timeout. See the [Windows notes](WINDOWS.md#files-and-dns) for platform behavior.
 
-See the [completion benchmark](../benchmarks/completion/README.md) for the measurement method.
+See the [completion benchmark](https://github.com/hectormiguel1/weave/blob/main/benchmarks/completion/README.md) for the measurement method.

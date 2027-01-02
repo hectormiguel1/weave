@@ -1,3 +1,4 @@
+#+test
 #+build windows amd64
 
 package weave

@@ -1,3 +1,4 @@
+#+test
 package weave
 
 import "core:sync"
@@ -106,7 +107,7 @@ net_cancel_parked_send_keeps_progress :: proc(t: ^testing.T) {
 
 		total := 64 << 20
 		sender := async(net_pump_send, Net_Pump_Args{sock = server, bytes = total, seed = 17})
-		net_wait_parked(server, false)
+		if err := net_wait_parked(server, false); err != .None { _ = cancel_and_join(sender); return err }
 		sent, cerr := net_cancel_future(sender)
 		if cerr != .Cancelled { close(server); return .Invalid }
 		if sent <= 0 || sent >= total { close(server); return .Invalid }
@@ -124,11 +125,11 @@ net_cancel_parked_send_keeps_progress :: proc(t: ^testing.T) {
 @(test)
 net_cancel_read_leaves_parked_write_running :: proc(t: ^testing.T) {
 	net_test_pair(t, {workers = 2, max_tasks = 16}, proc(server, client: TCP_Socket) -> Error {
-		total := 64 << 20
+		total := 8 << 20
 		reader := async(net_recv_one, server)
-		net_wait_parked(server, true)
+		if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(reader); return err }
 		writer := async(net_pump_send, Net_Pump_Args{sock = server, bytes = total, seed = 19})
-		net_wait_parked(server, false)
+		if err := net_wait_parked(server, false); err != .None { _ = cancel_and_join(reader); _ = cancel_and_join(writer); return err }
 
 		if _, rcerr := net_cancel_future(reader); rcerr != .Cancelled { return .Invalid }
 
@@ -300,23 +301,23 @@ net_deadline_and_cancel_preserve_subsequent_waits :: proc(t: ^testing.T) {
 		buf: [4]u8
 		if _, derr := recv(server, buf[:], deadline_after(15 * time.Millisecond)); derr != .Deadline { return .Invalid }
 		reader := async(net_recv_one, server)
-		net_wait_parked(server, true)
+		if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(reader); return err }
 		if sent, serr := send_all(client, []u8{0x11, 0x22, 0x33, 0x44}); serr != .None || sent != 4 { return .Invalid }
 		if n, rerr := await(reader); rerr != .None || n != 4 { return .Invalid }
 
 		// 2. Cancelled parked recv, followed by another parked recv woken by peer send.
 		cancelled_reader := async(net_recv_one, server)
-		net_wait_parked(server, true)
+		if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(cancelled_reader); return err }
 		if _, cerr := net_cancel_future(cancelled_reader); cerr != .Cancelled { return .Invalid }
 		reader2 := async(net_recv_one, server)
-		net_wait_parked(server, true)
+		if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(reader2); return err }
 		if sent, serr := send_all(client, []u8{0x55, 0x66}); serr != .None || sent != 2 { return .Invalid }
 		if n, rerr := await(reader2); rerr != .None || n != 2 { return .Invalid }
 
 		// 3. Cancelled parked write, followed by draining peer and a fresh send_all that completes.
 		total := 64 << 20
 		writer := async(net_pump_send, Net_Pump_Args{sock = server, bytes = total, seed = 29})
-		net_wait_parked(server, false)
+		if err := net_wait_parked(server, false); err != .None { _ = cancel_and_join(writer); return err }
 		sent_before, werr := net_cancel_future(writer)
 		if werr != .Cancelled || sent_before <= 0 || sent_before >= total { return .Invalid }
 		got_before, gerr := net_recv_pattern_sizes(client, sent_before, 29, []int{65536})

@@ -1,3 +1,4 @@
+#+test
 package weave
 
 import "core:sync"
@@ -52,7 +53,11 @@ status_running_and_completed_vs_consumed :: proc(t: ^testing.T) {
 		}
 
 		f := async(status_done_value)
-		for !is_ready(f) { yield() }
+		deadline := deadline_after(100 * time.Millisecond)
+		for !is_ready(f) {
+			if deadline_expired(deadline) { _, _ = await(f); return .Deadline }
+			yield()
+		}
 
 		retained, rerr := runtime_status()
 		if rerr != .None { _, _ = await(f); return fail("runtime_status retained failed", rerr, "status test") }

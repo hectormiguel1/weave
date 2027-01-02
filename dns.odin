@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:mem/virtual"
 import "core:net"
 
@@ -27,7 +28,7 @@ before `resolve` returns.
 
 Errors: .Invalid for a malformed name or port, .IO when the lookup fails or no address exists,
 .Out_Of_Memory on allocation failure, and blocking errors as reported by `blocking`. Use resolve_until
-to bound the wait by an absolute deadline; see its notes on .Deadline.
+to bound the wait by an absolute deadline. See its notes on .Deadline.
 */
 resolve :: proc(hostname_and_maybe_port: string) -> (Resolved_Addresses, Error) {
 	return resolve_until(hostname_and_maybe_port, 0)
@@ -39,12 +40,12 @@ without a lookup, and a lookup still queued when the deadline passes is skipped.
 never abandoned: when it finishes after the deadline, its addresses are returned with .Deadline.
 A cancellation during the lookup still discards the addresses, as in resolve.
 */
-resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (Resolved_Addresses, Error) {
+resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (addrs: Resolved_Addresses, err: Error) {
 	// The SDK handles numeric endpoints before consulting any OS resolver.
 	// Keep this bounded fast path available even when every worker is busy.
 	if tls_task != 0 && !blocking_region_active() && len(hostname_and_maybe_port) <= 128 {
 		if ep, ok := net.parse_endpoint(hostname_and_maybe_port); ok {
-			if e := check_cancel(); e != .None { return {}, e }
+			check_cancel() or_return
 			if deadline_expired(deadline_ns) { return {}, .Deadline }
 			if _, v4 := ep.address.(net.IP4_Address); v4 { return {ip4 = ep, has_ip4 = true}, .None }
 			return {ip6 = ep, has_ip6 = true}, .None
@@ -60,7 +61,10 @@ resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (Res
 
 @(private) resolve_job :: proc(name: string) -> Value_Result(Resolved_Addresses) {
 	arena: virtual.Arena
-	if virtual.arena_init_growing(&arena) != .None { return {err = .Out_Of_Memory} }
+	if virtual.arena_init_growing(&arena) != .None {
+		log.errorf("weave/dns: failed to init arena for %q", name)
+		return {err = .Out_Of_Memory}
+	}
 	defer virtual.arena_destroy(&arena)
 
 	// net.resolve allocates intermediate records from context.temp_allocator.
@@ -68,7 +72,11 @@ resolve_until :: proc(hostname_and_maybe_port: string, deadline_ns: i64) -> (Res
 	context.temp_allocator = virtual.arena_allocator(&arena)
 
 	ep4, ep6, nerr := net.resolve(name)
-	if nerr != nil { return {err = map_network_error(nerr)} }
+	if nerr != nil {
+		err := map_network_error(nerr)
+		log.debugf("weave/dns: resolve %q failed: %v (err=%v)", name, nerr, err)
+		return {err = err}
+	}
 	return {value = Resolved_Addresses{
 		ip4     = ep4,
 		ip6     = ep6,

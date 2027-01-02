@@ -84,7 +84,7 @@ job :: proc(args: Args) -> w.Error {
 
 `then_on` reserves a slot before it consumes the future. A `.Capacity` refusal leaves the future intact, so the task can await it, join it, or retry. After admission the queue owns the completion storage and frees it after delivery or discard.
 
-For a result that owns memory, use `w.then_on_owned(f, d, on_value, on_discard)`. With a capture, put it between `d` and `on_value`. Both callbacks have the same signature. Admission refusal leaves the future and capture with the caller. After consumption, exactly one callback owns the result and capture. Delivery runs on the attached pump thread. Discard runs on the closing thread, or on the producer if publication fails. Both paths run outside the dispatcher mutex. Keep borrowed pointers live through that callback. See the [Blob tests](../dispatcher_owned_test.odin).
+For a result that owns memory, use `w.then_on_owned(f, d, on_value, on_discard)`. With a capture, put it between `d` and `on_value`. Both callbacks have the same signature. Admission refusal leaves the future and capture with the caller. After consumption, exactly one callback owns the result and capture. Delivery runs on the attached pump thread. Discard runs on the closing thread, or on the producer if publication fails. Both paths run outside the dispatcher mutex. Keep borrowed pointers live through that callback. See the [Blob tests](https://github.com/hectormiguel1/weave/blob/main/dispatcher_owned_test.odin).
 
 ## Streams
 
@@ -120,4 +120,4 @@ w.dispatcher_destroy(&d) or_return
 
 `dispatcher_close` returns `.Busy` while a listener or reservation remains. Pending items also block close unless you request discard. Close streams and drain first. `dispatcher_destroy` needs a closed queue with no items, listeners, reservations, pumps, wakes, or discards in flight. After destroy, posts return `.Closed`.
 
-Join producers before destroying streams or the dispatcher. The allocator used at initialization must remain available on every posting and pumping thread through destruction. See [owned results](../owned_consumer_test.odin) and [pipeline shutdown](../pipeline_shutdown_test.odin).
+Join producers before destroying streams or the dispatcher. The allocator used at initialization must remain available on every posting and pumping thread through destruction. See [owned results](https://github.com/hectormiguel1/weave/blob/main/owned_consumer_test.odin) and [pipeline shutdown](https://github.com/hectormiguel1/weave/blob/main/pipeline_shutdown_test.odin).

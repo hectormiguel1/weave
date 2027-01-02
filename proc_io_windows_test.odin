@@ -1,3 +1,4 @@
+#+test
 #+build windows
 
 package weave
@@ -7,6 +8,7 @@ package weave
 // because cmd.exe does not read MSVCRT escapes.
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -131,6 +133,23 @@ proc_io_command_line_quotes_arguments :: proc(t: ^testing.T) {
 	defer delete(text)
 	testing.expect(t, text_err == nil, "UTF-16 conversion failed")
 	testing.expect_value(t, text, `"a b" "c\"d" e\ "" "f\ g\\"`)
+}
+
+@(private="file")
+fail_every_allocation :: proc(
+	data: rawptr, mode: mem.Allocator_Mode, size, alignment: int,
+	old: rawptr, old_size: int, loc := #caller_location,
+) -> ([]byte, mem.Allocator_Error) {
+	return nil, .Out_Of_Memory
+}
+
+// A failed output allocation must return .Out_Of_Memory, not index a nil buffer.
+@(test)
+proc_io_command_line_reports_allocator_failure :: proc(t: ^testing.T) {
+	cmd, err := windows_command_line([]string{"a"}, mem.Allocator{procedure=fail_every_allocation})
+	defer delete(cmd)
+	testing.expect_value(t, err, Error.Out_Of_Memory)
+	testing.expect(t, cmd == nil, "command line must be nil when allocation fails")
 }
 
 @(test)

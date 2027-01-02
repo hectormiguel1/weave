@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import "core:os"
 import "base:runtime"
 
@@ -14,8 +15,13 @@ Whole_Open_Result :: struct { handle: ^os.File, size: i64, err: Error }
 
 whole_open_job :: proc(a: Whole_Open_Args) -> Whole_Open_Result {
 	h, err := os.open(a.path, {.Read}, os.Permissions_Default_File)
-	if err != nil { return {err = map_os_error(err)} }
+	if err != nil {
+		mapped := map_os_error(err)
+		log.debugf("weave/files: whole_open %q failed: %v (err=%v)", a.path, err, mapped)
+		return {err = mapped}
+	}
 	if deadline_expired(a.deadline) {
+		log.debugf("weave/files: whole_open %q expired after open; closing", a.path)
 		_ = close_job(h)
 		return {err = .Deadline}
 	}
@@ -27,10 +33,16 @@ whole_open_job :: proc(a: Whole_Open_Args) -> Whole_Open_Result {
 // Reserve a spare byte for EOF. A size hint is never a hard limit.
 whole_window :: proc(data: ^[dynamic]byte, size: i64) -> (window: []byte, err: Error) {
 	if len(data) == cap(data) {
-		if size >= i64(max(int)) || cap(data) > max(int)/2 { return nil, .Capacity }
+		if size >= i64(max(int)) || cap(data) > max(int)/2 {
+			log.debugf("weave/files: whole_window capacity exceeded (size=%d cap=%d)", size, cap(data))
+			return nil, .Capacity
+		}
 		target := 2*cap(data)
 		if target == 0 { target = size > 0 ? int(size)+1 : 512 }
-		if non_zero_reserve(data, target) != nil { return nil, .Out_Of_Memory }
+		if non_zero_reserve(data, target) != nil {
+			log.errorf("weave/files: whole_window failed to reserve %d byte(s)", target)
+			return nil, .Out_Of_Memory
+		}
 	}
 	return ([^]byte)(raw_data(data^))[len(data):cap(data)], .None
 }
@@ -76,52 +88,4 @@ read_entire_file_staged :: proc(path: string, deadline: i64) -> (bytes: []byte, 
 	close_err := close_file_cleanup(&f)
 	if err == .None { err = close_err }
 	return
-}
-
-// Custom allocators stay on the calling task. A worker owns the descriptor
-// only when it reaches EOF or an error. A full window returns ownership for
-// growth, and a skipped job leaves ownership with the caller.
-Whole_Read_Args :: struct { handle: ^os.File, buf: []byte, offset: i64, deadline: i64 }
-Whole_Read_Result :: struct { n: int, err: Error, done: bool }
-
-whole_read_job :: proc(a: Whole_Read_Args) -> (result: Whole_Read_Result) {
-	for {
-		if result.n == len(a.buf) { return }
-		if deadline_expired(a.deadline) {
-			result.err = .Deadline
-			break
-		}
-		n, err := transfer_os({handle = a.handle, p = a.buf[result.n:], offset = a.offset+i64(result.n), positional = true})
-		result.n += n
-		if err != .None || n == 0 {
-			if err != .EOF { result.err = err }
-			break
-		}
-	}
-	result.done = true
-	close_err := close_job(a.handle)
-	if result.err == .None { result.err = close_err }
-	return
-}
-
-read_entire_file_two_trip :: proc(path: string, deadline: i64) -> (bytes: []byte, err: Error) {
-	opened, ran, gate := pool_run(.Blocking, whole_open_job, Whole_Open_Args{path, deadline}, true, deadline)
-	if !ran { return nil, gate }
-	opened.err or_return
-	closed := false
-	defer if !closed { _, _, _ = pool_run_cleanup(.Blocking, close_job, opened.handle) }
-	gate or_return
-	data: [dynamic]byte
-	for {
-		window := whole_window(&data, opened.size) or_return
-		args := Whole_Read_Args{opened.handle, window, i64(len(data)), deadline}
-		res, started, stop := pool_run(.Blocking, whole_read_job, args, true, deadline)
-		if !started { return data[:], stop }
-		closed = res.done
-		_ = non_zero_resize(&data, len(data)+res.n)
-		bytes = data[:]
-		res.err or_return
-		stop or_return
-		if closed { return }
-	}
 }

@@ -1,3 +1,4 @@
+#+test
 #+build linux
 
 package weave
@@ -82,7 +83,7 @@ net_linux_entry_layout_and_lazy_et_registration :: proc(t: ^testing.T) {
 
 		for round in 0..<5 {
 			fut := async(net_recv_one, server)
-			net_wait_parked(server, true)
+			if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(fut); return err }
 			if !se.registered { return .Invalid }
 			if sent, serr := send_all(client, []u8{u8(round)}); serr != .None || sent != 1 { return .Invalid }
 			if n, rerr := await(fut); rerr != .None || n != 1 { return .Invalid }

@@ -5,7 +5,7 @@ This comparison needs the `ff13-studio` SDK beside the Weave checkout. From the 
 ```sh
 export WEAVE_ODIN="$(command -v odin)"
 export FF13_STUDIO="$(cd ../ff13-studio && pwd)"
-scripts/bench-vfs.sh 7
+odin run tools/weave-tool -- bench-vfs 7
 ```
 
 The argument sets the sample count. The script adds `.tools/bin` to `PATH`, builds with `-o:speed`, discards one warm-up run per revision and gives each run 90 seconds. It builds 64 synthetic 4 KiB files and submits 512 operations per pass with the same file selection and FNV-1a checksum. Checksums are validated across all paths. Raw measurements and checksums go to `.tools/perf/vfs-samples.tsv`. `.tools/perf/vfs-summary.md` reports medians in nanoseconds.

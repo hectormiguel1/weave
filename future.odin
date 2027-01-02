@@ -2,6 +2,7 @@ package weave
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import "core:time"
 
@@ -83,11 +84,11 @@ Frame1_Void  :: struct($A: typeid) { result: Result(Unit), arg: A, fn: proc(A) }
 Frame1_Status :: struct($A: typeid) { result: Result(Unit), arg: A, fn: proc(A) -> Error }
 
 @(private) future_launch_failed :: proc($T: typeid, err: Error) -> Future(T) {
+	log.debugf("weave/future: launch failed (%v)", err)
 	scope_record_admission_error(err)
 	return Future(T){ops = future_ops(T), ready_error = err, failed = true}
 }
 
-// Large and custom frames bypass the worker cache.
 frame_free :: proc(data: rawptr) {
 	free(data, runtime.heap_allocator())
 }
@@ -100,9 +101,9 @@ alloc_frame :: proc($F: typeid) -> (^F, bool) {
 // launch submits a frame. On admission failure it frees the frame here, so the
 // caller never has to clean up a frame that was not accepted.
 launch :: proc($T: typeid, frame: ^$F, entry: Task_Entry) -> Future(T) {
-	token, err := task_submit(entry, frame, task_frame_cleanup(F))
+	token, err := task_submit(entry, frame, frame_free)
 	if err != .None {
-		task_frame_cleanup(F)(frame)
+		frame_free(frame)
 		return future_launch_failed(T, err)
 	}
 	return Future(T){ops = future_ops(T), token = token}
@@ -123,7 +124,7 @@ entry0_status :: proc(data: rawptr) -> Error {
 // never needs a temporary on the launching fiber's stack.
 @(private) call_frame :: proc($F: typeid, fn: $Fn, arg: $A) -> (^F, Error) {
 	if fn == nil { return nil, .Invalid }
-	frame, ok := task_frame(F)
+	frame, ok := alloc_frame(F)
 	if !ok { return nil, .Out_Of_Memory }
 	frame.fn = fn
 	when intrinsics.type_has_field(F, "arg") { frame.arg = arg }
@@ -192,24 +193,49 @@ async :: proc{async0_value, async0_error, async0_void, async1_value, async1_erro
 owned_data :: proc(token: Task_Token) -> (rawptr, Error) { return task_data(token) }
 
 // finish joins a validated child without interruption and releases its frame
-// exactly once. The frame is released only when the join completed (joined is
-// true), so a join that did not finish never frees a live frame.
+// exactly once. The frame is released only when the join completed, so a join
+// that did not finish never frees a live frame.
 finish :: proc(token: Task_Token) -> Error {
-	join_err, joined := task_join_internal(token, false, true)
-	if !joined { return join_err }
-	_ = task_release(token)
-	return join_err
+	_, err, _ := future_consume(
+		Future(Unit){token = token}, false, false, 0,
+		take_value = false, allow_unowned = true, foreign_runtime_error = .Invalid,
+	)
+	return err
+}
+
+@(private) release_result :: proc(value: $T) {
+	when T == []byte {
+		release_unclaimed_bytes(value)
+	} else when T == Blob {
+		blob_release(value)
+	} else when T == []Dir_Entry {
+		free_listing(value)
+	} else when T == TCP_Socket {
+		if value.generation != 0 { close(value) }
+	}
 }
 
 // Once detached from its slot the frame is private to the consumer. Copy
 // potentially large payloads and run cleanup without holding the scheduler lock.
-@(private) take_result :: proc($T: typeid, data: rawptr, cleanup: Task_Cleanup, join_err: Error) -> (T, Error) {
+@(private) take_result :: proc(
+	$T: typeid, data: rawptr, cleanup: Task_Cleanup, join_err: Error, take_value := true,
+) -> (T, Error) {
+	if !take_value {
+		if cleanup != nil { cleanup(data) }
+		return T{}, join_err
+	}
 	result := (^Result(T))(data)
 	value, err := result.value, result.err
+	if err == .None { err = join_err }
+	when T == []Dir_Entry {
+		if err != .None && cleanup == async_ls_cleanup {
+			free_listing(value)
+			value = nil
+		}
+	}
 	// Transfer owned buffers and sockets before freeing their launch frames.
 	when T == []byte || T == []Dir_Entry || T == TCP_Socket || T == Blob { result.value = {} }
 	if cleanup != nil { cleanup(data) }
-	if err == .None { err = join_err }
 	return value, err
 }
 
@@ -261,25 +287,32 @@ try_await :: proc(f: Future($T)) -> (value: T, err: Error, completed: bool) {
 // observe the result and release the slot in a single critical section.
 // A pending child stays owned by this task while the join parks.
 @(private)
-future_consume :: proc(f: Future($T), poll, interruptible: bool, deadline_ns: i64) -> (value: T, err: Error, completed: bool) {
+future_consume :: proc(
+	f: Future($T), poll, interruptible: bool, deadline_ns: i64,
+	take_value := true, allow_unowned := false, foreign_runtime_error := Error.Invalid_Future,
+) -> (value: T, err: Error, completed: bool) {
 	if f.failed { return T{}, f.ready_error, false }
 	if blocking_region_active() { return T{}, .Invalid, false }
 	rt := tls_runtime
-	if rt == nil || f.token.runtime != rt.id { return T{}, .Invalid_Future, false }
+	if rt == nil || f.token.runtime != rt.id { return T{}, foreign_runtime_error, false }
 	data: rawptr
 	cleanup: Task_Cleanup
 	{
 		sync.guard(&rt.mutex)
-		if !future_owned_locked(rt, f.token) { return T{}, .Invalid_Future, false }
+		if !task_valid_locked(rt, f.token) || (!allow_unowned && !future_owned_locked(rt, f.token)) {
+			return T{}, .Invalid_Future, false
+		}
 		t := &rt.tasks[f.token.slot]
 		if poll && t.state != .Complete { return }
 		err = join_pending_locked(rt, t, interruptible, deadline_ns)
 		if err != .None { return }
 		t.observed = true
 		err = t.result
-		cleanup, data = task_release_locked(rt, f.token.slot)
+		if t.parent == current_task() {
+			cleanup, data = task_release_locked(rt, f.token.slot)
+		}
 	}
-	value, err = take_result(T, data, cleanup, err)
+	value, err = take_result(T, data, cleanup, err, take_value)
 	return value, err, true
 }
 
@@ -328,7 +361,8 @@ cancel_and_join :: proc(f: Future($T)) -> Error {
 	if f.failed { return f.ready_error }
 	if blocking_region_active() { return .Invalid }
 	cancel(f) or_return
-	return finish(f.token)
+	_, err, _ := future_consume(f, false, false, 0, take_value = false)
+	return err
 }
 
 // spawn takes a result-free child. Its token is not returned, so the scheduler
@@ -352,7 +386,11 @@ spawn1_void :: proc(fn: proc($A), arg: A) -> Error { return spawn_call(Frame1_Vo
 spawn1_status :: proc(fn: proc($A) -> Error, arg: A) -> Error { return spawn_call(Frame1_Status(A), fn, arg) }
 
 spawn_submit :: proc(frame: ^$F, entry: Task_Entry) -> Error {
-	_, err := task_submit(entry, frame, task_frame_cleanup(F), detached_result = true)
-	if err != .None { task_frame_cleanup(F)(frame); scope_record_admission_error(err) }
+	_, err := task_submit(entry, frame, frame_free, detached_result = true)
+	if err != .None {
+		log.debugf("weave/future: spawn failed (%v)", err)
+		frame_free(frame)
+		scope_record_admission_error(err)
+	}
 	return err
 }

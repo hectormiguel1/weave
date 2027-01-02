@@ -2,6 +2,8 @@
 
 package weave
 
+import "base:runtime"
+import "core:log"
 import "core:os"
 import win "core:sys/windows"
 import "core:thread"
@@ -18,7 +20,10 @@ File_Packet :: struct {
 	err:  Error,
 }
 
-file_port_main :: proc(handle: win.HANDLE) {
+file_port_main :: proc(handle: win.HANDLE, logger: runtime.Logger) {
+	context.logger = logger
+	log.debug("weave/iocp: worker started")
+	defer log.debug("weave/iocp: worker stopped")
 	for {
 		key: win.ULONG_PTR
 		over: ^win.OVERLAPPED
@@ -27,7 +32,11 @@ file_port_main :: proc(handle: win.HANDLE) {
 		if over == nil {return}
 		op := (^File_Packet)(over)
 		op.n = int(n)
-		if !ok {op.err = map_win32_code(win.GetLastError())}
+		if !ok {
+			code := win.GetLastError()
+			op.err = map_win32_code(code)
+			log.debugf("weave/iocp: completion failed (win32=%d err=%v)", code, op.err)
+		}
 		// The task owns the packet. It can disappear immediately on wake.
 		wait_wake_pinned(op.rt, op.wait, .None)
 	}
@@ -35,9 +44,18 @@ file_port_main :: proc(handle: win.HANDLE) {
 
 file_port_init :: proc(p: ^File_Port) -> bool {
 	p.port = win.CreateIoCompletionPort(win.INVALID_HANDLE_VALUE, nil, 0, 1)
-	if p.port == nil {return false}
-	p.worker = thread.create_and_start_with_poly_data(p.port, file_port_main, name = "weave-iocp")
-	if p.worker == nil {win.CloseHandle(p.port);p.port = nil;return false}
+	if p.port == nil {
+		log.errorf("weave/iocp: CreateIoCompletionPort failed (win32=%d)", win.GetLastError())
+		return false
+	}
+	p.worker = thread.create_and_start_with_poly_data2(p.port, context.logger, file_port_main, name = "weave-iocp")
+	if p.worker == nil {
+		log.error("weave/iocp: failed to create worker thread")
+		win.CloseHandle(p.port)
+		p.port = nil
+		return false
+	}
+	log.debug("weave/iocp: initialized")
 	return true
 }
 
@@ -45,11 +63,15 @@ file_port_destroy :: proc(p: ^File_Port) {
 	if p.port == nil {return}
 	// Shutdown runs after the last in-flight transfer releases its pool ref.
 	posted := win.PostQueuedCompletionStatus(p.port, 0, 0, nil)
-	if !posted {win.CloseHandle(p.port)}
+	if !posted {
+		log.warnf("weave/iocp: PostQueuedCompletionStatus failed during destroy (win32=%d)", win.GetLastError())
+		win.CloseHandle(p.port)
+	}
 	thread.join(p.worker)
 	thread.destroy(p.worker)
 	if posted {win.CloseHandle(p.port)}
 	p^ = {}
+	log.debug("weave/iocp: destroyed")
 }
 
 file_port_open :: proc(j: Handle_Open_Job) -> Error {
@@ -64,6 +86,7 @@ file_port_open :: proc(j: Handle_Open_Job) -> Error {
 	h := win.HANDLE(rawptr(os.fd(f.value)))
 	if win.GetFileType(h) != win.FILE_TYPE_DISK ||
 	   win.CreateIoCompletionPort(h, p.file_port.port, 0, 0) != p.file_port.port {
+		log.debugf("weave/iocp: file unsupported for IOCP (%q)", j.path)
 		_ = close_job(f.value)
 		return .Unsupported
 	}
@@ -94,12 +117,19 @@ file_port_transfer :: proc(a: Handle_Request, explicit: i64) -> (n: int, err: Er
 		op.over.OffsetFull = u64(a.offset) + u64(n)
 		b := a.bytes[n:n + min(WIN_MAX_RW, len(a.bytes) - n)]
 		ok: win.BOOL
-		if a.write {ok = win.WriteFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)} else {ok = win.ReadFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)}
+		if a.write {
+			ok = win.WriteFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)
+		} else {
+			ok = win.ReadFile(h, raw_data(b), win.DWORD(len(b)), nil, &op.over)
+		}
 		if !ok {
 			code := win.GetLastError()
 			if code != win.ERROR_IO_PENDING {
 				wait_abort(w)
-				return n, map_win32_code(code)
+				err = map_win32_code(code)
+				log.debugf("weave/iocp: transfer failed (write=%v offset=%d win32=%d err=%v)",
+					a.write, a.offset+i64(n), code, err)
+				return n, err
 			}
 		}
 		// Synchronous success also posts. Always drain before returning the

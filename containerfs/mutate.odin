@@ -3,6 +3,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -11,6 +12,14 @@ import w ".."
 // Synchronously executed on the calling FS worker. A mount has one writer
 // at a time. No mount lock is held by callers while they use a View.
 tree_change :: proc(p: rawptr, q: w.FS_Change) -> w.Transfer {
+	t := tree_change_inner(p, q)
+	if t.err != .None {
+		log.debugf("containerfs: tree_change %v on %q failed (%v)", q.op, q.path, t.err)
+	}
+	return t
+}
+
+tree_change_inner :: proc(p: rawptr, q: w.FS_Change) -> w.Transfer {
 	context.allocator = runtime.heap_allocator()
 	c, err := open_tree(p, true)
 	if err != .None { return {err = err} }
@@ -169,7 +178,9 @@ edit_file :: proc(c: ^Container, key: string, q: w.FS_Change, i: int, found: boo
 	return {n = len(src)}
 }
 
-prepare_blob :: proc(c: ^Container, n: Node, size: int, offset: i64, src: []byte, keep: bool) -> (^Edit_Blob, w.Error) {
+prepare_blob :: proc(
+	c: ^Container, n: Node, size: int, offset: i64, src: []byte, keep: bool,
+) -> (blob: ^Edit_Blob, err: w.Error) {
 	b, ae := new(Edit_Blob)
 	if ae != nil { return nil, .Out_Of_Memory }
 	b.refs = 1
@@ -181,8 +192,7 @@ prepare_blob :: proc(c: ^Container, n: Node, size: int, offset: i64, src: []byte
 		if n.blob != nil {
 			copy(b.bytes[:], n.blob.bytes[:])
 		} else {
-			prev, err := entry_bytes(c, n.record)
-			if err != .None { return nil, err }
+			prev := entry_bytes(c, n.record) or_return
 			copy(b.bytes[:], prev)
 			release_bytes(n.record.slot)
 		}

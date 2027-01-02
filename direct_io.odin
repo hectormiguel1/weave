@@ -80,7 +80,7 @@ owned_async :: proc(
 	direct: Direct_Entry = nil, retire: proc(_: A) = nil,
 ) -> Future(T) {
 	Frame :: Direct_Frame(A, T)
-	frame, ok := task_frame(Frame)
+	frame, ok := alloc_frame(Frame)
 	if !ok {
 		if retire != nil {retire(arg)}
 		return future_launch_failed(T, .Out_Of_Memory)
@@ -89,17 +89,8 @@ owned_async :: proc(
 	cleanup := proc(p: rawptr) {
 		f := (^Frame)(p)
 		if f.retire != nil {f.retire(f.arg)}
-		// take_result clears transferred values before calling cleanup.
-		when T == []byte {
-			release_unclaimed_bytes(f.result.value)
-		} else when T == Blob {
-			blob_release(f.result.value)
-		} else when T == []Dir_Entry {
-			free_listing(f.result.value)
-		} else when T == TCP_Socket {
-			if f.result.value.generation != 0 { close(f.result.value) }
-		}
-		task_frame_cleanup(Frame)(p)
+		release_result(f.result.value)
+		frame_free(p)
 	}
 	frame.arg, frame.deadline = arg, deadline
 	entry := proc(p: rawptr) -> Error {

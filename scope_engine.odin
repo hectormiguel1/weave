@@ -3,6 +3,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 
 Scope_Engine_Child :: struct {
@@ -51,7 +52,10 @@ scope_cancel_locked :: proc(rt: ^Runtime, state: ^Scope_Engine_State, interrupt_
 	scope_promote_held_locked(rt, state)
 }
 
-scope_decide_locked :: proc(state: ^Scope_Engine_State, rt: ^Runtime, result: Error, winner: int, record_error := true, interrupt_owner := true) {
+scope_decide_locked :: proc(
+	state: ^Scope_Engine_State, rt: ^Runtime, result: Error, winner: int,
+	record_error := true, interrupt_owner := true,
+) {
 	if state == nil || state.decision { return }
 	state.decision = true
 	state.decision_result = result
@@ -77,11 +81,15 @@ scope_fail_quorum_if_impossible_locked :: proc(state: ^Scope_Engine_State, rt: ^
 	}
 }
 
-scope_task_submitted_locked :: proc(state: ^Scope_Engine_State, token: Task_Token) -> (index: int, held: bool, err: Error) {
+scope_task_submitted_locked :: proc(
+	state: ^Scope_Engine_State, token: Task_Token,
+) -> (index: int, held: bool, err: Error) {
 	if state == nil || state.decision || state.external_cancel { return -1, false, .Cancelled }
 	if deadline_expired(state.deadline_ns) { return -1, false, .Deadline }
 	held = state.limit > 0 && state.active >= state.limit
-	index, err = scope_append_child_locked(state, Scope_Engine_Child{token = token, accepted = true, held = held, permit = !held})
+	index, err = scope_append_child_locked(state, Scope_Engine_Child{
+		token = token, accepted = true, held = held, permit = !held,
+	})
 	if err != .None { return -1, false, err }
 	state.report.submitted += 1
 	if !held { state.active += 1 }
@@ -147,7 +155,8 @@ scope_cancel_held_locked :: proc(rt: ^Runtime, slot: u32) {
 
 scope_promote_held_locked :: proc(rt: ^Runtime, state: ^Scope_Engine_State) {
 	if state == nil { return }
-	force_cancel := state.decision || state.external_cancel || (task_valid_locked(rt, state.owner) && rt.tasks[state.owner.slot].cancelled)
+	force_cancel := state.decision || state.external_cancel ||
+	   (task_valid_locked(rt, state.owner) && rt.tasks[state.owner.slot].cancelled)
 	for ; state.promotion_cursor < len(state.children); state.promotion_cursor += 1 {
 		i := state.promotion_cursor
 		child := &state.children[i]
@@ -227,17 +236,28 @@ scope_task_terminal_locked :: proc(rt: ^Runtime, slot: u32) {
 // engine owns every direct child until it has observed terminal publication.
 scope_execute :: proc(body: Task_Entry, data: rawptr, opts: Scope_Options) -> (Scope_Report, Error) {
 	report := Scope_Report{winner = -1}
-	if body == nil || opts.policy < min(Scope_Policy) || opts.policy > max(Scope_Policy) || (opts.policy == .Quorum && opts.quorum <= 0) {
+	if body == nil || opts.policy < min(Scope_Policy) || opts.policy > max(Scope_Policy) ||
+	   (opts.policy == .Quorum && opts.quorum <= 0) {
+		log.debugf("weave/scope: invalid scope args (has_body=%v policy=%v quorum=%d)",
+			body != nil, opts.policy, opts.quorum)
 		return report, .Invalid
 	}
 	if opts.timeout < 0 || opts.max_concurrency < 0 || blocking_region_active() {
+		log.debugf("weave/scope: invalid scope options (timeout=%v max_concurrency=%d blocking=%v)",
+			opts.timeout, opts.max_concurrency, blocking_region_active())
 		return report, .Invalid
 	}
 	rt := tls_runtime
 	owner := current_task()
-	if rt == nil || owner.slot == 0 { return report, .Invalid }
+	if rt == nil || owner.slot == 0 {
+		log.debug("weave/scope: scope_execute rejected (outside task)")
+		return report, .Invalid
+	}
 	children, alloc_err := make([dynamic]Scope_Engine_Child, runtime.heap_allocator())
-	if alloc_err != nil { return report, .Out_Of_Memory }
+	if alloc_err != nil {
+		log.errorf("weave/scope: failed to allocate child table: %v", alloc_err)
+		return report, .Out_Of_Memory
+	}
 	deadline := deadline_after(opts.timeout) if opts.timeout != 0 else 0
 	state := Scope_Engine_State{
 		owner    = owner,
@@ -249,8 +269,10 @@ scope_execute :: proc(body: Task_Entry, data: rawptr, opts: Scope_Options) -> (S
 	defer delete(state.children)
 
 	sync.lock(&rt.mutex)
-	if !task_valid_locked(rt, owner) || rt.tasks[owner.slot].explicit_scope_owner || rt.tasks[owner.slot].explicit_scope != nil {
+	if !task_valid_locked(rt, owner) || rt.tasks[owner.slot].explicit_scope_owner ||
+	   rt.tasks[owner.slot].explicit_scope != nil {
 		sync.unlock(&rt.mutex)
+		log.debugf("weave/scope: scope_execute rejected (slot=%d already owns or is invalid)", owner.slot)
 		return report, .Invalid
 	}
 	owner_task := &rt.tasks[owner.slot]
@@ -261,10 +283,13 @@ scope_execute :: proc(body: Task_Entry, data: rawptr, opts: Scope_Options) -> (S
 	sync.unlock(&rt.mutex)
 
 	body_result := Error.Deadline if deadline_expired(state.deadline_ns) else body(data)
-	if blocking_region_finish_task() { body_result = .Invalid }
+	if blocking_region_finish_task() {
+		log.warnf("weave/scope: scope body slot=%d returned inside active blocking region; marking .Invalid",
+			owner.slot)
+		body_result = .Invalid
+	}
 
 	sync.lock(&rt.mutex)
-	defer sync.unlock(&rt.mutex)
 	state.body_done = true
 	if body_result != .None {
 		scope_decide_locked(&state, rt, body_result, -1, record_error = false, interrupt_owner = false)
@@ -310,6 +335,14 @@ scope_execute :: proc(body: Task_Entry, data: rawptr, opts: Scope_Options) -> (S
 		owner_task.explicit_scope_drained = true
 		owner_task.scope_deadline_ns = 0
 		owner_task.unobserved_error = .None
+	}
+	sync.unlock(&rt.mutex)
+	if result != .None || state.report.rejected > 0 || state.report.failed > 0 || state.report.cancelled > 0 {
+		log.debugf("weave/scope: finished policy=%v result=%v submitted=%d rejected=%d " +
+			"completed=%d ok=%d failed=%d cancelled=%d skipped=%d winner=%d",
+			opts.policy, result, state.report.submitted, state.report.rejected, state.report.completed,
+			state.report.succeeded, state.report.failed, state.report.cancelled,
+			state.report.skipped, state.report.winner)
 	}
 	return state.report, result
 }

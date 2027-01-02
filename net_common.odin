@@ -1,6 +1,7 @@
 package weave
 
 import "base:runtime"
+import "core:log"
 import stdnet "core:net"
 import "core:sync"
 @require import "core:thread"
@@ -33,27 +34,59 @@ net_registry_epoch: u64 // bumped atomically on net_shutdown to invalidate worke
 net_init :: proc(id: u64, max_sockets: int = 0) -> Error {
 	n := max_sockets
 	if n == 0 { n = NET_DEFAULT_MAX_SOCKETS }
-	if n < 0 || n > NET_MAX_SOCKETS_LIMIT { return .Invalid }
-	sync.guard(&net_mu)
-	if _, ok := net_runtimes[id]; ok { return .None }
+	if n < 0 || n > NET_MAX_SOCKETS_LIMIT {
+		log.debugf("weave/net: invalid max_sockets=%d for runtime %d", max_sockets, id)
+		return .Invalid
+	}
+	sync.lock(&net_mu)
+	if _, ok := net_runtimes[id]; ok {
+		sync.unlock(&net_mu)
+		return .None
+	}
 	heap := runtime.heap_allocator()
 	r, alloc_err := new(Net_Runtime, heap)
-	if alloc_err != nil { return .Out_Of_Memory }
+	if alloc_err != nil {
+		sync.unlock(&net_mu)
+		log.errorf("weave/net: failed to allocate Net_Runtime for runtime %d: %v", id, alloc_err)
+		return .Out_Of_Memory
+	}
 	r.entries, alloc_err = make([]Net_Entry, n, heap)
-	if alloc_err != nil { free(r, heap); return .Out_Of_Memory }
+	if alloc_err != nil {
+		sync.unlock(&net_mu)
+		log.errorf("weave/net: failed to allocate %d socket entries for runtime %d: %v", n, id, alloc_err)
+		free(r, heap)
+		return .Out_Of_Memory
+	}
 	r.free_slots, alloc_err = make([]u32, n, heap)
-	if alloc_err != nil { delete(r.entries, heap); free(r, heap); return .Out_Of_Memory }
+	if alloc_err != nil {
+		sync.unlock(&net_mu)
+		log.errorf("weave/net: failed to allocate %d free slots for runtime %d: %v", n, id, alloc_err)
+		delete(r.entries, heap)
+		free(r, heap)
+		return .Out_Of_Memory
+	}
 	for i in 0..<n { r.free_slots[i] = u32(n - 1 - i) }
 	r.free_count = n
 	when ODIN_OS == .Windows {
 		win.ensure_winsock_initialized()
 	} else {
+		r.logger = context.logger
+		sync.unlock(&net_mu)
 		if err := _net_open_reactor(r); err != .None {
 			_net_free_table(r)
 			return err
 		}
+		sync.lock(&net_mu)
+		if _, ok := net_runtimes[id]; ok {
+			sync.unlock(&net_mu)
+			_net_close_reactor(r)
+			_net_free_table(r)
+			return .None
+		}
 		r.thread = thread.create(net_reactor)
 		if r.thread == nil {
+			sync.unlock(&net_mu)
+			log.errorf("weave/net: failed to create reactor thread for runtime %d", id)
 			_net_close_reactor(r)
 			_net_free_table(r)
 			return .Out_Of_Memory
@@ -63,6 +96,8 @@ net_init :: proc(id: u64, max_sockets: int = 0) -> Error {
 	if net_runtimes == nil { net_runtimes = make(Net_Runtimes, heap) }
 	net_runtimes[id] = r
 	when ODIN_OS != .Windows { thread.start(r.thread) }
+	sync.unlock(&net_mu)
+	log.debugf("weave/net: initialized runtime %d (max_sockets=%d)", id, n)
 	return .None
 }
 
@@ -76,12 +111,16 @@ net_init :: proc(id: u64, max_sockets: int = 0) -> Error {
 // Stops the reactor, closes every socket still tracked by the runtime, and frees its table.
 // Called after the runtime's workers have joined, so no task is parked on these sockets.
 net_shutdown :: proc(id: u64) {
-	sync.guard(&net_mu)
-	r, ok := net_runtimes[id]
-	if !ok { return }
-	delete_key(&net_runtimes, id)
-	_ = sync.atomic_add_explicit(&net_registry_epoch, 1, .Release)
-	if tls_net_id == id { tls_net_rt = nil; tls_net_id = 0 }
+	r: ^Net_Runtime
+	{
+		sync.guard(&net_mu)
+		ok: bool
+		r, ok = net_runtimes[id]
+		if !ok { return }
+		delete_key(&net_runtimes, id)
+		_ = sync.atomic_add_explicit(&net_registry_epoch, 1, .Release)
+		if tls_net_id == id { tls_net_rt = nil; tls_net_id = 0 }
+	}
 	when ODIN_OS != .Windows {
 		when ODIN_OS == .Linux {
 			sync.atomic_store_explicit(&r.stopping, true, .Release)
@@ -97,6 +136,7 @@ net_shutdown :: proc(id: u64) {
 	}
 	_net_close_entries(r)
 	_net_free_table(r)
+	log.debugf("weave/net: shutdown complete for runtime %d", id)
 }
 
 // A worker may cache its runtime through the last task. The epoch
@@ -148,8 +188,12 @@ _net_close_tcp :: proc(sock: TCP_Socket) { _net_close(sock.runtime, sock.fd, soc
 _net_close_udp :: proc(sock: UDP_Socket) { _net_close(sock.runtime, sock.fd, sock.generation) }
 
 local_endpoint :: proc { _net_local_tcp, _net_local_udp }
-_net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) { return _net_local(sock.runtime, sock.fd, sock.generation) }
-_net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) { return _net_local(sock.runtime, sock.fd, sock.generation) }
+_net_local_tcp :: proc(sock: TCP_Socket) -> (stdnet.Endpoint, Error) {
+	return _net_local(sock.runtime, sock.fd, sock.generation)
+}
+_net_local_udp :: proc(sock: UDP_Socket) -> (stdnet.Endpoint, Error) {
+	return _net_local(sock.runtime, sock.fd, sock.generation)
+}
 
 when ODIN_OS != .Linux {
 	@(private) _net_is_parked :: proc(r: ^Net_Runtime, fd: Socket_Fd, gen: u64, read: bool) -> bool {

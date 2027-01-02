@@ -1,3 +1,4 @@
+#+test
 package containerfs
 
 import "base:runtime"
@@ -59,6 +60,19 @@ catalog_layers_and_edits :: proc(t: ^testing.T) {
 	fs := catalog_filesystem(&table)
 	testing.expect_value(t, catalog_destroy(&table), w.Error.None)
 	testing.expect_value(t, fs.read_at(fs.data,key,buf[:],0).err, w.Error.Closed)
+}
+
+@(test)
+catalog_loose_rejects_dead_catalog_before_disk :: proc(t: ^testing.T) {
+	f, ok := fixture_make(t, 0)
+	if !ok { return }
+	defer fixture_remove(f)
+	missing, _ := os.join_path({f.dir, "missing.bin"}, context.allocator)
+	defer delete(missing)
+	testing.expect_value(t, catalog_loose(nil, "name", missing), w.Error.Invalid)
+	table: Catalog
+	testing.expect_value(t, catalog_destroy(&table), w.Error.None)
+	testing.expect_value(t, catalog_loose(&table, "name", missing), w.Error.Closed)
 }
 
 @(private)

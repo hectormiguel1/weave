@@ -1,0 +1,33 @@
+/* Diagram framing and dark/light SVG switching for mdBook themes. */
+
+figure.weave-diagram {
+  margin: 1.4rem 0;
+  padding: 0;
+}
+
+figure.weave-diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+figure.weave-diagram figcaption {
+  margin-top: 0.55rem;
+  font-size: 0.9em;
+  opacity: 0.78;
+}
+
+figure.weave-diagram img.diagram-light {
+  display: none;
+}
+
+html.light figure.weave-diagram img.diagram-dark,
+html.rust figure.weave-diagram img.diagram-dark {
+  display: none;
+}
+
+html.light figure.weave-diagram img.diagram-light,
+html.rust figure.weave-diagram img.diagram-light {
+  display: block;
+}

@@ -1,3 +1,4 @@
+#+test
 package consumer
 
 // These are intentionally outside the weave package. The tests exercise only

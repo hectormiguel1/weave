@@ -1,3 +1,4 @@
+#+test
 package weave
 
 import "core:io"
@@ -78,7 +79,7 @@ net_stream_cancelled_read_maps_to_unknown :: proc(t: ^testing.T) {
 
 		out := Net_Stream_Read_Result{sock = &server}
 		future := async(net_stream_read_task, &out)
-		net_wait_parked(server, true)
+		if err := net_wait_parked(server, true); err != .None { _ = cancel_and_join(future); return err }
 		if _, cerr := net_cancel_future(future); cerr != .None { return .Invalid }
 		if out.err != .Unknown || out.n != 0 { return .Invalid }
 

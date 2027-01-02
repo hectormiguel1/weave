@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:sync"
 import w ".."
 
@@ -41,18 +42,33 @@ View_Completion :: struct { ticket: u64, view: View, err: w.Error }
 
 // Use fresh, zero-initialized storage. The optional wake hook runs outside
 // locks on the loop task. It should notify the host and return promptly.
-view_ring_init :: proc(r: ^View_Ring, c: ^Container, capacity: int, wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {}) -> w.Error {
-	if options.parallelism < 0 || options.parallelism > 32 { return .Invalid }
-	if r == nil || c == nil || capacity <= 0 || capacity > max(int)/size_of(View_Slot) { return .Invalid }
+view_ring_init :: proc(
+	r: ^View_Ring, c: ^Container, capacity: int,
+	wake: proc(rawptr) = nil, user: rawptr = nil, options: View_Ring_Options = {},
+) -> w.Error {
+	if options.parallelism < 0 || options.parallelism > 32 {
+		log.debugf("containerfs: view_ring_init invalid parallelism=%d", options.parallelism)
+		return .Invalid
+	}
+	if r == nil || c == nil || capacity <= 0 || capacity > max(int)/size_of(View_Slot) {
+		log.debugf("containerfs: view_ring_init invalid args (capacity=%d)", capacity)
+		return .Invalid
+	}
 	if r.container != nil { return .Busy }
-	if err := pin(c); err != .None { return err }
+	pin(c) or_return
 	context.allocator = runtime.heap_allocator()
 	slots, err := make([]View_Slot, capacity)
-	if err != nil { unpin(c); return .Out_Of_Memory }
+	if err != nil {
+		log.errorf("containerfs: view_ring_init failed to allocate %d slot(s): %v", capacity, err)
+		unpin(c)
+		return .Out_Of_Memory
+	}
 	r^ = View_Ring{container = c, slots = slots, wake = wake, user = user, options = options}
 	if r.options.parallelism == 0 { r.options.parallelism = 4 }
 	r.work.signal, _ = w.chan_init(w.Unit, 1)
 	r.ready.signal, _ = w.chan_init(w.Unit, 1)
+	log.debugf("containerfs: view_ring initialized (capacity=%d order=%v parallelism=%d)",
+		capacity, r.options.order, r.options.parallelism)
 	return .None
 }
 
@@ -159,8 +175,12 @@ view_ring_recv :: proc(r: ^View_Ring, deadline_ns: i64 = 0) -> (View_Completion,
 		_, e := w.await(helpers[i])
 		if e != .None && e != .Capacity && err == .None { err = e }
 	}
-	if err != .None && err != .Capacity { return err }
+	if err != .None && err != .Capacity {
+		log.debugf("containerfs: view_ring decode_cold failed (groups=%d err=%v)", work.count, err)
+		return err
+	}
 	if err == .Capacity {
+		log.debugf("containerfs: view_ring decode_cold hit capacity (groups=%d)", work.count)
 		for &slot in batch {
 			if slot.result.err == .Busy { slot.result.err = .Capacity }
 		}
@@ -175,15 +195,17 @@ view_ring_recv :: proc(r: ^View_Ring, deadline_ns: i64 = 0) -> (View_Completion,
 
 // Run once in a Weave task. Close drains admissions. Cancellation stops
 // the loop after any in-flight worker returns. Destroy reclaims unread views.
-view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
+view_ring_run :: proc(r: ^View_Ring) -> (unit: w.Unit, err: w.Error) {
 	if r == nil || r.container == nil { return {}, .Invalid }
 	if _, ok := sync.atomic_compare_exchange_strong(&r.running, 0, 1); !ok { return {}, .Busy }
+	log.debug("containerfs: view_ring started")
 	defer {
 		sync.atomic_store(&r.running, 2)
 		publish(r)
+		log.debugf("containerfs: view_ring stopped (err=%v)", err)
 	}
 	for {
-		if err := w.check_cancel(); err != .None { return {}, err }
+		w.check_cancel() or_return
 		at := sync.atomic_load(&r.completed)
 		end := sync.atomic_load(&r.submitted)
 		if at == end {
@@ -194,8 +216,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
 				continue
 			}
 			if closed { return {}, .None }
-			_, err := w.chan_recv(&r.work.signal)
-			if err != .None { return {}, err }
+			w.chan_recv(&r.work.signal) or_return
 			continue
 		}
 		i := int(at % u64(len(r.slots)))
@@ -222,7 +243,7 @@ view_ring_run :: proc(r: ^View_Ring) -> (w.Unit, w.Error) {
 		}
 		if ready < n {
 			// The consumer may already be reusing the published prefix.
-			if e := decode_cold(batch[ready:], r.options.parallelism); e != .None { return {}, e }
+			decode_cold(batch[ready:], r.options.parallelism) or_return
 			sync.atomic_store(&r.completed, at+u64(n))
 			publish(r)
 		}
@@ -241,7 +262,10 @@ view_ring_close :: proc(r: ^View_Ring) {
 // A ring whose loop never started can also be destroyed.
 view_ring_destroy :: proc(r: ^View_Ring) -> w.Error {
 	if r == nil || r.container == nil { return .Invalid }
-	if sync.atomic_load(&r.running) == 1 { return .Busy }
+	if sync.atomic_load(&r.running) == 1 {
+		log.debug("containerfs: view_ring_destroy busy")
+		return .Busy
+	}
 	context.allocator = runtime.heap_allocator()
 	for &slot in r.slots { release_view(&slot.result.view) }
 	delete(r.slots)
@@ -251,5 +275,6 @@ view_ring_destroy :: proc(r: ^View_Ring) -> w.Error {
 	_ = w.chan_destroy(&r.ready.signal)
 	unpin(r.container)
 	r^ = {}
+	log.debug("containerfs: view_ring destroyed")
 	return .None
 }

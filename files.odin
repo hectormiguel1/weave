@@ -3,6 +3,7 @@ package weave
 import "base:intrinsics"
 import "base:runtime"
 import "core:io"
+import "core:log"
 import "core:mem/virtual"
 import "core:os"
 import "core:time"
@@ -43,7 +44,9 @@ On error the File is closed and the result is the zero File. A cancellation that
 while the open runs also yields .Cancelled and the zero File: the descriptor is released
 before returning, so nothing leaks.
 */
-open_file :: proc(path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file :: proc(
+	path: string, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	return open_file_until(path, 0, flags, perm)
 }
 
@@ -53,15 +56,20 @@ before the open runs. A deadline that passes while the open is queued skips it. 
 always completes: when it succeeds after the deadline, the descriptor is closed and the result is
 .Deadline with the zero File.
 */
-open_file_until :: proc(path: string, deadline_ns: i64, flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File) -> (File, Error) {
+open_file_until :: proc(
+	path: string, deadline_ns: i64,
+	flags: os.File_Flags = {.Read}, perm: os.Permissions = os.Permissions_Default_File,
+) -> (File, Error) {
 	when ODIN_OS == .Windows {
 		// win_positional borrows a stack OVERLAPPED on synchronous handles.
 		if .Non_Blocking in flags { return {}, .Unsupported }
 	}
-	res, ran, berr := pool_run(.Blocking, open_handle_job, Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}, true, deadline_ns, true)
+	args := Open_Handle_Args{Open_Args{path = path, flags = flags, perm = perm}, whole_file_ring_enabled()}
+	res, ran, berr := pool_run(.Blocking, open_handle_job, args, true, deadline_ns, true)
 	if !ran { return {}, berr }
 	if res.value != nil && (res.err != .None || berr != .None) {
 		// A descriptor exists but no File will own it. Release it even though the caller was cancelled.
+		log.debugf("weave/files: closing opened file %q after late error (res=%v wait=%v)", path, res.err, berr)
 		_, _, _ = pool_run_cleanup(.Blocking, close_job, res.value)
 	}
 	if res.err != .None { return {}, res.err }
@@ -146,8 +154,8 @@ file_stat :: proc(f: ^File) -> (File_Info, Error) { return file_stat_until(f, 0)
 
 // file_stat_until is file_stat with an absolute deadline. A stat that ran after the deadline returns its
 // info with .Deadline.
-file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (File_Info, Error) {
-	if err := file_begin_op(f); err != .None { return {}, err }
+file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (info: File_Info, err: Error) {
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, stat_job, f.handle, true, deadline_ns, true)
@@ -158,15 +166,15 @@ file_stat_until :: proc(f: ^File, deadline_ns: i64) -> (File_Info, Error) {
 
 /*
 Commits the file's data and metadata to stable storage. Linux uses fsync. Darwin uses F_FULLFSYNC, which also
-flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives during the
-sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
+flushes the drive's cache, and falls back to fsync where the file system refuses it. When a cancellation arrives
+during the sync, the sync still completes and the result is .Cancelled unless the sync itself failed.
 */
 file_sync :: proc(f: ^File) -> Error { return file_sync_until(f, 0) }
 
 // file_sync_until is file_sync with an absolute deadline. A sync that is skipped because the deadline
 // passed first leaves the data unsynced; one that completed after the deadline reports .Deadline.
 file_sync_until :: proc(f: ^File, deadline_ns: i64) -> Error {
-	if err := file_begin_op(f); err != .None { return err }
+	file_begin_op(f) or_return
 	defer file_end_op(f)
 
 	res, ran, berr := pool_run(.Blocking, sync_os, f.handle, true, deadline_ns, true)
@@ -198,17 +206,14 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 		// io_uring is enabled explicitly: keep the staged shape so positional reads still use the ring.
 		return read_entire_file_staged(path, deadline)
 	}
-	if context.allocator == runtime.heap_allocator() {
-		job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
-		result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
-		if !ran { return nil, err }
-		if result.err != .None { return result.value, result.err }
-		return result.value, err
-	}
-	return read_entire_file_two_trip(path, deadline)
+	job := Whole_Heap_Args{path, tls_runtime, tls_task, deadline}
+	result, ran, err := pool_run(.Blocking, whole_heap_job, job, true, deadline)
+	if !ran { return nil, err }
+	data, adopt_err := fs_adopt(result.value, runtime.heap_allocator(), context.allocator)
+	if result.err != .None { return data, result.err }
+	if err != .None { return data, err }
+	return data, adopt_err
 }
-
-// ---- Internal: operation gate -------------------------------------------------
 
 // Claims the file for one operation. Pair every successful call with file_end_op.
 @(private) file_begin_op :: proc(f: ^File) -> Error {
@@ -245,7 +250,9 @@ read_entire_file_until :: proc(path: string, deadline_ns: i64) -> ([]byte, Error
 
 // Shared body of read_at, write_at, and the cursor-based stream operations.
 @(private)
-file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64) -> Transfer {
+file_transfer :: proc(
+	f: ^File, p: []byte, offset: i64, positional, write: bool, explicit_deadline_ns: i64,
+) -> Transfer {
 	deadline_ns := explicit_deadline_ns
 	if positional && offset < 0 { return {err = .Invalid} }
 	if err := file_begin_op(f); err != .None { return {err = err} }
@@ -273,10 +280,13 @@ file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool,
 	if res.err == .None {
 		res.err = berr
 	}
+	if res.err != .None && res.err != .EOF {
+		log.debugf("weave/files: transfer failed (write=%v offset=%d len=%d n=%d err=%v)",
+			write, offset, len(p), res.n, res.err)
+	}
 	return res
 }
 
-// ---- Internal: blocking jobs ---------------------------------------------------
 // Each job runs on a worker thread. It receives and returns plain values and never
 // touches a task's context allocator or temporary storage.
 
@@ -297,10 +307,21 @@ file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool,
 
 @(private) open_job :: proc(a: Open_Args) -> Value_Result(^os.File) {
 	h, err := os.open(a.path, a.flags, a.perm)
-	return {value = h, err = map_os_error(err)}
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: open %q failed: %v (err=%v)", a.path, err, mapped)
+	}
+	return {value = h, err = mapped}
 }
 
-@(private) close_job :: proc(h: ^os.File) -> Error { return map_os_error(os.close(h)) }
+@(private) close_job :: proc(h: ^os.File) -> Error {
+	err := os.close(h)
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: close failed: %v (err=%v)", err, mapped)
+	}
+	return mapped
+}
 
 @(private) Transfer_Args :: struct {
 	handle:     ^os.File,
@@ -322,13 +343,15 @@ file_transfer :: proc(f: ^File, p: []byte, offset: i64, positional, write: bool,
 	defer virtual.arena_destroy(&arena)
 
 	fi, err := os.fstat(h, virtual.arena_allocator(&arena))
+	mapped := map_os_error(err)
+	if mapped != .None {
+		log.debugf("weave/files: fstat failed: %v (err=%v)", err, mapped)
+	}
 	return {
 		value = File_Info{size = fi.size, mode = fi.mode, type = fi.type, modification_time = fi.modification_time},
-		err   = map_os_error(err),
+		err   = mapped,
 	}
 }
-
-// ---- Internal: error mapping -----------------------------------------------------
 
 // Maps an os error onto weave's Error. Names with no direct equivalent fall back to .IO.
 @(private) map_os_error :: proc(err: os.Error) -> Error {

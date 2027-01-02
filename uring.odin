@@ -5,6 +5,8 @@ package weave
 // Linux io_uring ring. This file is compiled only for Linux by its file name. Windows has no ring:
 // enable_uring is ignored there and positional I/O uses the blocking pool.
 
+import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:sync"
 import "core:thread"
@@ -47,6 +49,7 @@ Ring :: struct {
 	requests: [URING_MAX_OUTSTANDING]Uring_Request,
 	active: int,
 	available, closing, closed: bool,
+	logger: runtime.Logger,
 }
 
 uring_result :: struct { count: int, error: Error }
@@ -81,21 +84,38 @@ uring_write_blocking :: proc(arg: struct { fd: linux.Fd, buffer: []u8, offset: i
 // A zero Ring is a usable blocking-pool backend. If setup returns .Unsupported,
 // ring_read and ring_write continue to work through blocking. Close prevents later calls.
 ring_init :: proc(r: ^Ring, entries: u32 = URING_MAX_OUTSTANDING) -> Error {
-	if entries == 0 || entries > URING_MAX_OUTSTANDING || (entries & (entries-1)) != 0 { return .Invalid }
-	if r.worker != nil && !r.closed { return .Busy }
-	r^ = Ring{notify = -1}
+	if entries == 0 || entries > URING_MAX_OUTSTANDING || (entries & (entries-1)) != 0 {
+		log.debugf("weave/uring: invalid entries=%d", entries)
+		return .Invalid
+	}
+	if r.worker != nil && !r.closed {
+		log.debug("weave/uring: ring_init called on active ring")
+		return .Busy
+	}
+	r^ = Ring{notify = -1, logger = context.logger}
 	params := uring.DEFAULT_PARAMS
-	if err := uring.init(&r.kernel, &params, entries); err != nil { return .Unsupported }
+	if err := uring.init(&r.kernel, &params, entries); err != nil {
+		log.debugf("weave/uring: uring.init failed (entries=%d): %v", entries, err)
+		return .Unsupported
+	}
 	notify, notify_err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
-	if notify_err != nil { uring.destroy(&r.kernel); return .Unsupported }
+	if notify_err != nil {
+		log.debugf("weave/uring: eventfd failed: %v", notify_err)
+		uring.destroy(&r.kernel)
+		return .Unsupported
+	}
 	r.notify = notify
 	r.available = true
 	r.worker = thread.create_and_start_with_poly_data(r, ring_worker, name = "weave-uring")
 	if r.worker == nil {
-		linux.close(r.notify); r.notify = -1
-		uring.destroy(&r.kernel); r.available = false
+		log.error("weave/uring: failed to create worker thread")
+		linux.close(r.notify)
+		r.notify = -1
+		uring.destroy(&r.kernel)
+		r.available = false
 		return .Out_Of_Memory
 	}
+	log.debugf("weave/uring: initialized (entries=%d)", entries)
 	return .None
 }
 
@@ -155,6 +175,9 @@ ring_poll_timeout :: proc(next_ns: i64) -> i32 {
 // request, prepares the rest, hands them to the kernel, and then waits for completions or the next
 // queued deadline. Nothing is marked submitted until the kernel has accepted it.
 ring_worker :: proc(r: ^Ring) {
+	context.logger = r.logger
+	log.debug("weave/uring: worker started")
+	defer log.debug("weave/uring: worker stopped")
 	for {
 		batch: [URING_MAX_OUTSTANDING]int
 		batch_n := 0
@@ -203,7 +226,10 @@ ring_worker :: proc(r: ^Ring) {
 		_, poll_err := linux.poll(fds[:], ring_poll_timeout(next))
 		if poll_err != nil {
 			// EINTR is the normal case. Any other error must not spin, so back off.
-			if poll_err != .EINTR { time.sleep(URING_ENTER_RETRY_DELAY) }
+			if poll_err != .EINTR {
+				log.warnf("weave/uring: poll failed: %v; backing off", poll_err)
+				time.sleep(URING_ENTER_RETRY_DELAY)
+			}
 			continue
 		}
 		if fds[1].revents != {} {
@@ -248,6 +274,8 @@ ring_submit_batch :: proc(r: ^Ring, batch: []int) {
 		retryable := err == nil || err == .EINTR || err == .EAGAIN || err == .EBUSY
 		if !retryable || stalls > URING_ENTER_RETRY_LIMIT {
 			failure = enter_error(err)
+			log.warnf("weave/uring: submit aborted (accepted=%d/%d stalls=%d errno=%v err=%v)",
+				accepted, len(batch), stalls, err, failure)
 			break
 		}
 		// EAGAIN and EBUSY mean the kernel is out of completion space. Reap what is ready first.
@@ -320,6 +348,13 @@ ring_reap :: proc(r: ^Ring) {
 		w_n += 1
 	}
 	sync.unlock(&r.lock)
+	if w_n > 0 {
+		for cqe in cqes[:n] {
+			if cqe.res < 0 {
+				log.debugf("weave/uring: cqe error user_data=%d errno=%v", cqe.user_data, linux.Errno(-cqe.res))
+			}
+		}
+	}
 	ring_wake_waits(waits[:w_n])
 }
 
@@ -336,13 +371,16 @@ ring_close :: proc(r: ^Ring) {
 	r.worker = nil
 	r.closed = true
 	sync.unlock(&r.lock)
+	if available || worker != nil { log.debug("weave/uring: closed") }
 }
 
 // Cancellation semantics. A request is either refused before it is queued (a cancelled caller gets .Cancelled and
 // no I/O), or accepted and then run to completion. A cancellation that arrives while an accepted request runs
-// is reported only after its completion, and the transferred count stands. ring_close drains queued and accepted requests and
-// then returns. Refused requests fail with the reason.
-ring_io :: proc(r: ^Ring, kind: Uring_Kind, fd: linux.Fd, buffer: []u8, offset: i64, explicit_deadline_ns: i64) -> (int, Error) {
+// is reported only after its completion, and the transferred count stands. ring_close drains queued and accepted
+// requests and then returns. Refused requests fail with the reason.
+ring_io :: proc(
+	r: ^Ring, kind: Uring_Kind, fd: linux.Fd, buffer: []u8, offset: i64, explicit_deadline_ns: i64,
+) -> (int, Error) {
 	deadline_ns := call_deadline(explicit_deadline_ns)
 	if offset < 0 || len(buffer) > int(u32(0xFFFF_FFFF)) { return -1, .Invalid }
 	if err := check_cancel(); err != .None { return -1, err }
@@ -352,11 +390,15 @@ ring_io :: proc(r: ^Ring, kind: Uring_Kind, fd: linux.Fd, buffer: []u8, offset: 
 	sync.unlock(&r.lock)
 	if closed { return -1, .Closed }
 	if !available {
+		log.debugf("weave/uring: unavailable, falling back to blocking pool (kind=%v offset=%d len=%d)",
+			kind, offset, len(buffer))
 		arg := struct { fd: linux.Fd, buffer: []u8, offset: i64 }{fd, buffer, offset}
 		result: uring_result
 		err: Error
-		if kind == .Read { result, err = blocking_until(uring_read_blocking, arg, deadline_ns) }
-		else { result, err = blocking_until(uring_write_blocking, arg, deadline_ns) }
+		ran: bool
+		if kind == .Read { result, err, ran = blocking_until_outcome(uring_read_blocking, arg, deadline_ns) }
+		else { result, err, ran = blocking_until_outcome(uring_write_blocking, arg, deadline_ns) }
+		if !ran { return -1, err }
 		if result.error != .None { return result.count, result.error }
 		if err != .None { return result.count, err }
 		return result.count, .None
@@ -371,15 +413,23 @@ ring_io :: proc(r: ^Ring, kind: Uring_Kind, fd: linux.Fd, buffer: []u8, offset: 
 	return t.n, io_worker_stop(tls_runtime, tls_task, deadline_ns)
 }
 
-ring_read :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64) -> (int, Error) { return ring_io(r, .Read, fd, buffer, offset, 0) }
-ring_write :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64) -> (int, Error) { return ring_io(r, .Write, fd, buffer, offset, 0) }
+ring_read :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64) -> (int, Error) {
+	return ring_io(r, .Read, fd, buffer, offset, 0)
+}
+ring_write :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64) -> (int, Error) {
+	return ring_io(r, .Write, fd, buffer, offset, 0)
+}
 
 // ring_read_until and ring_write_until take an absolute deadline (deadline_now_ns clock, 0 = none).
 // A request whose deadline passes before the kernel accepts it fails with .Deadline and never reaches
 // the kernel. An accepted request drains, and its count stands alongside .Deadline if the deadline
 // passed while it ran.
-ring_read_until :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64, deadline_ns: i64) -> (int, Error) { return ring_io(r, .Read, fd, buffer, offset, deadline_ns) }
-ring_write_until :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64, deadline_ns: i64) -> (int, Error) { return ring_io(r, .Write, fd, buffer, offset, deadline_ns) }
+ring_read_until :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64, deadline_ns: i64) -> (int, Error) {
+	return ring_io(r, .Read, fd, buffer, offset, deadline_ns)
+}
+ring_write_until :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64, deadline_ns: i64) -> (int, Error) {
+	return ring_io(r, .Write, fd, buffer, offset, deadline_ns)
+}
 
 // file_transfer_ring moves a regular file's positional transfer through the ring, one request per
 // chunk until the whole buffer is done. Only regular files reach it; see file_transfer.
@@ -411,11 +461,16 @@ ring_write_until :: proc(r: ^Ring, fd: linux.Fd, buffer: []u8, offset: i64, dead
 // Reserve a prefix in one transaction. All members share a waiter and only
 // the last completion may return the caller's borrowed buffers.
 @(private)
-ring_wave :: proc(r: ^Ring, fd: linux.Fd, kind: Uring_Kind, requests: []File_Range, out: []Transfer, deadline: i64) -> (n: int, err: Error) {
+ring_wave :: proc(
+	r: ^Ring, fd: linux.Fd, kind: Uring_Kind, requests: []File_Range, out: []Transfer, deadline: i64,
+) -> (n: int, err: Error) {
 	wait := wait_begin(current_task(), false, .File_IO) or_return
 	defer if n == 0 { wait_abort(wait) }
 	slots: [RING_WAVE_SIZE]int
 	{
+		defer if err == .Capacity {
+			log.debugf("weave/uring: request ring full (kind=%v len=%d)", kind, len(requests))
+		}
 		sync.guard(&r.lock)
 		if r.closed || r.closing { return 0, .Closed }
 		for &q, i in r.requests {

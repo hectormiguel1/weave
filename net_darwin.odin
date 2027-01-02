@@ -2,6 +2,7 @@
 
 package weave
 
+import "core:log"
 import stdnet "core:net"
 import "core:c"
 import "core:sync"
@@ -18,13 +19,15 @@ _net_address :: proc(ep: stdnet.Endpoint) -> (Net_Sockaddr, Error) {
 			sin_len = u8(size_of(posix.sockaddr_in)), sin_family = .INET,
 			sin_port = u16be(u16(ep.port)), sin_addr = posix.in_addr{ s_addr = transmute(u32be)x },
 		}
+		return a, .None
 	case stdnet.IP6_Address:
 		a.ipv6 = posix.sockaddr_in6{
 			sin6_len = u8(size_of(posix.sockaddr_in6)), sin6_family = .INET6,
 			sin6_port = u16be(u16(ep.port)), sin6_addr = transmute(posix.in6_addr)x,
 		}
+		return a, .None
 	}
-	return a, .None
+	return a, .Invalid
 }
 
 _net_endpoint :: proc(a: Net_Sockaddr) -> stdnet.Endpoint {
@@ -43,23 +46,42 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	if flags < 0 || posix.fcntl(fd, .SETFL, transmute(posix.O_Flags)flags + {.NONBLOCK}) < 0 { return false }
 	if posix.fcntl(fd, .SETFD, 1) < 0 { return false }
 	no_sigpipe := i32(1)
-	return posix.setsockopt(fd, posix.SOL_SOCKET, NET_SO_NOSIGPIPE, &no_sigpipe, posix.socklen_t(size_of(no_sigpipe))) == .OK
+	no_sigpipe_len := posix.socklen_t(size_of(no_sigpipe))
+	return posix.setsockopt(fd, posix.SOL_SOCKET, NET_SO_NOSIGPIPE, &no_sigpipe, no_sigpipe_len) == .OK
 }
 
 @(private) _net_close_fd :: proc(fd: Socket_Fd) { _ = posix.close(fd) }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool, reuse := false) -> (Socket_Fd, Error) {
 	fd := posix.socket(posix.AF(a.ipv4.sin_family), tcp ? .STREAM : .DGRAM, tcp ? .TCP : .UDP)
-	if fd < 0 { return {}, .IO }
-	if !_net_prepare_socket(fd) || (bind && (posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK ||
-	   (tcp && posix.listen(fd, 256) != .OK))) {
+	if fd < 0 {
+		log.debugf("weave/net: socket failed (tcp=%v): %v", tcp, posix.errno())
+		return {}, .IO
+	}
+	if !_net_prepare_socket(fd) {
+		log.debugf("weave/net: prepare socket failed (fd=%d): %v", fd, posix.errno())
 		_ = posix.close(fd)
 		return {}, .IO
+	}
+	if bind {
+		if reuse { _ = stdnet.set_option(stdnet.TCP_Socket(fd), .Reuse_Address, true) }
+		if posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK {
+			log.debugf("weave/net: bind failed (fd=%d tcp=%v): %v", fd, tcp, posix.errno())
+			_ = posix.close(fd)
+			return {}, .IO
+		}
+		if tcp && posix.listen(fd, 256) != .OK {
+			log.debugf("weave/net: listen failed (fd=%d): %v", fd, posix.errno())
+			_ = posix.close(fd)
+			return {}, .IO
+		}
 	}
 	return fd, .None
 }
 
-@(private) _net_try :: proc(fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool) -> (int, Net_Step) {
+@(private) _net_try :: proc(
+	fd: Socket_Fd, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, resumed: bool,
+) -> (int, Net_Step) {
 	ptr, size := raw_data(buf), c.size_t(len(buf))
 	addr, length := cast(^posix.sockaddr)a, posix.socklen_t(size_of(Net_Sockaddr))
 	n: c.ssize_t
@@ -95,15 +117,18 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 	return 0, .Failed
 }
 
-_net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (stdnet.Endpoint, Error) {
-	r, serr := _net_scope(owner); if serr != .None { return {}, serr }
+_net_local :: proc(owner: u64, fd: posix.FD, gen: u64) -> (ep: stdnet.Endpoint, err: Error) {
+	r := _net_scope(owner) or_return
 	sync.lock(&r.mu)
 	if _net_entry_locked(r, fd, gen) == nil { sync.unlock(&r.mu); return {}, .Closed }
 	a: Net_Sockaddr
 	a_len := posix.socklen_t(size_of(a))
 	errno := posix.getsockname(fd, cast(^posix.sockaddr)&a, &a_len)
 	sync.unlock(&r.mu)
-	if errno != .OK { return {}, .IO }
+	if errno != .OK {
+		log.debugf("weave/net: getsockname failed (fd=%d): %v", fd, posix.errno())
+		return {}, .IO
+	}
 	return _net_endpoint(a), .None
 }
 

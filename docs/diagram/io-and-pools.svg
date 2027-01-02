@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 544" role="img" aria-labelledby="title desc">
+  <title id="title">I/O backends, worker pools, and handle bit layout</title>
+  <desc id="desc">Top strip shows the 64-bit socket generation handle layout (44-bit sequence and 20-bit slot) and atomic Net_Entry.state (63-bit in-flight pin count and bit-0 OPEN flag). Three swimlanes show Weave task fibers interacting with platform socket reactors, io_uring or IOCP and worker pools, and the MPSC Dispatcher handing results to the attached host thread.</desc>
+  <style>
+    text { font-family: 'DejaVu Sans', sans-serif; }
+    .code { font-family: 'DejaVu Sans Mono', monospace; }
+  </style>
+  <rect width="1080" height="544" rx="16" fill="#101929"/>
+
+  <text x="540" y="38" text-anchor="middle" fill="#eef4ff" font-size="22" font-weight="bold">I/O backends, worker pools, and handle packing</text>
+
+  <!-- Top strip: bit layouts side by side -->
+  <rect x="36" y="58" width="548" height="92" rx="12" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="56" y="82" fill="#77dafa" font-size="13.5" font-weight="bold">SOCKET GENERATION (u64)</text>
+  <text x="564" y="82" text-anchor="end" class="code" fill="#b2bfd7" font-size="11.5">NET_SLOT_BITS = 20</text>
+  <rect x="56" y="94" width="336" height="40" rx="7" fill="rgba(119,218,250,0.10)" stroke="#77dafa" stroke-width="1.5"/>
+  <text x="224" y="113" text-anchor="middle" class="code" fill="#77dafa" font-size="12.5" font-weight="bold">sequence &lt;&lt; 20 (bits 20..63)</text>
+  <text x="224" y="128" text-anchor="middle" fill="#b2bfd7" font-size="10.5">monotonic, starts at 1</text>
+  <rect x="400" y="94" width="164" height="40" rx="7" fill="rgba(98,223,189,0.10)" stroke="#62dfbd" stroke-width="1.5"/>
+  <text x="482" y="113" text-anchor="middle" class="code" fill="#62dfbd" font-size="12.5" font-weight="bold">slot (0..19)</text>
+  <text x="482" y="128" text-anchor="middle" fill="#b2bfd7" font-size="10.5">up to 1 &lt;&lt; 20 entries</text>
+
+  <rect x="600" y="58" width="444" height="92" rx="12" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <text x="620" y="82" fill="#ffb66f" font-size="13.5" font-weight="bold">NET_ENTRY.STATE (atomic u64)</text>
+  <text x="1024" y="82" text-anchor="end" class="code" fill="#b2bfd7" font-size="11.5">lock-free CAS pin</text>
+  <rect x="620" y="94" width="280" height="40" rx="7" fill="rgba(255,182,111,0.10)" stroke="#ffb66f" stroke-width="1.5"/>
+  <text x="760" y="113" text-anchor="middle" class="code" fill="#ffb66f" font-size="12.5" font-weight="bold">in-flight pins (bits 1..63)</text>
+  <text x="760" y="128" text-anchor="middle" fill="#b2bfd7" font-size="10.5">NET_STATE_REF = 2 per syscall</text>
+  <rect x="908" y="94" width="116" height="40" rx="7" fill="rgba(242,109,109,0.12)" stroke="#f26d6d" stroke-width="1.5"/>
+  <text x="966" y="113" text-anchor="middle" class="code" fill="#f26d6d" font-size="12.5" font-weight="bold">OPEN (b0)</text>
+  <text x="966" y="128" text-anchor="middle" fill="#b2bfd7" font-size="10.5">1 = live</text>
+
+  <!-- 3 Swimlanes -->
+  <rect x="36" y="170" width="308" height="350" rx="12" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <rect x="372" y="170" width="356" height="350" rx="12" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+  <rect x="756" y="170" width="288" height="350" rx="12" fill="#162236" stroke="#2a3c59" stroke-width="1.5"/>
+
+  <text x="190" y="198" text-anchor="middle" fill="#62dfbd" font-size="14" font-weight="bold">WEAVE TASK FIBER</text>
+  <text x="190" y="215" text-anchor="middle" fill="#b2bfd7" font-size="11.5">cooperative · nonblocking fast path</text>
+
+  <text x="550" y="198" text-anchor="middle" fill="#b7a3ff" font-size="14" font-weight="bold">REACTORS AND POOLS</text>
+  <text x="550" y="215" text-anchor="middle" fill="#b2bfd7" font-size="11.5">background threads · OS waits</text>
+
+  <text x="900" y="198" text-anchor="middle" fill="#77dafa" font-size="14" font-weight="bold">HOST / UI THREAD</text>
+  <text x="900" y="215" text-anchor="middle" fill="#b2bfd7" font-size="11.5">owns window · model · event loop</text>
+
+  <!-- Row 1: Sockets & pipes -->
+  <rect x="56" y="232" width="268" height="78" rx="9" fill="#182438" stroke="#77dafa" stroke-width="1.6"/>
+  <text x="190" y="256" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">Sockets and pipes</text>
+  <text x="190" y="276" text-anchor="middle" class="code" fill="#77dafa" font-size="11.5">try syscall -&gt; EAGAIN</text>
+  <text x="190" y="295" text-anchor="middle" fill="#b2bfd7" font-size="11.5">park with read_seq / write_seq</text>
+
+  <rect x="392" y="232" width="316" height="78" rx="9" fill="#182438" stroke="#77dafa" stroke-width="1.6"/>
+  <text x="550" y="256" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">Platform socket reactor</text>
+  <text x="550" y="276" text-anchor="middle" class="code" fill="#77dafa" font-size="11.5">epoll (256) · kqueue (128) · WSAPoll</text>
+  <text x="550" y="295" text-anchor="middle" fill="#b2bfd7" font-size="11.5">wait_wake() outside lock on edge</text>
+
+  <path d="M324 264h62m-6 -5l6 5 -6 5" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M392 282h-62m6 -5l-6 5 6 5" fill="none" stroke="#77dafa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Row 2: Files & blocking/CPU pools -->
+  <rect x="56" y="328" width="268" height="82" rx="9" fill="#182438" stroke="#b7a3ff" stroke-width="1.6"/>
+  <text x="190" y="352" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">File I/O and pool calls</text>
+  <text x="190" y="372" text-anchor="middle" class="code" fill="#b7a3ff" font-size="11.5">Pool_Call &lt;= 512 B on stack</text>
+  <text x="190" y="392" text-anchor="middle" fill="#b2bfd7" font-size="11.5">non-interruptible park until done</text>
+
+  <rect x="392" y="328" width="316" height="82" rx="9" fill="#182438" stroke="#b7a3ff" stroke-width="1.6"/>
+  <text x="550" y="352" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">io_uring · IOCP · Pools</text>
+  <text x="550" y="372" text-anchor="middle" class="code" fill="#b7a3ff" font-size="11.5">uring (32 SQE) · IOCP · blocking/cpu</text>
+  <text x="550" y="392" text-anchor="middle" fill="#b2bfd7" font-size="11.5">20 us submit_seq spin · 64-slot queue</text>
+
+  <path d="M324 362h62m-6 -5l6 5 -6 5" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M392 380h-62m6 -5l-6 5 6 5" fill="none" stroke="#b7a3ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Row 3: Channels, streams & Dispatcher -->
+  <rect x="56" y="428" width="268" height="76" rx="9" fill="#182438" stroke="#62dfbd" stroke-width="1.6"/>
+  <text x="190" y="452" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">Channels and futures</text>
+  <text x="190" y="472" text-anchor="middle" class="code" fill="#62dfbd" font-size="11.5">Chan_Waiter on stack (O(1))</text>
+  <text x="190" y="491" text-anchor="middle" fill="#b2bfd7" font-size="11.5">then_on() reserves slot first</text>
+
+  <rect x="392" y="428" width="316" height="76" rx="9" fill="#182438" stroke="#ffb66f" stroke-width="1.6"/>
+  <text x="550" y="452" text-anchor="middle" fill="#eef4ff" font-size="13.5" font-weight="bold">Dispatcher MPSC ring</text>
+  <text x="550" y="472" text-anchor="middle" class="code" fill="#ffb66f" font-size="11.5">wake() on empty -&gt; non-empty</text>
+  <text x="550" y="491" text-anchor="middle" fill="#b2bfd7" font-size="11.5">active_wakes guards destroy</text>
+
+  <path d="M324 466h62m-6 -5l6 5 -6 5" fill="none" stroke="#62dfbd" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Lane 3: Host thread cards -->
+  <rect x="776" y="232" width="248" height="92" rx="9" fill="#182438" stroke="#77dafa" stroke-width="1.6"/>
+  <text x="900" y="258" text-anchor="middle" class="code" fill="#77dafa" font-size="13" font-weight="bold">wake callback</text>
+  <text x="900" y="280" text-anchor="middle" fill="#eef4ff" font-size="12">notifies window / render loop</text>
+  <text x="900" y="302" text-anchor="middle" fill="#b2bfd7" font-size="11.5">runs outside dispatcher.mutex</text>
+
+  <path d="M900 324v32m-6 -6l6 6 6 -6" fill="none" stroke="#7285a5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="776" y="362" width="248" height="142" rx="9" fill="#182438" stroke="#77dafa" stroke-width="1.6"/>
+  <text x="900" y="388" text-anchor="middle" class="code" fill="#77dafa" font-size="13" font-weight="bold">dispatcher_pump()</text>
+  <text x="900" y="412" text-anchor="middle" fill="#eef4ff" font-size="12">bounded by max_count</text>
+  <text x="900" y="432" text-anchor="middle" fill="#eef4ff" font-size="12">and budget_ns</text>
+  <text x="900" y="458" text-anchor="middle" class="code" fill="#62dfbd" font-size="11.5">stream batch = 32 default</text>
+  <text x="900" y="482" text-anchor="middle" fill="#b2bfd7" font-size="11.5">attached OS thread only</text>
+
+  <!-- Dispatcher -> Host thread arrow -->
+  <path d="M708 466h24V278h38m-6 -5l6 5 -6 5" fill="none" stroke="#ffb66f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M708 466h62m-6 -5l6 5 -6 5" fill="none" stroke="#77dafa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+</svg>

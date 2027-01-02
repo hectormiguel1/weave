@@ -1,5 +1,8 @@
 package weave
 
+@(require)
+import "core:log"
+@(require)
 import "core:sync"
 
 // Validate the entire group before consuming any result. An owner cannot
@@ -8,11 +11,17 @@ import "core:sync"
 // or duplicate token produces Invalid_Future.
 @(private) Group_Check :: struct { ready, failed, first_pending: int }
 
-@(private) group_validate :: proc(futures: []Future($T)) -> (Group_Check, Error) {
-	if len(futures) == 0 || blocking_region_active() { return {}, .Invalid }
+@(private) group_validate :: proc(futures: []Future($T)) -> (result: Group_Check, err: Error) {
+	if len(futures) == 0 || blocking_region_active() {
+		log.debugf("weave/group: invalid group (len=%d blocking=%v)", len(futures), blocking_region_active())
+		return {}, .Invalid
+	}
 	rt := tls_runtime
 	owner := current_task()
-	if rt == nil || owner.slot == 0 { return {}, .Invalid }
+	if rt == nil || owner.slot == 0 {
+		log.debug("weave/group: group call rejected (outside task)")
+		return {}, .Invalid
+	}
 
 	// A fixed bitmap covers the default task table. Large runtimes use
 	// sparse storage for higher slot numbers, outside the scheduler lock.
@@ -23,11 +32,17 @@ import "core:sync"
 		defer delete(high)
 		for f in futures {
 			if f.failed || f.token.slot < limit { continue }
-			if high[f.token.slot] { return {}, .Invalid_Future }
+			if high[f.token.slot] {
+				log.debugf("weave/group: duplicate future slot=%d", f.token.slot)
+				return {}, .Invalid_Future
+			}
 			high[f.token.slot] = true
 		}
 	}
 	check := Group_Check{-1,-1,-1}
+	defer if err == .Invalid_Future {
+		log.debugf("weave/group: invalid or duplicate future in group (len=%d)", len(futures))
+	}
 	sync.guard(&rt.mutex)
 	for f,i in futures {
 		if f.failed {
@@ -102,8 +117,7 @@ await_any :: proc(futures: []Future($T), deadline_ns: i64 = 0) -> (index: int, v
 // in errors[i]. A timeout or cancellation leaves live handles unconsumed for retry.
 await_all :: proc(futures: []Future($T), values: []T, errors: []Error, deadline_ns: i64 = 0) -> Error {
 	if len(futures) == 0 || len(values) != len(futures) || len(errors) != len(futures) { return .Invalid }
-	check, e := group_validate(futures)
-	if e != .None { return e }
+	check := group_validate(futures) or_return
 	// Join sequentially in input order. A non-joined .Deadline is this waiter's
 	// deadline; a joined .Deadline is the child's result and must be retained.
 	if check.first_pending >= 0 {
@@ -128,7 +142,7 @@ await_all :: proc(futures: []Future($T), values: []T, errors: []Error, deadline_
 // handle/admission error. It does not join or consume any future.
 cancel_all :: proc(futures: []Future($T)) -> Error {
 	if len(futures) == 0 { return .Invalid }
-	if _, e := group_validate(futures); e != .None { return e }
+	group_validate(futures) or_return
 	first: Error
 	for f in futures {
 		e := cancel(f)

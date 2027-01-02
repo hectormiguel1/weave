@@ -1,27 +1,12 @@
 package weave
 
-// Internal stall detection.
-//
-// The scheduler calls detect_deadlock_locked under rt.mutex, only when rt.detect_deadlock
-// is set and a worker is about to sleep for lack of work. The check reports a stall only
-// when no task can make progress by itself or through a producer outside the runtime:
-//   - rt.live > 0 and every task slot is Free, Complete or Parked;
-//   - every parked task waits on an internal reason (channel, select, join, semaphore
-//     or wait group), with its wait state Parked and no deadline;
-//   - no timer is pending for a parked wait, and no worker is in a blocking region;
-//   - no task waits on a socket, file, pool job or explicit external reason. Those
-//     reasons mark work that completes outside the scheduler.
-//
-// When the stall holds, each interruptible internal wait is woken with .Deadlock by a
-// state change under rt.mutex and a queue_push_locked. Noninterruptible joins stay
-// parked. The function never calls wait_wake, never frees a stack and never allocates.
-// It returns true when it woke at least one task, so the caller should look for work
-// again. It returns false otherwise, including when only noninterruptible joins remain.
-//
-// Detection assumes that every producer is a task of this runtime, or a pool, socket or
-// file job that the reasons above already exclude. A foreign thread that could still
-// complete a channel is not visible here. Detection is therefore off by default, and
-// Options.detect_deadlock enables it.
+// Internal stall detection. The scheduler calls detect_deadlock_locked under rt.mutex when
+// rt.detect_deadlock is set and a worker would sleep for lack of work. A stall needs all of:
+// rt.live > 0 with every slot Free, Complete or Parked; every parked wait internal (channel,
+// select, join, semaphore, wait group), Parked and deadline-free; no pending timer or blocking
+// region; no socket, file, pool or external wait. On a stall each interruptible internal wait
+// wakes with .Deadlock and the call returns true; noninterruptible joins stay parked. Detection
+// cannot see foreign threads, so it stays off unless Options.detect_deadlock enables it.
 
 // True for the reasons whose completion depends only on other tasks of this runtime.
 deadlock_reason_internal :: proc(reason: Wait_Reason) -> bool {
@@ -42,9 +27,7 @@ deadlock_timer_live_locked :: proc(rt: ^Runtime, e: Timer_Entry) -> bool {
 		t.wait_generation == e.wait_generation
 }
 
-// Caller holds rt.mutex. Wakes one parked task with .Deadlock. The wait state changes
-// here, and the task is queued on its owner. The woken wait returns .Deadlock from
-// wait_park; the caller of that wait decides how to propagate it.
+// Caller holds rt.mutex. Wakes one parked task with .Deadlock and queues it on its owner.
 deadlock_wake_locked :: proc(rt: ^Runtime, slot: u32) {
 	t := &rt.tasks[slot]
 	token := Wait_Token{{rt.id, slot, t.generation}, t.wait_generation}
@@ -61,9 +44,7 @@ detect_deadlock_locked :: proc(rt: ^Runtime) -> bool {
 		switch t.state {
 		case .Free, .Complete:
 		case .Queued:
-			// Explicit scopes retain accepted children in FIFO-held slots until a
-			// concurrency permit opens. They are not runnable yet and must not mask
-			// a stall among the currently admitted children.
+			// FIFO-held explicit-scope children await a permit; not runnable, must not mask a stall.
 			if t.scope_parent_held { continue }
 			return false
 		case .Running: return false

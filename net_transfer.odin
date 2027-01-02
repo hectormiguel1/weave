@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import stdnet "core:net"
 import "core:sync"
 
@@ -9,7 +10,9 @@ import "core:sync"
 // Specialize by operation. Each syscall runs with a live handle. Drop the pin
 // or table lock before parking and validate the generation again on every retry.
 @(private)
-_net_transfer :: proc(r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, deadline_ns: i64) -> (n: int, parked: bool, err: Error) {
+_net_transfer :: proc(
+	r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^Net_Sockaddr, deadline_ns: i64,
+) -> (n: int, parked: bool, err: Error) {
 	read :: op == .Receive || op == .Receive_From || op == .Accept
 	fd, gen := sock.fd, sock.generation
 	when ODIN_OS == .Windows { defer _net_release(r, fd, gen, read) }
@@ -42,7 +45,9 @@ _net_transfer :: proc(r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^N
 			if op == .Receive && n == 0 { return 0, parked, .EOF }
 			return n, parked, .None
 		case .Retry: continue
-		case .Failed: return 0, parked, .IO
+		case .Failed:
+			when ODIN_OS != .Linux { log.debugf("weave/net: %v failed (gen=%d)", op, gen) }
+			return 0, parked, .IO
 		case .Wait:
 			when ODIN_OS == .Linux {
 				did_park := _net_wait(r, fd, gen, read, seq, deadline_ns) or_return
@@ -65,21 +70,23 @@ _net_transfer :: proc(r: ^Net_Runtime, sock: $S, $op: Net_Op, buf: []byte, a: ^N
 @(private) _net_adopt :: proc($T: typeid, r: ^Net_Runtime, fd: Socket_Fd) -> (T, Error) {
 	gen, err := _net_track(r, fd)
 	if err != .None {
+		log.debugf("weave/net: failed to track socket fd (%v)", err)
 		_net_close_fd(fd)
 		return {}, err
 	}
 	return {runtime = runtime_id(), fd = fd, generation = gen}, .None
 }
 
-@(private) _net_bound :: proc($T: typeid, endpoint: stdnet.Endpoint) -> (sock: T, err: Error) {
+@(private) _net_bound :: proc($T: typeid, endpoint: stdnet.Endpoint, reuse := false) -> (sock: T, err: Error) {
 	r := _net_scope(runtime_id()) or_return
 	a := _net_address(endpoint) or_return
-	fd := _net_open(&a, T == TCP_Socket, true) or_return
+	fd := _net_open(&a, T == TCP_Socket, true, reuse) or_return
 	return _net_adopt(T, r, fd)
 }
 
-listen_tcp :: proc(endpoint: stdnet.Endpoint) -> (TCP_Socket, Error) {
-	return _net_bound(TCP_Socket, endpoint)
+// `reuse_address` frees the port right after a server stops. On Windows it would also let another program take a port in use.
+listen_tcp :: proc(endpoint: stdnet.Endpoint, reuse_address := ODIN_OS != .Windows) -> (TCP_Socket, Error) {
+	return _net_bound(TCP_Socket, endpoint, reuse_address)
 }
 
 udp_socket :: proc(endpoint: stdnet.Endpoint) -> (UDP_Socket, Error) {

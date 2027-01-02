@@ -8,7 +8,7 @@ Build from the repository root with the pinned Odin compiler.
 
 ```sh
 mkdir -p build
-scripts/with-nasm.sh odin build benchmarks/lookup -o:speed -out:build/weave-lookup
+odin run tools/weave-tool -- nasm -- odin build benchmarks/lookup -o:speed -out:build/weave-lookup
 build/weave-lookup
 ```
 

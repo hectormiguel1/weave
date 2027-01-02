@@ -4,6 +4,7 @@ package weave
 // Linux kernel calls behind proc_io.odin. Descriptors are made nonblocking and
 // close-on-exec atomically at creation, and sends pass MSG_NOSIGNAL.
 
+import "core:log"
 import "core:sys/linux"
 
 Native_Fd :: linux.Fd
@@ -13,17 +14,27 @@ Native_Fd :: linux.Fd
 pio_stream_pair :: proc() -> (a, b: Native_Fd, ok: bool) {
 	fds: [2]linux.Fd
 	// SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC.
-	if linux.socketpair(.UNIX, linux.Socket_Type(1 | 0x800 | 0x80000), .UNSPECIFIED, &fds) != .NONE { return 0, 0, false }
+	if errno := linux.socketpair(.UNIX, linux.Socket_Type(1 | 0x800 | 0x80000), .UNSPECIFIED, &fds); errno != .NONE {
+		log.debugf("weave/pipe: socketpair failed: %v", errno)
+		return 0, 0, false
+	}
 	return fds[0], fds[1], true
 }
 
 // pio_capture_pair is pipe2 with only the read end nonblocking. Both ends are close-on-exec.
 pio_capture_pair :: proc() -> (r, w: Native_Fd, ok: bool) {
 	fds: [2]linux.Fd
-	if linux.pipe2(&fds, {.CLOEXEC}) != .NONE { return 0, 0, false }
+	if errno := linux.pipe2(&fds, {.CLOEXEC}); errno != .NONE {
+		log.debugf("weave/pipe: pipe2 failed: %v", errno)
+		return 0, 0, false
+	}
 	flags, errno := linux.fcntl_getfl(fds[0], .GETFL)
-	if errno != .NONE || linux.fcntl_setfl(fds[0], .SETFL, flags + {.NONBLOCK}) != .NONE {
-		_ = linux.close(fds[0]); _ = linux.close(fds[1]); return 0, 0, false
+	if errno == .NONE { errno = linux.fcntl_setfl(fds[0], .SETFL, flags + {.NONBLOCK}) }
+	if errno != .NONE {
+		log.debugf("weave/pipe: fcntl NONBLOCK failed on pipe read end: %v", errno)
+		_ = linux.close(fds[0])
+		_ = linux.close(fds[1])
+		return 0, 0, false
 	}
 	return fds[0], fds[1], true
 }

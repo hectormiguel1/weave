@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 580" role="img" aria-labelledby="title desc">
+  <title id="title">Suspended fiber stack frame layouts for x86-64 and AArch64</title>
+  <desc id="desc">Left panel shows the 64-byte x86-64 SysV frame from rsp+56 return address down to rsp+0 MXCSR and x87 control word above a 64 KiB PROT_NONE guard page. Right panel shows the 176-byte AArch64 AAPCS64 frame from sp+160..168 FPCR and FPSR down to sp+0 x19 and x20 above a 64 KiB guard page.</desc>
+  <style>
+    text { font-family: 'DejaVu Sans', sans-serif; }
+    .code { font-family: 'DejaVu Sans Mono', monospace; }
+  </style>
+  <rect width="1080" height="580" rx="16" fill="#f8fafc"/>
+
+  <text x="540" y="38" text-anchor="middle" fill="#0f172a" font-size="22" font-weight="bold">Suspended fiber stack frame layouts</text>
+  <text x="540" y="61" text-anchor="middle" fill="#475569" font-size="13.5">High addresses at top · stack grows downward toward the 64 KiB PROT_NONE guard page</text>
+
+  <!-- Left panel: x86-64 -->
+  <rect x="36" y="80" width="492" height="476" rx="12" fill="#f1f5f9" stroke="#0891b2" stroke-width="2"/>
+  <text x="60" y="109" fill="#0891b2" font-size="17" font-weight="bold">x86-64 SysV ABI</text>
+  <text x="504" y="109" text-anchor="end" class="code" fill="#475569" font-size="12.5">64 B · Linux &amp; Darwin</text>
+  <text x="60" y="130" class="code" fill="#475569" font-size="11.5">end &amp;~ 15  -&gt;  call enters with rsp % 16 == 8</text>
+
+  <rect x="56" y="144" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="167" class="code" fill="#475569" font-size="12">+56</text>
+  <text x="114" y="167" class="code" fill="#059669" font-size="12.5" font-weight="bold">return address</text>
+  <text x="496" y="167" text-anchor="end" fill="#475569" font-size="11.5">resume PC or weave_fiber_trampoline</text>
+  <rect x="56" y="185" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="208" class="code" fill="#475569" font-size="12">+48</text>
+  <text x="114" y="208" class="code" fill="#0f172a" font-size="12.5" font-weight="bold">rbp</text>
+  <text x="496" y="208" text-anchor="end" fill="#475569" font-size="11.5">bootstrap: 0</text>
+  <rect x="56" y="226" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="249" class="code" fill="#475569" font-size="12">+40</text>
+  <text x="114" y="249" class="code" fill="#0f172a" font-size="12.5" font-weight="bold">rbx</text>
+  <text x="496" y="249" text-anchor="end" fill="#475569" font-size="11.5">callee-saved</text>
+  <rect x="56" y="267" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="290" class="code" fill="#475569" font-size="12">+32</text>
+  <text x="114" y="290" class="code" fill="#0891b2" font-size="12.5" font-weight="bold">r12</text>
+  <text x="496" y="290" text-anchor="end" fill="#475569" font-size="11.5">bootstrap: entry (task_trampoline)</text>
+  <rect x="56" y="308" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="331" class="code" fill="#475569" font-size="12">+24</text>
+  <text x="114" y="331" class="code" fill="#0891b2" font-size="12.5" font-weight="bold">r13</text>
+  <text x="496" y="331" text-anchor="end" fill="#475569" font-size="11.5">bootstrap: arg (slot)</text>
+  <rect x="56" y="349" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="372" class="code" fill="#475569" font-size="12">+16</text>
+  <text x="114" y="372" class="code" fill="#0f172a" font-size="12.5" font-weight="bold">r14</text>
+  <text x="496" y="372" text-anchor="end" fill="#475569" font-size="11.5">callee-saved</text>
+  <rect x="56" y="390" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="413" class="code" fill="#475569" font-size="12">+8</text>
+  <text x="114" y="413" class="code" fill="#0f172a" font-size="12.5" font-weight="bold">r15</text>
+  <text x="496" y="413" text-anchor="end" fill="#475569" font-size="11.5">callee-saved</text>
+  <rect x="56" y="431" width="452" height="36" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="68" y="454" class="code" fill="#475569" font-size="12">+0</text>
+  <text x="114" y="454" class="code" fill="#d97706" font-size="12.5" font-weight="bold">MXCSR (u32) · x87 CW (u16)</text>
+  <text x="496" y="454" text-anchor="end" fill="#475569" font-size="11.5">stmxcsr / fnstcw (+6 pad)</text>
+  <text x="56" y="486" class="code" fill="#0891b2" font-size="12" font-weight="bold">^ saved rsp (Fiber_Context)</text>
+  <rect x="56" y="498" width="452" height="36" rx="7" fill="rgba(225,29,72,0.08)" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="282" y="521" text-anchor="middle" class="code" fill="#e11d48" font-size="12.5" font-weight="bold">64 KiB guard page (PROT_NONE)</text>
+
+  <!-- Right panel: AArch64 -->
+  <rect x="552" y="80" width="492" height="476" rx="12" fill="#f1f5f9" stroke="#7c3aed" stroke-width="2"/>
+  <text x="576" y="109" fill="#7c3aed" font-size="17" font-weight="bold">AArch64 AAPCS64</text>
+  <text x="1020" y="109" text-anchor="end" class="code" fill="#475569" font-size="12.5">176 B · Linux &amp; Darwin</text>
+  <text x="576" y="130" class="code" fill="#475569" font-size="11.5">end &amp;~ 15  -&gt;  blr enters with sp % 16 == 0</text>
+
+  <rect x="572" y="144.0" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="164.5" class="code" fill="#475569" font-size="11">+160..+168</text>
+  <text x="668" y="164.5" class="code" fill="#d97706" font-size="12" font-weight="bold">FPCR · FPSR</text>
+  <text x="1014" y="164.5" text-anchor="end" fill="#475569" font-size="11">low 32 bits each (mrs / msr)</text>
+  <rect x="572" y="180.5" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="201.0" class="code" fill="#475569" font-size="11">+128..+144</text>
+  <text x="668" y="201.0" class="code" fill="#d97706" font-size="12" font-weight="bold">d12, d13 · d14, d15</text>
+  <text x="1014" y="201.0" text-anchor="end" fill="#475569" font-size="11">AAPCS64 FP callee-saved</text>
+  <rect x="572" y="217.0" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="237.5" class="code" fill="#475569" font-size="11">+96..+112</text>
+  <text x="668" y="237.5" class="code" fill="#d97706" font-size="12" font-weight="bold">d8, d9 · d10, d11</text>
+  <text x="1014" y="237.5" text-anchor="end" fill="#475569" font-size="11">AAPCS64 FP callee-saved</text>
+  <rect x="572" y="253.5" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="274.0" class="code" fill="#475569" font-size="11">+80</text>
+  <text x="668" y="274.0" class="code" fill="#059669" font-size="12" font-weight="bold">x29 (fp), x30 (lr)</text>
+  <text x="1014" y="274.0" text-anchor="end" fill="#475569" font-size="11">bootstrap: 0, trampoline</text>
+  <rect x="572" y="290.0" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="310.5" class="code" fill="#475569" font-size="11">+64</text>
+  <text x="668" y="310.5" class="code" fill="#0f172a" font-size="12" font-weight="bold">x27, x28</text>
+  <text x="1014" y="310.5" text-anchor="end" fill="#475569" font-size="11">callee-saved</text>
+  <rect x="572" y="326.5" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="347.0" class="code" fill="#475569" font-size="11">+48</text>
+  <text x="668" y="347.0" class="code" fill="#0f172a" font-size="12" font-weight="bold">x25, x26</text>
+  <text x="1014" y="347.0" text-anchor="end" fill="#475569" font-size="11">callee-saved</text>
+  <rect x="572" y="363.0" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="383.5" class="code" fill="#475569" font-size="11">+32</text>
+  <text x="668" y="383.5" class="code" fill="#0f172a" font-size="12" font-weight="bold">x23, x24</text>
+  <text x="1014" y="383.5" text-anchor="end" fill="#475569" font-size="11">callee-saved</text>
+  <rect x="572" y="399.5" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="420.0" class="code" fill="#475569" font-size="11">+16</text>
+  <text x="668" y="420.0" class="code" fill="#0f172a" font-size="12" font-weight="bold">x21, x22</text>
+  <text x="1014" y="420.0" text-anchor="end" fill="#475569" font-size="11">callee-saved</text>
+  <rect x="572" y="436.0" width="452" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="582" y="456.5" class="code" fill="#475569" font-size="11">+0</text>
+  <text x="668" y="456.5" class="code" fill="#0891b2" font-size="12" font-weight="bold">x19, x20</text>
+  <text x="1014" y="456.5" text-anchor="end" fill="#475569" font-size="11">bootstrap: entry, arg (x18 untouched)</text>
+  <text x="572" y="486.5" class="code" fill="#7c3aed" font-size="12" font-weight="bold">^ saved sp (Fiber_Context)</text>
+  <rect x="572" y="498.5" width="452" height="36" rx="7" fill="rgba(225,29,72,0.08)" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="798" y="521.5" text-anchor="middle" class="code" fill="#e11d48" font-size="12.5" font-weight="bold">64 KiB guard page (PROT_NONE)</text>
+
+</svg>

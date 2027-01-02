@@ -1,5 +1,6 @@
 package weave
 
+import "core:log"
 import "core:sync"
 
 // Semaphore counts tokens in a bounded channel. Acquire takes one token and release
@@ -7,9 +8,11 @@ import "core:sync"
 Semaphore :: struct { tokens: Chan(Unit), limit: int }
 
 semaphore_init :: proc(s: ^Semaphore, limit, initial: int) -> Error {
-	if limit < 0 || initial < 0 || initial > limit { return .Invalid }
-	ch, err := chan_make(Unit, limit)
-	if err != .None { return err }
+	if limit < 0 || initial < 0 || initial > limit {
+		log.debugf("weave/sync: invalid semaphore_init (limit=%d initial=%d)", limit, initial)
+		return .Invalid
+	}
+	ch := chan_make(Unit, limit) or_return
 	s.tokens, s.limit = ch, limit
 	// No waiter can observe the semaphore until init returns.
 	s.tokens.count = initial
@@ -65,8 +68,13 @@ wait_group_init :: proc(wg: ^Wait_Group) -> Error {
 // Checks that all waiters have been released. Busy while a count is outstanding or a task still waits.
 wait_group_destroy :: proc(wg: ^Wait_Group) -> Error {
 	wait_group_lock(wg)
-	defer wait_group_unlock(wg)
-	if wg.count != 0 || wg.waiters.first != nil { return .Busy }
+	busy := wg.count != 0 || wg.waiters.first != nil
+	count := wg.count
+	wait_group_unlock(wg)
+	if busy {
+		log.debugf("weave/sync: wait_group_destroy busy (count=%d)", count)
+		return .Busy
+	}
 	return .None
 }
 
@@ -74,13 +82,21 @@ wait_group_destroy :: proc(wg: ^Wait_Group) -> Error {
 // Invalid and leaves the count unchanged.
 wait_group_add :: proc(wg: ^Wait_Group, delta: int) -> Error {
 	wait_group_lock(wg)
-	defer wait_group_unlock(wg)
-	if delta == 0 { return .None }
-	if wg.count + delta < 0 { return .Invalid }
+	if delta == 0 {
+		wait_group_unlock(wg)
+		return .None
+	}
+	if wg.count + delta < 0 {
+		count := wg.count
+		wait_group_unlock(wg)
+		log.debugf("weave/sync: wait_group_add negative result (count=%d delta=%d)", count, delta)
+		return .Invalid
+	}
 	wg.count += delta
 	if wg.count == 0 {
 		for chan_claim(&wg.waiters) != nil {}
 	}
+	wait_group_unlock(wg)
 	return .None
 }
 

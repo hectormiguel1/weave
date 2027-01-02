@@ -1,6 +1,7 @@
 package containerfs
 
 import "base:runtime"
+import "core:log"
 import "core:os"
 import "core:sync"
 import w ".."
@@ -34,8 +35,11 @@ Catalog :: struct {
 
 // This synchronous operation can map files and decode the parent member.
 // For children, path is the parent's logical member name.
-catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry, options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil) -> (^Container, w.Error) {
-	if e := catalog_write(t); e != .None { return nil, e }
+catalog_mount :: proc(
+	t: ^Catalog, layer: Layer, path: string, entries: []Entry,
+	options: Mount_Options = {}, priority: int = 0, parent: ^Container = nil,
+) -> (container: ^Container, err: w.Error) {
+	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	context.allocator = runtime.heap_allocator()
 	parent_index := -1
@@ -51,7 +55,7 @@ catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry,
 	opts.budget = &t.budget
 	c, alloc_err := new(Container)
 	if alloc_err != nil { return nil, .Out_Of_Memory }
-	err := mount_over(c, parent, path, entries, opts)
+	err = mount_over(c, parent, path, entries, opts)
 	if err != .None { free(c); return nil, err }
 	if _, e := append(&t.sources, Source{c = c, layer = layer, priority = priority}); e != nil {
 		_ = unmount(c)
@@ -59,6 +63,8 @@ catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry,
 		return nil, .Out_Of_Memory
 	}
 	if parent_index >= 0 { t.sources[parent_index].children += 1 }
+	log.debugf("containerfs: catalog mounted %q (layer=%v entries=%d priority=%d has_parent=%v)",
+		path, layer, len(entries), priority, parent != nil)
 	return c, .None
 }
 
@@ -66,11 +72,20 @@ catalog_mount :: proc(t: ^Catalog, layer: Layer, path: string, entries: []Entry,
 // joins untrusted archive keys to a host directory or probes the host.
 catalog_loose :: proc(t: ^Catalog, name, path: string, layer: Layer = .Loose) -> w.Error {
 	if layer != .Loose && layer != .Overlay { return .Invalid }
+	if t == nil { return .Invalid }
+	// Skip the disk probe for a retired catalog. catalog_mount re-checks under catalog_write.
+	if sync.atomic_load(&t.access) == -2 { return .Closed }
 	f, err := os.open(path, {.Read})
-	if err != nil { return .IO }
+	if err != nil {
+		log.debugf("containerfs: catalog_loose open %q failed: %v", path, err)
+		return .IO
+	}
 	defer os.close(f)
 	size, se := os.file_size(f)
-	if se != nil { return .IO }
+	if se != nil {
+		log.debugf("containerfs: catalog_loose file_size %q failed: %v", path, se)
+		return .IO
+	}
 	_, e := catalog_mount(t, layer, path, {{name, 0, size}})
 	return e
 }
@@ -88,8 +103,7 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 	if t == nil { return .Invalid }
 	context.allocator = runtime.heap_allocator()
 	// Copy before taking the exclusive catalog reservation.
-	b, err := prepare_blob(nil, {}, len(bytes), 0, bytes, false)
-	if err != .None { return err }
+	b := prepare_blob(nil, {}, len(bytes), 0, bytes, false) or_return
 	published := false
 	defer if !published { drop_blob(b) }
 	catalog_write(t) or_return
@@ -109,7 +123,13 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 		c.records = records
 		publish_mount(c, context.allocator, .Archive)
 	}
-	defer if i < 0 && !published { _ = unmount(c); free(c) }
+	defer if i < 0 && !published {
+		_ = unmount(c)
+		free(c)
+	}
+	defer if published {
+		log.debugf("containerfs: catalog_put %q (%d bytes, replaced=%v)", path, len(bytes), i >= 0)
+	}
 	_ = open_tree(c, true) or_return
 	defer close_tree(c, true)
 	idx, ok := lookup(&c.tree, path, .Archive)
@@ -128,15 +148,20 @@ catalog_put :: proc(t: ^Catalog, path: string, bytes: []byte) -> w.Error {
 	return .None
 }
 
-catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
-	if e := catalog_write(t); e != .None { return e }
+catalog_revert :: proc(t: ^Catalog, path: string) -> (err: w.Error) {
+	catalog_write(t) or_return
 	defer sync.atomic_store(&t.access, 0)
 	i := edit_index(t, path)
-	if i < 0 { return .Invalid }
+	if i < 0 {
+		log.debugf("containerfs: catalog_revert missing edit %q", path)
+		return .Invalid
+	}
 	c := t.sources[i].c
-	if e := unmount(c); e != .None { return e }
+	defer if err != .None { log.debugf("containerfs: catalog_revert unmount %q failed (%v)", path, err) }
+	unmount(c) or_return
 	free(c, runtime.heap_allocator())
 	ordered_remove(&t.sources, i)
+	log.debugf("containerfs: catalog_revert removed %q", path)
 	return .None
 }
 
@@ -166,10 +191,15 @@ catalog_revert :: proc(t: ^Catalog, path: string) -> w.Error {
 // A losing candidate releases its blob immediately. Decode and payload
 // copies run after releasing the catalog reservation.
 @(private)
-resolve_source :: proc(t: ^Catalog, path: string, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+resolve_source :: proc(
+	t: ^Catalog, path: string, wait: bool,
+) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
 	catalog_read(t) or_return
 	defer sync.atomic_sub(&t.access, 1)
-	defer if err != .None { drop_blob(blob); blob = nil }
+	defer if err != .None {
+		drop_blob(blob)
+		blob = nil
+	}
 	best: Source
 	for src in t.sources {
 		if !wins(src, best) { continue }
@@ -186,11 +216,14 @@ resolve_source :: proc(t: ^Catalog, path: string, wait: bool) -> (c: ^Container,
 
 @(private) Catalog_Request :: struct { t: ^Catalog, path: string, offset, size: i64 }
 
-@(private) catalog_borrow :: proc(q: Catalog_Request, wait: bool) -> (View, w.Error) {
+@(private) catalog_borrow :: proc(q: Catalog_Request, wait: bool) -> (view: View, err: w.Error) {
 	if q.offset < 0 || q.size < -1 { return {}, .Invalid }
-	c, r, blob, e := resolve_source(q.t, q.path, wait)
-	if e != .None { return {}, e }
+	c, r, blob := select_entry(q, wait) or_return
 	return borrow_selected({c, q.path, q.offset, q.size}, r, blob, wait)
+}
+
+@(private) select_in_catalog :: proc(q: Catalog_Request, wait: bool) -> (c: ^Container, r: ^Record, blob: ^Edit_Blob, err: w.Error) {
+	return resolve_source(q.t, q.path, wait)
 }
 
 catalog_try_view :: proc(t: ^Catalog, path: string, offset: i64 = 0, size: i64 = -1) -> (View, w.Error) {
@@ -216,10 +249,13 @@ catalog_filesystem :: proc(t: ^Catalog) -> w.FS {
 // Quiesce direct users of borrowed container pointers before teardown.
 // Outstanding leases and rings return Busy before any source is retired.
 catalog_destroy :: proc(t: ^Catalog) -> w.Error {
-	if e := catalog_write(t); e != .None { return e }
+	catalog_write(t) or_return
+	total := len(t.sources)
 	for src in t.sources {
-		if sync.atomic_load(&src.c.refs) != 1+src.children {
+		refs := sync.atomic_load(&src.c.refs)
+		if refs != 1+src.children {
 			sync.atomic_store(&t.access, 0)
+			log.debugf("containerfs: catalog_destroy busy (sources=%d refs=%d children=%d)", total, refs, src.children)
 			return .Busy
 		}
 	}
@@ -230,6 +266,8 @@ catalog_destroy :: proc(t: ^Catalog) -> w.Error {
 			// A direct user of a borrowed pointer broke quiescence.
 			// Keep the remaining mounts intact for a teardown retry.
 			sync.atomic_store(&t.access, 0)
+			log.warnf("containerfs: catalog_destroy unmount failed at source %d/%d (%v); remaining mounts intact",
+				i, total, e)
 			return e
 		}
 		if parent != nil {
@@ -243,5 +281,6 @@ catalog_destroy :: proc(t: ^Catalog) -> w.Error {
 	delete(t.sources)
 	t.sources = nil
 	sync.atomic_store(&t.access, -2)
+	log.debugf("containerfs: catalog destroyed (sources=%d)", total)
 	return .None
 }
