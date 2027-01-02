@@ -1,6 +1,7 @@
 package weave
 
 import "base:intrinsics"
+@(require)
 import "base:runtime"
 
 // Embed with "using callbacks: w.Provider_Ops(^MyFS)" or supply a

@@ -1,5 +1,6 @@
 package weave
 
+@(require)
 import "core:log"
 
 // Stream owns its channel storage. Keep the Stream value at a stable address

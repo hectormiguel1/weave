@@ -1,3 +1,4 @@
+#+test
 package weave
 
 // Scheduler-backed select tests run through run(). Run with ODIN_TEST_THREADS=1:

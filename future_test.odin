@@ -1,8 +1,10 @@
+#+test
 package weave
 
 // Future tests run through the real scheduler. The runtime supports concurrent
 // runs; this suite lock protects the shared counters and failure location below.
 
+@(require)
 import "base:runtime"
 import "core:sync"
 import "core:testing"

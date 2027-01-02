@@ -1,3 +1,4 @@
+#+test
 package weave
 
 // Deterministic, scheduler-backed tests for explicit scopes: scope, scope_report,

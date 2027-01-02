@@ -1,3 +1,4 @@
+#+test
 package weave
 
 // Portable socket tests, run on every target. Linux-only checks (RLIMIT_NOFILE, pid-derived

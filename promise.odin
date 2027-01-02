@@ -1,6 +1,8 @@
 package weave
 
+@(require)
 import "core:log"
+@(require)
 import "core:sync"
 
 // An external producer can complete a pending operation exactly once.

@@ -1,5 +1,6 @@
 package weave
 
+@(require)
 import "core:log"
 
 // A listener task owns only its copied arguments. The source remains borrowed

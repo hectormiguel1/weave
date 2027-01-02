@@ -1,3 +1,4 @@
+#+test
 package fiber_abi_darwin_test
 
 // Real-switch tests for the Darwin fiber primitives, shared by darwin_arm64 and
