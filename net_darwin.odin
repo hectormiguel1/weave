@@ -52,7 +52,7 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 
 @(private) _net_close_fd :: proc(fd: Socket_Fd) { _ = posix.close(fd) }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool, reuse := false) -> (Socket_Fd, Error) {
 	fd := posix.socket(posix.AF(a.ipv4.sin_family), tcp ? .STREAM : .DGRAM, tcp ? .TCP : .UDP)
 	if fd < 0 {
 		log.debugf("weave/net: socket failed (tcp=%v): %v", tcp, posix.errno())
@@ -64,6 +64,7 @@ NET_SO_NOSIGPIPE :: posix.Sock_Option(0x1022)
 		return {}, .IO
 	}
 	if bind {
+		if reuse { _ = stdnet.set_option(stdnet.TCP_Socket(fd), .Reuse_Address, true) }
 		if posix.bind(fd, cast(^posix.sockaddr)a, posix.socklen_t(a.ipv4.sin_len)) != .OK {
 			log.debugf("weave/net: bind failed (fd=%d tcp=%v): %v", fd, tcp, posix.errno())
 			_ = posix.close(fd)

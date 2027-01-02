@@ -135,7 +135,7 @@ Net_Entry :: struct {
 	return 0, .Invalid
 }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (sock: Socket_Fd, err: Error) {
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool, reuse := false) -> (sock: Socket_Fd, err: Error) {
 	addr_len := _net_address_len(a) or_return
 	kind := tcp ? win.SOCK_STREAM : win.SOCK_DGRAM
 	protocol := tcp ? win.IPPROTO_TCP : win.IPPROTO_UDP
@@ -150,6 +150,7 @@ Net_Entry :: struct {
 		return {}, .IO
 	}
 	if bind {
+		if reuse { _ = stdnet.set_option(stdnet.TCP_Socket(fd), .Reuse_Address, true) }
 		if win.bind(fd, a, addr_len) == win.SOCKET_ERROR {
 			log.debugf("weave/net: bind failed (tcp=%v wsa=%d)", tcp, win.WSAGetLastError())
 			win.closesocket(fd)

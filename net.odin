@@ -294,13 +294,14 @@ _net_endpoint :: proc(a: linux.Sock_Addr_Any) -> stdnet.Endpoint {
 @(private) Net_Sockaddr :: linux.Sock_Addr_Any
 @(private) _net_close_fd :: proc(fd: Socket_Fd) { linux.close(fd) }
 
-@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool) -> (Socket_Fd, Error) {
+@(private) _net_open :: proc(a: ^Net_Sockaddr, tcp, bind: bool, reuse := false) -> (Socket_Fd, Error) {
 	fd, err := linux.socket(a.family, tcp ? .STREAM : .DGRAM, {.NONBLOCK, .CLOEXEC}, tcp ? .TCP : .UDP)
 	if err != .NONE {
 		log.debugf("weave/net: socket failed (tcp=%v): %v", tcp, err)
 		return {}, .IO
 	}
 	if bind {
+		if reuse { _ = stdnet.set_option(stdnet.TCP_Socket(fd), .Reuse_Address, true) }
 		if berr := linux.bind(fd, a); berr != .NONE {
 			log.debugf("weave/net: bind failed (fd=%d tcp=%v): %v", fd, tcp, berr)
 			linux.close(fd)
